@@ -1,6 +1,6 @@
 # Fase 4: Produção (resumo)
 
-Status: **aguardando aprovação do dono**. Plano e decisões: `plano-fase-4.md`.
+Status: **aprovada pelo dono em 02/12/2026**. Plano e decisões: `plano-fase-4.md`.
 
 ## O que foi feito
 
@@ -119,4 +119,4 @@ Substitui o que está acima onde houver diferença.
 - Envio automático pelo WhatsApp (na v1 o botão só abre a conversa).
 - Importação de cartões do Trello (Fase 6).
 
-**Próximo passo:** sua aprovação da Fase 4.
+**Próximo passo:** Fase 5.
