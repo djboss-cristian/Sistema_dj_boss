@@ -16,14 +16,21 @@ import {
   usuario,
 } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, exigir, tem, type Acesso } from '@djboss/core';
-import { ITENS_CONFIGURACAO, validar } from '@djboss/financeiro';
+import { ITENS_CONFIGURACAO, lerConfiguracao, validar } from '@djboss/financeiro';
 import {
   CAMPOS,
+  campoVisivel,
   contarPendentes,
   expiracaoDoLink,
+  lerQuartos,
   minutaHotel,
   normalizarTelefone,
   SECOES,
+  SECOES_INTERNAS,
+  statusAutomatico,
+  validarQuartos,
+  validarVoos,
+  voosDaConfiguracao,
   type DefinicaoCampo,
   type StatusCampo,
   type TipoSecao,
@@ -91,36 +98,65 @@ async function exigirEdicao(db: Db, a: Acesso, eventoId: string): Promise<Evento
 // Criação e leitura
 // ---------------------------------------------------------------------------
 
-/** Cria a ficha (uma vez) com as seções e os campos pendentes, já com o que o show informa. */
+/** Valor sugerido pela Configuração (riders, flight list, room list), já no formato gravado. */
+async function valorPadrao(db: Db, def: DefinicaoCampo): Promise<string | null> {
+  if (!def.padraoDe) return null;
+  const config = await lerConfiguracao(db, def.padraoDe);
+  try {
+    if (def.tipo === 'lista_voos') return validarVoos(voosDaConfiguracao(config));
+    if (def.tipo === 'lista_quartos') return validarQuartos(config);
+  } catch {
+    return null;
+  }
+  return typeof config === 'string' && config.trim() ? config : null;
+}
+
+/**
+ * Cria a ficha (uma vez) e garante todos os campos da lista atual: os que faltam nascem com o que
+ * o show informa e com as sugestões da Configuração. Fichas antigas ganham os campos novos assim.
+ */
 async function garantirFicha(db: Db, a: Acesso, e: Evento): Promise<string> {
   const [existe] = await db.select({ id: ficha.id }).from(ficha).where(eq(ficha.eventoId, e.id));
-  if (existe) return existe.id;
-  return executarComo(db, a.usuarioId, async (tx) => {
-    const [f] = await tx
-      .insert(ficha)
-      .values({ eventoId: e.id, criadoPor: a.usuarioId, alteradoPor: a.usuarioId })
-      .onConflictDoNothing({ target: ficha.eventoId })
-      .returning({ id: ficha.id });
-    if (!f) {
-      const [outra] = await tx.select({ id: ficha.id }).from(ficha).where(eq(ficha.eventoId, e.id));
-      return outra!.id;
-    }
-    const iniciais: Record<string, string | null> = {
-      'apresentacao.horario_set': e.inicio,
-      'apresentacao.local': e.local,
-      'hospedagem.entrada': e.data,
-    };
-    for (const s of SECOES) {
-      const [secao] = await tx.insert(fichaSecao).values({ fichaId: f.id, tipo: s.tipo }).returning({ id: fichaSecao.id });
-      const campos = CAMPOS[s.tipo];
-      if (campos.length) {
-        await tx
-          .insert(fichaCampo)
-          .values(campos.map((c) => ({ secaoId: secao!.id, chave: c.chave, valor: iniciais[`${s.tipo}.${c.chave}`] ?? null })));
+  const fichaId =
+    existe?.id ??
+    (await executarComo(db, a.usuarioId, async (tx) => {
+      const [f] = await tx
+        .insert(ficha)
+        .values({ eventoId: e.id, criadoPor: a.usuarioId, alteradoPor: a.usuarioId })
+        .onConflictDoNothing({ target: ficha.eventoId })
+        .returning({ id: ficha.id });
+      if (!f) {
+        const [outra] = await tx.select({ id: ficha.id }).from(ficha).where(eq(ficha.eventoId, e.id));
+        return outra!.id;
       }
+      await tx.insert(fichaSecao).values(SECOES.map((s) => ({ fichaId: f.id, tipo: s.tipo })));
+      return f.id;
+    }));
+
+  const secoes = await db.select({ id: fichaSecao.id, tipo: fichaSecao.tipo }).from(fichaSecao).where(eq(fichaSecao.fichaId, fichaId));
+  const gravados = secoes.length
+    ? await db.select({ secaoId: fichaCampo.secaoId, chave: fichaCampo.chave }).from(fichaCampo).where(inArray(fichaCampo.secaoId, secoes.map((s) => s.id)))
+    : [];
+  const iniciais: Record<string, string | null> = {
+    'apresentacao.horario_set': e.inicio,
+    'apresentacao.local': e.local,
+    'hospedagem.entrada': e.data,
+  };
+  const faltam: { secaoId: string; chave: string; valor: string | null; status: StatusCampo }[] = [];
+  for (const s of secoes) {
+    for (const def of CAMPOS[s.tipo]) {
+      if (gravados.some((g) => g.secaoId === s.id && g.chave === def.chave)) continue;
+      const valor = iniciais[`${s.tipo}.${def.chave}`] ?? def.inicial ?? (await valorPadrao(db, def));
+      // Obrigatório que veio do show ainda precisa ser confirmado.
+      faltam.push({ secaoId: s.id, chave: def.chave, valor, status: def.obrigatorio ? 'pendente' : statusAutomatico(def, valor) });
     }
-    return f.id;
-  });
+  }
+  if (faltam.length) {
+    await executarComo(db, a.usuarioId, async (tx) => {
+      await tx.insert(fichaCampo).values(faltam).onConflictDoNothing({ target: [fichaCampo.secaoId, fichaCampo.chave] });
+    });
+  }
+  return fichaId;
 }
 
 export interface CampoDaFicha extends DefinicaoCampo {
@@ -130,6 +166,8 @@ export interface CampoDaFicha extends DefinicaoCampo {
 export interface SecaoDaFicha {
   tipo: TipoSecao;
   titulo: string;
+  /** Um status por seção. */
+  status: StatusCampo;
   responsavelId: string | null;
   responsavelNome: string | null;
   observacoes: string | null;
@@ -214,12 +252,16 @@ export async function abrirFicha(db: Db, a: Acesso, eventoId: string): Promise<F
     return {
       tipo: def.tipo,
       titulo: def.titulo,
+      status: s.secao.status,
       responsavelId: s.secao.responsavelId,
       responsavelNome: s.responsavelNome,
       observacoes: s.secao.observacoes,
       campos: CAMPOS[def.tipo].map((c) => {
         const g = campos.find((x) => x.secaoId === s.secao.id && x.chave === c.chave);
-        return { ...c, valor: g?.valor ?? null, status: g?.status ?? 'pendente' };
+        let valor = g?.valor ?? null;
+        // Opção que deixou de existir (ex.: "van" antes do Terrestre/Aéreo) volta ao valor inicial.
+        if (c.tipo === 'escolha' && valor && !c.opcoes?.some((o) => o.valor === valor)) valor = c.inicial ?? null;
+        return { ...c, valor, status: g?.status ?? 'pendente' };
       }),
       contatos: contatos
         .filter((x) => x.secaoId === s.secao.id)
@@ -259,7 +301,7 @@ export async function abrirFicha(db: Db, a: Acesso, eventoId: string): Promise<F
     show: { nome: e.nome, data: e.data, inicio: e.inicio, fim: e.fim, cidade: e.cidade, uf: e.uf, local: e.local, status: e.status },
     cacheCentavos: veCache(a) ? e.cacheCentavos : null,
     podeEditar: p.podeEditar,
-    pendentes: contarPendentes({ campos: montadas.flatMap((s) => s.campos), contatos: contatos }),
+    pendentes: contarPendentes(montadas),
     secoes: montadas,
     equipe: await equipeDoShow(db, eventoId),
     documento,
@@ -279,29 +321,52 @@ export interface FichaGrupo {
   secoes: {
     tipo: TipoSecao;
     titulo: string;
+    status: StatusCampo;
     responsavelNome: string | null;
     observacoes: string | null;
-    campos: { chave: string; rotulo: string; tipo: DefinicaoCampo['tipo']; valor: string | null; status: StatusCampo; opcoes?: DefinicaoCampo['opcoes'] }[];
+    campos: {
+      chave: string;
+      rotulo: string;
+      tipo: DefinicaoCampo['tipo'];
+      valor: string | null;
+      status: StatusCampo;
+      obrigatorio?: boolean;
+      bloco?: string;
+      opcoes?: DefinicaoCampo['opcoes'];
+    }[];
     contatos: { funcao: string; nome: string; telefone: string | null; status: StatusCampo }[];
     anexos: { nomeArquivo: string }[];
   }[];
 }
 
+/** Valores da seção por chave (para decidir o que aparece, ex.: voos só no aéreo). */
+export const valoresDaSecao = (s: { campos: { chave: string; valor: string | null }[] }) =>
+  Object.fromEntries(s.campos.map((c) => [c.chave, c.valor]));
+
+/** Emergência fica de fora; dentro de cada seção, só os campos que valem (voos e motorista só no aéreo). */
 export function paraGrupo(f: FichaCompleta): FichaGrupo {
   return {
     nomeExibicao: f.nomeExibicao,
     show: { nome: f.show.nome, data: f.show.data, inicio: f.show.inicio, fim: f.show.fim, cidade: f.show.cidade, uf: f.show.uf, local: f.show.local },
     pendentes: f.pendentes,
     alteradoEm: f.alteradoEm,
-    secoes: f.secoes.map((s) => ({
-      tipo: s.tipo,
-      titulo: s.titulo,
-      responsavelNome: s.responsavelNome,
-      observacoes: s.observacoes,
-      campos: s.campos.map((c) => ({ chave: c.chave, rotulo: c.rotulo, tipo: c.tipo, valor: c.valor, status: c.status, opcoes: c.opcoes })),
-      contatos: s.contatos.map((c) => ({ funcao: c.funcao, nome: c.nome, telefone: c.telefone, status: c.status })),
-      anexos: s.anexos.map((x) => ({ nomeArquivo: x.nomeArquivo })),
-    })),
+    secoes: f.secoes
+      .filter((s) => !SECOES_INTERNAS.includes(s.tipo))
+      .map((s) => {
+        const valores = valoresDaSecao(s);
+        return {
+          tipo: s.tipo,
+          titulo: s.titulo,
+          status: s.status,
+          responsavelNome: s.responsavelNome,
+          observacoes: s.observacoes,
+          campos: s.campos
+            .filter((c) => campoVisivel(c, valores))
+            .map((c) => ({ chave: c.chave, rotulo: c.rotulo, tipo: c.tipo, valor: c.valor, status: c.status, obrigatorio: c.obrigatorio, bloco: c.bloco, opcoes: c.opcoes })),
+          contatos: s.contatos.map((c) => ({ funcao: c.funcao, nome: c.nome, telefone: c.telefone, status: c.status })),
+          anexos: s.anexos.map((x) => ({ nomeArquivo: x.nomeArquivo })),
+        };
+      }),
   };
 }
 
@@ -330,9 +395,11 @@ async function secaoDoShow(db: Db, a: Acesso, eventoId: string, tipo: TipoSecao)
 
 const statusCampo = z.enum(['confirmado', 'pendente', 'nao_se_aplica'], 'Status do campo inválido.');
 
-/** Valida e normaliza o valor conforme o tipo do campo. Vazio: null. */
-function valorDoCampo(def: DefinicaoCampo, bruto: string | null | undefined): string | null {
-  const v = (bruto ?? '').trim();
+/** Valida e normaliza o valor conforme o tipo do campo. Vazio: null. Listas chegam como linhas. */
+function valorDoCampo(def: DefinicaoCampo, bruto: unknown): string | null {
+  if (def.tipo === 'lista_voos') return validarVoos(bruto);
+  if (def.tipo === 'lista_quartos') return validarQuartos(bruto);
+  const v = (typeof bruto === 'string' ? bruto : '').trim();
   if (!v) return null;
   switch (def.tipo) {
     case 'hora':
@@ -347,12 +414,15 @@ function valorDoCampo(def: DefinicaoCampo, bruto: string | null | undefined): st
       if (!def.opcoes?.some((o) => o.valor === v)) throw new Error(`${def.rotulo}: escolha uma das opções.`);
       return v;
     default:
-      return v.slice(0, 4000);
+      return v.slice(0, 8000);
   }
 }
 
 export interface DadosSecao {
-  campos: Record<string, { valor?: string | null; status: StatusCampo }>;
+  /** Status da seção. */
+  status?: StatusCampo;
+  /** Valor de cada campo; status só conta nos obrigatórios (os demais confirmam ao preencher). */
+  campos: Record<string, { valor?: string | null | unknown[]; status?: StatusCampo }>;
   responsavelId?: string | null;
   observacoes?: string | null;
 }
@@ -360,10 +430,15 @@ export interface DadosSecao {
 export async function salvarSecao(db: Db, a: Acesso, eventoId: string, tipo: TipoSecao, dados: DadosSecao): Promise<void> {
   const { fichaId, secaoId } = await secaoDoShow(db, a, eventoId, tipo);
   const defs = CAMPOS[tipo];
+  const anteriores = await db.select().from(fichaCampo).where(eq(fichaCampo.secaoId, secaoId));
+  const statusSecao = dados.status === undefined ? undefined : validar(statusCampo, dados.status);
   const novos = Object.entries(dados.campos).map(([chave, c]) => {
     const def = defs.find((d) => d.chave === chave);
     if (!def) throw new Error('Campo desconhecido nesta seção.');
-    return { chave, valor: valorDoCampo(def, c.valor), status: validar(statusCampo, c.status) };
+    const valor = valorDoCampo(def, c.valor);
+    const informado = c.status === undefined ? undefined : validar(statusCampo, c.status);
+    const anterior = anteriores.find((x) => x.chave === chave)?.valor ?? null;
+    return { chave, valor, status: statusAutomatico(def, valor, informado, anterior) };
   });
   if (dados.responsavelId) {
     const [u] = await db.select({ id: usuario.id }).from(usuario).where(and(eq(usuario.id, dados.responsavelId), eq(usuario.ativo, true)));
@@ -376,15 +451,32 @@ export async function salvarSecao(db: Db, a: Acesso, eventoId: string, tipo: Tip
         .values({ secaoId, chave: n.chave, valor: n.valor, status: n.status })
         .onConflictDoUpdate({ target: [fichaCampo.secaoId, fichaCampo.chave], set: { valor: n.valor, status: n.status } });
     }
-    if (dados.responsavelId !== undefined || dados.observacoes !== undefined) {
+    if (dados.responsavelId !== undefined || dados.observacoes !== undefined || statusSecao !== undefined) {
       await tx
         .update(fichaSecao)
         .set({
+          ...(statusSecao !== undefined && { status: statusSecao }),
           ...(dados.responsavelId !== undefined && { responsavelId: dados.responsavelId || null }),
           ...(dados.observacoes !== undefined && { observacoes: dados.observacoes?.trim() || null }),
         })
         .where(eq(fichaSecao.id, secaoId));
     }
+    await tocar(tx, a, fichaId);
+  });
+}
+
+/** "Restaurar padrão": volta o campo (rider, flight list, room list) ao valor atual da Configuração. */
+export async function restaurarPadrao(db: Db, a: Acesso, eventoId: string, tipo: TipoSecao, chave: string): Promise<void> {
+  const def = CAMPOS[tipo]?.find((d) => d.chave === chave);
+  if (!def?.padraoDe) throw new Error('Este campo não tem valor padrão na Configuração.');
+  const { fichaId, secaoId } = await secaoDoShow(db, a, eventoId, tipo);
+  const valor = await valorPadrao(db, def);
+  const status = statusAutomatico(def, valor);
+  await executarComo(db, a.usuarioId, async (tx) => {
+    await tx
+      .insert(fichaCampo)
+      .values({ secaoId, chave, valor, status })
+      .onConflictDoUpdate({ target: [fichaCampo.secaoId, fichaCampo.chave], set: { valor, status } });
     await tocar(tx, a, fichaId);
   });
 }
@@ -395,7 +487,8 @@ const esquemaContato = z.object({
   funcao: z.string().trim().min(1, 'Informe a função.').max(80),
   nome: z.string().trim().min(1, 'Informe o nome.').max(120),
   telefone: z.string().nullish(),
-  status: statusCampo,
+  /** Contatos não contam como pendência; o status fica só como registro. */
+  status: statusCampo.default('confirmado'),
 });
 
 export async function adicionarContato(
@@ -627,20 +720,21 @@ export async function listarQuadro(db: Db, a: Acesso, hoje: string): Promise<Car
   const fichas = await db.select().from(ficha).where(inArray(ficha.eventoId, visiveis.map((e) => e.id)));
   const secoes = fichas.length ? await db.select().from(fichaSecao).where(inArray(fichaSecao.fichaId, fichas.map((f) => f.id))) : [];
   const ids = secoes.map((s) => s.id);
-  const [campos, contatos, itens, anexos] = ids.length
+  const [campos, itens, anexos] = ids.length
     ? await Promise.all([
         db.select().from(fichaCampo).where(inArray(fichaCampo.secaoId, ids)),
-        db.select().from(fichaContato).where(inArray(fichaContato.secaoId, ids)),
         db.select().from(fichaChecklist).where(and(inArray(fichaChecklist.secaoId, ids), eq(fichaChecklist.removido, false))),
         db.select().from(fichaAnexo).where(and(inArray(fichaAnexo.secaoId, ids), eq(fichaAnexo.removido, false))),
       ])
-    : [[], [], [], []];
+    : [[], [], []];
 
   return visiveis.map((e) => {
     const f = fichas.find((x) => x.eventoId === e.id);
-    const daFicha = new Set(secoes.filter((s) => s.fichaId === f?.id).map((s) => s.id));
-    const meus = <T extends { secaoId: string }>(l: T[]) => l.filter((x) => daFicha.has(x.secaoId));
+    const daFicha = secoes.filter((s) => s.fichaId === f?.id);
+    const ids = new Set(daFicha.map((s) => s.id));
+    const meus = <T extends { secaoId: string }>(l: T[]) => l.filter((x) => ids.has(x.secaoId));
     const checklist = meus(itens);
+    const paraContar = daFicha.map((s) => ({ tipo: s.tipo, status: s.status, campos: campos.filter((c) => c.secaoId === s.id) }));
     return {
       eventoId: e.id,
       nome: e.nome,
@@ -648,7 +742,7 @@ export async function listarQuadro(db: Db, a: Acesso, hoje: string): Promise<Car
       cidade: e.cidade,
       statusShow: e.status,
       statusFicha: f ? f.status : 'sem_ficha',
-      pendentes: f ? contarPendentes({ campos: meus(campos), contatos: meus(contatos) }) : null,
+      pendentes: f ? contarPendentes(paraContar) : null,
       checklistFeitos: checklist.filter((i) => i.feito).length,
       checklistTotal: checklist.length,
       anexos: meus(anexos).length,
@@ -669,7 +763,7 @@ export async function minutaDoShow(db: Db, a: Acesso, eventoId: string): Promise
     entrada: v('entrada'),
     saida: v('saida'),
     chegada: v('chegada'),
-    quartos: v('quartos'),
+    quartos: lerQuartos(v('quartos_lista')),
     alimentacao: v('alimentacao'),
     hospedes: f.equipe,
   });

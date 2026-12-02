@@ -600,6 +600,8 @@ export const fichaSecao = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     fichaId: uuid('ficha_id').notNull().references(() => ficha.id),
     tipo: tipoSecaoEnum('tipo').notNull(),
+    /** Um status por seção (o dono pediu em 02/12/2026). */
+    status: statusCampoEnum('status').notNull().default('pendente'),
     responsavelId: uuid('responsavel_id').references(() => usuario.id),
     observacoes: text('observacoes'),
   },

@@ -23,6 +23,9 @@ export async function salvarConfiguracaoAcao(_: Resultado, f: FormData): Promise
       valor = { valorCentavos: v ? paraCentavos(v) : null, dia: Number(texto(f, 'dia')) };
     } else if (item.tipo === 'marcador') {
       valor = { boaBp: percentualParaBp(texto(f, 'boa')), ressalvaBp: percentualParaBp(texto(f, 'ressalva')) };
+    } else if (item.tipo === 'lista') {
+      const n = Math.min(Number(texto(f, 'linhas')) || 0, 100);
+      valor = Array.from({ length: n }, (_, i) => Object.fromEntries(item.colunas.map((c) => [c.chave, texto(f, `l_${i}_${c.chave}`)])));
     } else if (item.tipo === 'percentual') {
       valor = { aliquotaBp: bpDePercentual(texto(f, 'valor')) };
     } else {

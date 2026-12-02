@@ -11,12 +11,31 @@ import { validar } from './validar';
 export const DIA_PADRAO = 10;
 
 type ItemBase = { chave: string; rotulo: string; ajuda?: string };
+export interface ColunaLista {
+  chave: string;
+  rotulo: string;
+  opcoes?: { valor: string; texto: string }[];
+  dica?: string;
+}
+export type LinhaLista = Record<string, string>;
 export type DefinicaoItem =
   | (ItemBase & { tipo: 'escolha'; opcoes: { valor: string; texto: string }[]; aPreencher?: string[] })
   | (ItemBase & { tipo: 'texto'; padrao?: string })
+  /** Texto longo com um exemplo: fica "a preencher" até o dono salvar o texto real. */
+  | (ItemBase & { tipo: 'texto_longo'; exemplo: string })
+  /** Lista de linhas (room list, flight list). O exemplo fica "a preencher" até o dono salvar. */
+  | (ItemBase & { tipo: 'lista'; colunas: ColunaLista[]; exemplo: LinhaLista[] })
   | (ItemBase & { tipo: 'valor_mensal'; descricao: string; categoria: string; subcategoria?: string; referencia?: string })
   | (ItemBase & { tipo: 'marcador'; padrao: { boaBp: number; ressalvaBp: number } })
   | (ItemBase & { tipo: 'percentual' });
+
+/** Tipos de quarto da room list. */
+export const TIPOS_DE_QUARTO = [
+  { valor: 'single', texto: 'Single' },
+  { valor: 'duplo', texto: 'Duplo' },
+  { valor: 'triplo', texto: 'Triplo' },
+  { valor: 'quadruplo', texto: 'Quádruplo' },
+];
 
 /** Itens da tela de Configuração (financeiro.md). */
 export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
@@ -71,6 +90,55 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
   },
   { chave: 'nome_documentos', rotulo: 'Nome para documentos', tipo: 'texto', padrao: 'Christian André' },
   { chave: 'nome_exibicao', rotulo: 'Nome de exibição', tipo: 'texto', padrao: 'DJ Boss' },
+  {
+    chave: 'rider_camarim',
+    rotulo: 'Rider de camarim (padrão)',
+    tipo: 'texto_longo',
+    ajuda: 'Texto que a ficha de cada show já traz. Cada show pode ajustar o seu.',
+    exemplo: 'EXEMPLO: substitua pelo rider real.\n- Água sem gás\n- Toalhas\n- Frutas da estação',
+  },
+  {
+    chave: 'rider_tecnico',
+    rotulo: 'Rider técnico (padrão)',
+    tipo: 'texto_longo',
+    ajuda: 'Texto que a ficha de cada show já traz. Cada show pode ajustar o seu.',
+    exemplo: 'EXEMPLO: substitua pelo rider real.\n- Equipamento de DJ\n- Retorno no palco\n- Microfone sem fio',
+  },
+  {
+    chave: 'rider_efeitos',
+    rotulo: 'Rider de efeitos (padrão)',
+    tipo: 'texto_longo',
+    ajuda: 'Texto que a ficha de cada show já traz. Cada show pode ajustar o seu.',
+    exemplo: 'EXEMPLO: substitua pelo rider real.\n- Máquina de fumaça\n- Jatos de CO2',
+  },
+  {
+    chave: 'room_list',
+    rotulo: 'Room list (quartos)',
+    tipo: 'lista',
+    ajuda: 'Quartos que a equipe fixa costuma usar. A ficha de cada show já traz esta lista e cada show ajusta o que mudar.',
+    colunas: [
+      { chave: 'tipo', rotulo: 'Quarto', opcoes: TIPOS_DE_QUARTO },
+      { chave: 'hospedes', rotulo: 'Quem fica', dica: 'Ex.: Roadie, Filmmaker' },
+    ],
+    exemplo: [
+      { tipo: 'single', hospedes: 'Artista (exemplo)' },
+      { tipo: 'duplo', hospedes: 'Equipe (exemplo)' },
+    ],
+  },
+  {
+    chave: 'flight_list',
+    rotulo: 'Flight list (equipe fixa)',
+    tipo: 'lista',
+    ajuda: 'Quem viaja nos shows com transporte aéreo e de onde sai. Voo e código de embarque são preenchidos na ficha de cada show.',
+    colunas: [
+      { chave: 'nome', rotulo: 'Nome' },
+      { chave: 'origem', rotulo: 'Aeroporto de origem', dica: 'Ex.: GRU' },
+    ],
+    exemplo: [
+      { nome: 'Artista (exemplo)', origem: 'GRU' },
+      { nome: 'Equipe (exemplo)', origem: 'GRU' },
+    ],
+  },
 ];
 
 export interface ItemConfiguracao {
@@ -95,16 +163,49 @@ export async function itensDeConfiguracao(db: Db, acesso: Acesso): Promise<ItemC
   return ITENS_CONFIGURACAO.map((d) => {
     const g = gravados.find((x) => x.chave === d.chave);
     const padrao = d.tipo === 'texto' ? d.padrao : d.tipo === 'marcador' ? d.padrao : undefined;
+    const exemplo = d.tipo === 'texto_longo' || d.tipo === 'lista' ? d.exemplo : undefined;
     return {
       chave: d.chave,
       rotulo: d.rotulo,
       tipo: d.tipo,
       definicao: d,
-      valor: g ? g.valor : (padrao ?? null),
+      valor: g ? g.valor : (padrao ?? exemplo ?? null),
       status: g ? g.status : padrao !== undefined ? 'preenchido' : 'a_preencher',
       atualizadoEm: g?.atualizadoEm ?? null,
     };
   });
+}
+
+/**
+ * Valor em uso de um item (gravado, ou o padrão/exemplo), para outros módulos (ex.: a ficha de produção).
+ * Sem checagem de permissão: só leitura de textos de configuração, nunca valores financeiros.
+ */
+export async function lerConfiguracao(db: Db, chave: string): Promise<unknown> {
+  const d = definicao(chave);
+  if (d.tipo === 'valor_mensal' || d.tipo === 'percentual' || d.tipo === 'marcador') throw new Error('Item financeiro: use itensDeConfiguracao.');
+  const [g] = await db.select().from(configuracao).where(eq(configuracao.chave, chave));
+  if (g) return g.valor;
+  return d.tipo === 'texto' ? (d.padrao ?? null) : d.tipo === 'texto_longo' || d.tipo === 'lista' ? d.exemplo : null;
+}
+
+/** Linhas da lista: tira espaços, descarta linhas vazias, confere opções. */
+function validarLista(d: Extract<DefinicaoItem, { tipo: 'lista' }>, valor: unknown): LinhaLista[] {
+  if (!Array.isArray(valor)) throw new Error('Lista inválida.');
+  const linhas: LinhaLista[] = [];
+  for (const bruta of valor) {
+    const linha: LinhaLista = {};
+    for (const c of d.colunas) {
+      const v = typeof bruta?.[c.chave] === 'string' ? bruta[c.chave].trim().slice(0, 200) : '';
+      linha[c.chave] = v;
+    }
+    if (d.colunas.every((c) => !linha[c.chave])) continue;
+    for (const c of d.colunas) {
+      if (c.opcoes && !c.opcoes.some((o) => o.valor === linha[c.chave])) throw new Error(`${c.rotulo}: escolha uma das opções.`);
+    }
+    linhas.push(linha);
+  }
+  if (!linhas.length) throw new Error('Informe pelo menos uma linha.');
+  return linhas;
 }
 
 async function idsDaCategoria(tx: Db, nome: string, sub?: string) {
@@ -194,6 +295,10 @@ export async function salvarConfiguracao(
     const v = validar(esquemas.percentual, valor);
     gravar = v;
     if (v.aliquotaBp == null) status = 'a_preencher';
+  } else if (d.tipo === 'lista') {
+    gravar = validarLista(d, valor);
+  } else if (d.tipo === 'texto_longo') {
+    gravar = validar(esquemas.texto, valor).slice(0, 8000);
   } else {
     gravar = validar(esquemas.texto, valor);
   }

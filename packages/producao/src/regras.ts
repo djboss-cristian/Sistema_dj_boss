@@ -1,22 +1,25 @@
 /**
- * Regras puras da ficha de produção: campos de cada seção, telefone, botões de WhatsApp e Waze,
- * pendências, validade do link do grupo e minuta de hotel.
+ * Regras puras da ficha de produção: campos de cada seção, status automático, pendências,
+ * listas de voos e quartos, telefone, botões de WhatsApp e Waze, validade do link e minuta de hotel.
  */
-import { somarDias } from '@djboss/financeiro';
+import { somarDias, TIPOS_DE_QUARTO } from '@djboss/financeiro';
 
 export type TipoSecao = 'contatos' | 'apresentacao' | 'transporte' | 'hospedagem' | 'tecnica' | 'emergencia' | 'observacoes';
 export type StatusCampo = 'confirmado' | 'pendente' | 'nao_se_aplica';
 
-/** Ordem da producao.md. O cabeçalho vem do show e não é uma seção gravada. */
+/** Mesma ordem do PDF do grupo (pedido do dono em 02/12/2026). O cabeçalho vem do show. */
 export const SECOES: { tipo: TipoSecao; titulo: string }[] = [
-  { tipo: 'contatos', titulo: 'Contatos de produção' },
+  { tipo: 'contatos', titulo: 'Produção' },
   { tipo: 'apresentacao', titulo: 'Apresentação' },
   { tipo: 'transporte', titulo: 'Transporte' },
   { tipo: 'hospedagem', titulo: 'Hospedagem' },
-  { tipo: 'tecnica', titulo: 'Área técnica e camarim' },
+  { tipo: 'tecnica', titulo: 'Área técnica e riders' },
   { tipo: 'emergencia', titulo: 'Emergência' },
   { tipo: 'observacoes', titulo: 'Observações e controle' },
 ];
+
+/** Emergência é controle interno: nunca vai para o PDF do grupo. */
+export const SECOES_INTERNAS: TipoSecao[] = ['emergencia'];
 
 export const NOMES_STATUS_CAMPO: Record<StatusCampo, string> = {
   confirmado: 'Confirmado',
@@ -24,20 +27,42 @@ export const NOMES_STATUS_CAMPO: Record<StatusCampo, string> = {
   nao_se_aplica: 'Não se aplica',
 };
 
-export type TipoCampo = 'texto' | 'texto_longo' | 'hora' | 'data' | 'endereco' | 'telefone' | 'site' | 'escolha';
+export type TipoCampo =
+  | 'texto'
+  | 'texto_longo'
+  | 'hora'
+  | 'data'
+  | 'endereco'
+  | 'telefone'
+  | 'site'
+  | 'escolha'
+  | 'lista_voos'
+  | 'lista_quartos';
 export interface DefinicaoCampo {
   chave: string;
   rotulo: string;
   tipo: TipoCampo;
   opcoes?: { valor: string; texto: string }[];
   dica?: string;
+  /** Tem status próprio e conta como pendência (só horário do set, local e hotel). */
+  obrigatorio?: boolean;
+  /** Só aparece quando outro campo da seção tem este valor (ex.: voos só no aéreo). */
+  soSe?: { chave: string; valor: string };
+  /** Item da Configuração que dá o valor sugerido (e o "Restaurar padrão"). */
+  padraoDe?: string;
+  /** Subtítulo do bloco que começa neste campo. */
+  bloco?: string;
+  /** Valor com que o campo nasce. */
+  inicial?: string;
 }
+
+const SO_AEREO = { chave: 'tipo', valor: 'aereo' };
 
 export const CAMPOS: Record<TipoSecao, DefinicaoCampo[]> = {
   contatos: [],
   apresentacao: [
-    { chave: 'horario_set', rotulo: 'Horário do set', tipo: 'hora' },
-    { chave: 'local', rotulo: 'Local', tipo: 'texto' },
+    { chave: 'horario_set', rotulo: 'Horário do set', tipo: 'hora', obrigatorio: true },
+    { chave: 'local', rotulo: 'Local', tipo: 'texto', obrigatorio: true },
     { chave: 'endereco', rotulo: 'Endereço', tipo: 'endereco' },
     { chave: 'lineup', rotulo: 'Line-up com horários', tipo: 'texto_longo', dica: 'Uma atração por linha. Ex.: 22:00 Atração Exemplo' },
     { chave: 'passagem_som', rotulo: 'Passagem de som', tipo: 'texto', dica: 'Ex.: 17:00, no palco principal' },
@@ -45,24 +70,22 @@ export const CAMPOS: Record<TipoSecao, DefinicaoCampo[]> = {
   transporte: [
     {
       chave: 'tipo',
-      rotulo: 'Tipo',
+      rotulo: 'Transporte',
       tipo: 'escolha',
+      inicial: 'terrestre',
       opcoes: [
+        { valor: 'terrestre', texto: 'Terrestre' },
         { valor: 'aereo', texto: 'Aéreo' },
-        { valor: 'onibus', texto: 'Ônibus' },
-        { valor: 'van', texto: 'Van' },
-        { valor: 'carro', texto: 'Carro' },
       ],
     },
-    { chave: 'motorista', rotulo: 'Motorista', tipo: 'texto' },
-    { chave: 'motorista_telefone', rotulo: 'Contato do motorista', tipo: 'telefone' },
-    { chave: 'veiculo', rotulo: 'Veículo', tipo: 'texto' },
-    { chave: 'cor', rotulo: 'Cor', tipo: 'texto' },
-    { chave: 'placa', rotulo: 'Placa', tipo: 'texto' },
-    { chave: 'confirmacao', rotulo: 'Confirmação antecipada', tipo: 'texto_longo', dica: 'Quem confirma, com quanto tempo de antecedência.' },
+    { chave: 'voos', rotulo: 'Voos (flight list)', tipo: 'lista_voos', soSe: SO_AEREO, padraoDe: 'flight_list', bloco: 'Aéreo' },
+    { chave: 'motorista', rotulo: 'Motorista', tipo: 'texto', soSe: SO_AEREO, bloco: 'Motorista ou van após o voo' },
+    { chave: 'motorista_telefone', rotulo: 'Contato do motorista', tipo: 'telefone', soSe: SO_AEREO },
+    { chave: 'veiculo', rotulo: 'Veículo', tipo: 'texto', soSe: SO_AEREO, dica: 'Ex.: van branca' },
+    { chave: 'placa', rotulo: 'Placa', tipo: 'texto', soSe: SO_AEREO },
   ],
   hospedagem: [
-    { chave: 'hotel', rotulo: 'Hotel', tipo: 'texto' },
+    { chave: 'hotel', rotulo: 'Hotel', tipo: 'texto', obrigatorio: true },
     { chave: 'endereco', rotulo: 'Endereço', tipo: 'endereco' },
     { chave: 'telefone', rotulo: 'Telefone', tipo: 'telefone' },
     { chave: 'reserva', rotulo: 'Número da reserva', tipo: 'texto' },
@@ -71,17 +94,116 @@ export const CAMPOS: Record<TipoSecao, DefinicaoCampo[]> = {
     { chave: 'entrada', rotulo: 'Entrada (check-in)', tipo: 'data' },
     { chave: 'saida', rotulo: 'Saída (check-out)', tipo: 'data' },
     { chave: 'chegada', rotulo: 'Horário de chegada', tipo: 'hora' },
-    { chave: 'quartos', rotulo: 'Quartos', tipo: 'texto', dica: 'Ex.: 2 duplos e 1 single' },
-    { chave: 'equipe', rotulo: 'Hospedagem da equipe', tipo: 'texto_longo', dica: 'Quem fica em qual quarto.' },
+    { chave: 'quartos_lista', rotulo: 'Quartos (room list)', tipo: 'lista_quartos', padraoDe: 'room_list' },
   ],
   tecnica: [
-    { chave: 'necessidades', rotulo: 'Necessidades técnicas', tipo: 'texto_longo' },
-    { chave: 'rider', rotulo: 'Rider técnico', tipo: 'texto', dica: 'Anexe o arquivo abaixo; aqui, a versão ou observação.' },
-    { chave: 'camarim', rotulo: 'Camarim', tipo: 'texto_longo' },
+    { chave: 'rider_camarim', rotulo: 'Rider de camarim', tipo: 'texto_longo', padraoDe: 'rider_camarim' },
+    { chave: 'rider_tecnico', rotulo: 'Rider técnico', tipo: 'texto_longo', padraoDe: 'rider_tecnico' },
+    { chave: 'rider_efeitos', rotulo: 'Rider de efeitos', tipo: 'texto_longo', padraoDe: 'rider_efeitos' },
   ],
   emergencia: [],
   observacoes: [],
 };
+
+/** Campos obrigatórios ("seção.chave"): os únicos com status próprio e que contam como pendência. */
+export const OBRIGATORIOS = (Object.keys(CAMPOS) as TipoSecao[]).flatMap((s) =>
+  CAMPOS[s].filter((c) => c.obrigatorio).map((c) => `${s}.${c.chave}`),
+);
+
+/** Campo aparece (na tela e no PDF) conforme os valores da própria seção. */
+export function campoVisivel(def: DefinicaoCampo, valores: Record<string, string | null | undefined>): boolean {
+  return !def.soSe || valores[def.soSe.chave] === def.soSe.valor;
+}
+
+/**
+ * Status de um campo ao salvar:
+ * - comum: preenchido vira confirmado; vazio fica pendente (e não conta);
+ * - obrigatório: segue o status escolhido, mas ao ser preenchido pela primeira vez vira confirmado.
+ */
+export function statusAutomatico(
+  def: DefinicaoCampo,
+  valor: string | null,
+  informado?: StatusCampo,
+  anterior?: string | null,
+): StatusCampo {
+  if (!def.obrigatorio) return valor ? 'confirmado' : 'pendente';
+  const s = informado ?? (valor ? 'confirmado' : 'pendente');
+  if (s === 'pendente' && valor && !anterior) return 'confirmado';
+  return s;
+}
+
+// ---------------------------------------------------------------------------
+// Listas: voos (flight list) e quartos (room list)
+// ---------------------------------------------------------------------------
+
+export interface Voo {
+  nome: string;
+  origem: string;
+  /** Companhia, número e horário, em texto livre. */
+  voo: string;
+  /** Código de embarque (localizador). */
+  codigo: string;
+  /** Link do cartão de embarque (opcional). */
+  cartao: string;
+}
+export interface Quarto {
+  tipo: string;
+  hospedes: string;
+}
+
+export const COLUNAS_VOO: { chave: keyof Voo; rotulo: string; dica?: string }[] = [
+  { chave: 'nome', rotulo: 'Nome' },
+  { chave: 'origem', rotulo: 'Origem', dica: 'GRU' },
+  { chave: 'voo', rotulo: 'Voo', dica: 'LA 3456, 05/12 14:10' },
+  { chave: 'codigo', rotulo: 'Código de embarque', dica: 'ABC123' },
+  { chave: 'cartao', rotulo: 'Link do cartão de embarque (opcional)', dica: 'https://…' },
+];
+export const COLUNAS_QUARTO: { chave: keyof Quarto; rotulo: string }[] = [
+  { chave: 'tipo', rotulo: 'Quarto' },
+  { chave: 'hospedes', rotulo: 'Quem fica' },
+];
+export const nomeDoQuarto = (tipo: string) => TIPOS_DE_QUARTO.find((t) => t.valor === tipo)?.texto ?? tipo;
+
+const texto200 = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 200) : '');
+
+function linhas<T extends object>(colunas: { chave: keyof T }[], brutas: unknown): T[] {
+  if (!Array.isArray(brutas)) return [];
+  return brutas
+    .map((b) => Object.fromEntries(colunas.map((c) => [c.chave, texto200((b as Record<string, unknown>)?.[c.chave as string])])) as T)
+    .filter((l) => colunas.some((c) => (l as Record<string, string>)[c.chave as string]));
+}
+
+/** Valida a lista de voos do show. Devolve o JSON gravado, ou null se não sobrou linha. */
+export function validarVoos(brutas: unknown): string | null {
+  const v = linhas<Voo>(COLUNAS_VOO, brutas);
+  for (const l of v) {
+    if (l.cartao && !/^https:\/\/\S+$/i.test(l.cartao)) throw new Error('Cartão de embarque: use um link que comece com https://.');
+  }
+  return v.length ? JSON.stringify(v) : null;
+}
+
+export function validarQuartos(brutas: unknown): string | null {
+  const q = linhas<Quarto>(COLUNAS_QUARTO, brutas);
+  for (const l of q) {
+    if (!TIPOS_DE_QUARTO.some((t) => t.valor === l.tipo)) throw new Error('Quarto: escolha uma das opções (single, duplo, triplo ou quádruplo).');
+  }
+  return q.length ? JSON.stringify(q) : null;
+}
+
+function lerJson(valor: string | null | undefined): unknown {
+  if (!valor) return [];
+  try {
+    return JSON.parse(valor);
+  } catch {
+    return [];
+  }
+}
+export const lerVoos = (valor: string | null | undefined): Voo[] => linhas<Voo>(COLUNAS_VOO, lerJson(valor));
+export const lerQuartos = (valor: string | null | undefined): Quarto[] => linhas<Quarto>(COLUNAS_QUARTO, lerJson(valor));
+
+/** Flight list da Configuração (nome e origem) vira a lista do show, com voo e código em branco. */
+export const voosDaConfiguracao = (config: unknown): Voo[] =>
+  linhas<{ nome: string; origem: string }>([{ chave: 'nome' }, { chave: 'origem' }], config).map((l) => ({ ...l, voo: '', codigo: '', cartao: '' }));
 
 /** Funções dos contatos de produção (producao.md). */
 export const FUNCOES_CONTATO = [
@@ -129,14 +251,14 @@ export const linkSite = (site: string) => (/^https?:\/\//i.test(site) ? site : `
 // Pendências e link do grupo
 // ---------------------------------------------------------------------------
 
-export function contarPendentes(f: {
-  campos: { status: StatusCampo }[];
-  contatos: { status: StatusCampo; removido: boolean }[];
-}): number {
-  return (
-    f.campos.filter((c) => c.status === 'pendente').length +
-    f.contatos.filter((c) => !c.removido && c.status === 'pendente').length
-  );
+/** Pendências = obrigatórios ainda pendentes, fora das seções marcadas "não se aplica". */
+export function contarPendentes(secoes: { tipo: TipoSecao; status: StatusCampo; campos: { chave: string; status: StatusCampo }[] }[]): number {
+  let n = 0;
+  for (const s of secoes) {
+    if (s.status === 'nao_se_aplica') continue;
+    n += s.campos.filter((c) => c.status === 'pendente' && OBRIGATORIOS.includes(`${s.tipo}.${c.chave}`)).length;
+  }
+  return n;
 }
 
 /** Link do PDF do grupo: vale até o fim do 7º dia depois do show, em São Paulo (UTC−3, sem horário de verão). */
@@ -158,7 +280,8 @@ export interface DadosMinuta {
   entrada: string | null;
   saida: string | null;
   chegada: string | null;
-  quartos: string | null;
+  /** Room list do show. Vazia: a minuta lista a equipe escalada como hóspedes. */
+  quartos: Quarto[];
   alimentacao: string | null;
   hospedes: { nome: string; funcao: string }[];
 }
@@ -168,6 +291,9 @@ export function minutaHotel(m: DadosMinuta): string {
   const falta = 'a confirmar';
   const entrada = m.entrada ? dataBR(m.entrada) : falta;
   const hospedes = [{ nome: m.nomeDocumentos, funcao: 'artista' }, ...m.hospedes];
+  const quartos = m.quartos.length
+    ? [`Quartos (${m.quartos.length}):`, ...m.quartos.map((q) => `- ${nomeDoQuarto(q.tipo)}: ${q.hospedes || falta}`)]
+    : [`Quartos: ${falta}`, '', `Hóspedes (${hospedes.length}):`, ...hospedes.map((h) => `- ${h.nome} (${h.funcao})`)];
   const linhas = [
     `Pedido de reserva: ${m.hotel ?? `hotel ${falta}`}`,
     '',
@@ -175,11 +301,9 @@ export function minutaHotel(m: DadosMinuta): string {
     '',
     `Entrada (check-in): ${entrada}${m.chegada ? `, chegada prevista às ${m.chegada}` : ''}`,
     `Saída (check-out): ${m.saida ? dataBR(m.saida) : falta}`,
-    `Quartos: ${m.quartos ?? falta}`,
     ...(m.alimentacao ? [`Alimentação: ${m.alimentacao}`] : []),
     '',
-    `Hóspedes (${hospedes.length}):`,
-    ...hospedes.map((h) => `- ${h.nome} (${h.funcao})`),
+    ...quartos,
     '',
     `Responsável: ${m.nomeDocumentos}`,
     'Por favor, confirme a reserva e envie o número de confirmação.',

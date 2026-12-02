@@ -83,8 +83,36 @@ Status: **aguardando aprovação do dono**. Plano e decisões: `plano-fase-4.md`
 - O logo aparece no cabeçalho da ficha na tela, no PDF do grupo e no .docx. O nome "DJ Boss" passou para o rodapé do PDF.
 - Conferido: a ficha mostra o logo nos dois temas, e o PDF versão 3, baixado sem login, sai com o logo no cabeçalho. Testes: 214 de 214.
 
+### Reorganização pedida pelo dono (02/12/2026)
+Substitui o que está acima onde houver diferença.
+- **Ordem igual à do PDF do grupo**: Produção, Apresentação, Transporte, Hospedagem, Área técnica e riders, Emergência, Observações e controle.
+- **Status**:
+  - um status por seção (confirmado, pendente ou não se aplica); seção "não se aplica" sai do PDF;
+  - campo preenchido vira "Confirmado" sozinho;
+  - só **horário do set, local e hotel** têm status próprio e contam no contador de pendências (a ficha nova começa com 3);
+  - contatos não têm mais status.
+- **Transporte**: seletor **Terrestre** (padrão; no PDF sai uma linha só) ou **Aéreo**. Saíram Cor e Confirmação antecipada.
+  - Aéreo: lista de voos (nome, origem, voo, código de embarque e link opcional do cartão de embarque, que precisa começar com https://).
+  - Abaixo, o bloco **"Motorista ou van após o voo"**: motorista, contato, veículo e placa.
+  - Na tela, o bloco aéreo aparece só quando "Aéreo" está escolhido.
+- **Hospedagem**: room list (tipo de quarto e quem fica), que também alimenta a minuta de hotel.
+- **Riders**: três caixas do mesmo tamanho (camarim, técnico, efeitos), editáveis em cada show, com **Restaurar padrão**.
+- **Configuração**: textos padrão dos três riders, room list e flight list da equipe fixa. A ficha nova já traz esses valores; cada show ajusta o que muda. Hoje estão com texto de EXEMPLO (pendência 14).
+- **Emergência**: só controle interno. Não vai para o PDF do grupo; continua no .docx interno.
+- **PDF do grupo**: um só, com a lista de voos de todos. Campo comum vazio não aparece; obrigatório vazio sai "a confirmar".
+- Banco: migração 0009 aplicada no djboss-dev (status da seção). Valores antigos do transporte (van etc.) voltam para "Terrestre" ao abrir a ficha.
+- Testes: `npm test` **237 de 237**; `npm run typecheck` sem erros.
+- **Conferido no navegador** ("Rodeio da Serra (exemplo)"):
+  - a ficha abre na ordem nova, com 3 pendentes;
+  - escolher "Aéreo" mostra voos e motorista;
+  - código ABC123, cartão e motorista foram salvos pela tela e continuaram lá depois de recarregar;
+  - o PDF versão 4, baixado sem login, tem o voo com código e botão do cartão, o bloco do motorista, a room list e os 3 riders, e não tem a Emergência;
+  - a Configuração mostra os 3 riders e as 2 listas com o exemplo, como "A preencher".
+- Observação: horário e local que vieram do show continuam "pendente" até alguém confirmar (no PDF saem com "(a confirmar)"). É o comportamento combinado: obrigatório segue o status escolhido.
+
 ## Pendências
 1. Seguem abertas as pendências das fases anteriores (porta do banco, contratante ligado ao CRM na Fase 5, dados de teste no djboss-dev).
+2. Textos reais dos 3 riders, room list e flight list da equipe fixa (pendencias.md, item 14).
 
 ## Fica para outras fases
 - Ficha criada a partir do contrato do CRM (Fase 5).

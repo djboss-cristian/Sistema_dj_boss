@@ -1,0 +1,1 @@
+ALTER TABLE "ficha_secao" ADD COLUMN "status" "status_campo" DEFAULT 'pendente' NOT NULL;

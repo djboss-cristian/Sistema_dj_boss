@@ -28,3 +28,5 @@
 
 13\. ~~Arquivo do logo do DJ Boss para o cabeçalho da ficha de produção e do PDF do grupo.~~ **Respondida em 02/12/2026:** logo "BOSS" enviado pelo dono; está na ficha (tela), no PDF do grupo e no .docx.
 
+14\. Textos reais dos três riders (camarim, técnico e efeitos), room list e flight list da equipe fixa. Hoje estão com texto de EXEMPLO na Configuração, marcados "A preencher". O dono preenche em Configuração; as fichas novas passam a sugerir esses valores.
+

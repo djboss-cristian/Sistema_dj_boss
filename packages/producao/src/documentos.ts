@@ -9,9 +9,28 @@ import { dataHora } from '@djboss/core';
 import { formatarReais } from '@djboss/financeiro';
 import type { FichaCompleta, FichaGrupo } from './ficha';
 import { LOGO_ALTURA, LOGO_LARGURA, LOGO_PNG_BASE64 } from './logo';
-import { dataBR, formatarTelefone, linkSite, linkWaze, linkWhatsApp, NOMES_STATUS_CAMPO } from './regras';
+import { campoVisivel, dataBR, formatarTelefone, lerQuartos, lerVoos, linkSite, linkWaze, linkWhatsApp, nomeDoQuarto } from './regras';
 
 type CampoDoc = FichaGrupo['secoes'][number]['campos'][number];
+
+/** Campo tem conteúdo (lista com pelo menos uma linha; texto não vazio). */
+function temValor(c: CampoDoc): boolean {
+  if (c.tipo === 'lista_voos') return lerVoos(c.valor).length > 0;
+  if (c.tipo === 'lista_quartos') return lerQuartos(c.valor).length > 0;
+  return !!c.valor?.trim();
+}
+
+/** Cada campo herda o subtítulo do bloco em que está (ex.: "Motorista ou van após o voo"). */
+function comBlocos<T extends CampoDoc>(campos: T[]): T[] {
+  let bloco: string | undefined;
+  return campos.map((c) => {
+    if (c.bloco) bloco = c.bloco;
+    return { ...c, bloco };
+  });
+}
+
+const textoDoVoo = (v: { voo: string; codigo: string }) =>
+  [v.voo && `Voo: ${v.voo}`, v.codigo && `Código de embarque: ${v.codigo}`].filter(Boolean).join('   ');
 
 /** Valor como aparece no documento (opção pelo nome, data DD/MM/AAAA, telefone com máscara). */
 function valorExibido(c: CampoDoc): string | null {
@@ -165,7 +184,9 @@ export async function gerarPdfGrupo(f: FichaGrupo): Promise<Uint8Array> {
   }
 
   for (const s of f.secoes) {
-    const campos = s.campos.filter((c) => c.status !== 'nao_se_aplica');
+    // Seção "não se aplica" sai inteira. Obrigatório aparece sempre (vazio = "a confirmar"); o resto, só preenchido.
+    if (s.status === 'nao_se_aplica') continue;
+    const campos = comBlocos(s.campos).filter((c) => (c.obrigatorio ? c.status !== 'nao_se_aplica' : temValor(c)));
     const temConteudo = campos.length || s.contatos.length || s.observacoes || s.anexos.length;
     if (!temConteudo) continue;
     p.garantir(60);
@@ -174,8 +195,47 @@ export async function gerarPdfGrupo(f: FichaGrupo): Promise<Uint8Array> {
     if (s.responsavelNome) p.escrever(`Responsável: ${s.responsavelNome}`, { tamanho: 8.5, cor: COR.suave });
     p.regua();
 
+    let blocoAtual: string | undefined;
     for (const c of campos) {
+      if (c.bloco && c.bloco !== blocoAtual) {
+        blocoAtual = c.bloco;
+        p.garantir(40);
+        p.y -= 4;
+        p.escrever(c.bloco, { tamanho: 10.5, negrito: true, espaco: 2 });
+      }
+      const xRecuo = p.margem + 12;
+
+      if (c.tipo === 'lista_voos') {
+        for (const v of lerVoos(c.valor)) {
+          p.garantir(40);
+          p.escrever(`${v.nome}${v.origem ? ` (${v.origem})` : ''}`, { tamanho: 9.5, negrito: true });
+          const det = textoDoVoo(v);
+          if (det) p.escrever(det, { tamanho: 9.5, x: xRecuo });
+          if (v.cartao) {
+            p.garantir(19);
+            p.link('Cartão de embarque', v.cartao, xRecuo);
+            p.y -= 19;
+          }
+          p.y -= 3;
+        }
+        continue;
+      }
+      if (c.tipo === 'lista_quartos') {
+        p.garantir(30);
+        p.escrever(`${c.rotulo}:`, { tamanho: 9.5, negrito: true, cor: COR.suave });
+        for (const q of lerQuartos(c.valor)) p.escrever(`${nomeDoQuarto(q.tipo)}: ${q.hospedes}`, { tamanho: 9.5, x: xRecuo });
+        p.y -= 3;
+        continue;
+      }
+      if (c.tipo === 'texto_longo') {
+        p.garantir(30);
+        p.escrever(`${c.rotulo}:`, { tamanho: 9.5, negrito: true, cor: COR.suave });
+        p.escrever(c.valor ?? '', { tamanho: 9.5, x: xRecuo, espaco: 4 });
+        continue;
+      }
+
       const valor = valorExibido(c);
+      const pendente = c.obrigatorio && c.status === 'pendente';
       const rotulo = `${c.rotulo}:`;
       const xValor = p.margem + 130;
       p.garantir(16);
@@ -183,8 +243,8 @@ export async function gerarPdfGrupo(f: FichaGrupo): Promise<Uint8Array> {
       p.escrever(rotulo, { tamanho: 9.5, negrito: true, cor: COR.suave, largura: 125 });
       const fimRotulo = p.y;
       p.y = yLinha;
-      if (c.status === 'pendente' && !valor) p.escrever('a confirmar', { tamanho: 9.5, cor: COR.amarelo, x: xValor });
-      else p.escrever(`${valor ?? ''}${c.status === 'pendente' ? '  (a confirmar)' : ''}`, { tamanho: 9.5, x: xValor, cor: c.status === 'pendente' ? COR.amarelo : COR.texto });
+      if (pendente && !valor) p.escrever('a confirmar', { tamanho: 9.5, cor: COR.amarelo, x: xValor });
+      else p.escrever(`${valor ?? ''}${pendente ? '  (a confirmar)' : ''}`, { tamanho: 9.5, x: xValor, cor: pendente ? COR.amarelo : COR.texto });
       const l = linkDoCampo(c);
       if (l) {
         p.garantir(19);
@@ -254,13 +314,38 @@ export async function gerarDocx(f: FichaCompleta): Promise<Uint8Array> {
   if (f.cacheCentavos != null) corpo.push(p(`Cachê: ${formatarReais(f.cacheCentavos)} (versão interna, não enviar ao grupo)`, { negrito: true, cor: '7A4A1E' }));
   if (f.pendentes > 0) corpo.push(p(`${f.pendentes} ${f.pendentes === 1 ? 'item' : 'itens'} a confirmar`, { negrito: true, cor: '9E7300' }));
 
+  const STATUS_SECAO = { confirmado: 'confirmada', pendente: 'pendente', nao_se_aplica: 'não se aplica' } as const;
   for (const s of f.secoes) {
     corpo.push(new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun(s.titulo)] }));
+    corpo.push(p(`Seção ${STATUS_SECAO[s.status]}${s.tipo === 'emergencia' ? '. Controle interno, não vai para o grupo.' : '.'}`, { cor: '6B5E52' }));
     if (s.responsavelNome) corpo.push(p(`Responsável: ${s.responsavelNome}`, { cor: '6B5E52' }));
-    for (const c of s.campos) {
-      const valor = c.status === 'nao_se_aplica' ? NOMES_STATUS_CAMPO.nao_se_aplica : (valorExibido(c) ?? '');
-      const marca = c.status === 'pendente' ? ' (a confirmar)' : '';
-      corpo.push(comLink(`${c.rotulo}: ${valor}${marca}`, c.status === 'nao_se_aplica' ? null : linkDoCampo(c)));
+    const valores = Object.fromEntries(s.campos.map((c) => [c.chave, c.valor]));
+    let blocoAtual: string | undefined;
+    for (const c of comBlocos(s.campos).filter((x) => campoVisivel(x, valores))) {
+      if (c.bloco && c.bloco !== blocoAtual) {
+        blocoAtual = c.bloco;
+        corpo.push(p(c.bloco, { negrito: true }));
+      }
+      if (c.tipo === 'lista_voos') {
+        corpo.push(p(`${c.rotulo}:`, { negrito: true }));
+        for (const v of lerVoos(c.valor)) {
+          const linha = `${v.nome}${v.origem ? ` (${v.origem})` : ''}${textoDoVoo(v) ? `. ${textoDoVoo(v)}` : ''}`;
+          corpo.push(comLink(linha, v.cartao ? { texto: 'Cartão de embarque', url: v.cartao } : null));
+        }
+        continue;
+      }
+      if (c.tipo === 'lista_quartos') {
+        corpo.push(p(`${c.rotulo}:`, { negrito: true }));
+        for (const q of lerQuartos(c.valor)) corpo.push(p(`${nomeDoQuarto(q.tipo)}: ${q.hospedes}`));
+        continue;
+      }
+      if (c.tipo === 'texto_longo') {
+        corpo.push(p(`${c.rotulo}:`, { negrito: true }));
+        for (const l of (c.valor ?? '').split('\n')) corpo.push(p(l));
+        continue;
+      }
+      const marca = c.obrigatorio && c.status === 'pendente' ? ' (a confirmar)' : '';
+      corpo.push(comLink(`${c.rotulo}: ${valorExibido(c) ?? ''}${marca}`, linkDoCampo(c)));
     }
     for (const ct of s.contatos) {
       const tel = ct.telefone ? `  ${formatarTelefone(ct.telefone)}` : '';

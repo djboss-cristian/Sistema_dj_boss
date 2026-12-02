@@ -55,6 +55,11 @@
   display: block;
 }
 
+/* Ficha: voos e motorista só aparecem com "Aéreo" escolhido no seletor de transporte. */
+.ficha-transporte:not(:has(select[name="v_tipo"] option[value="aereo"]:checked)) .so-aereo {
+  display: none;
+}
+
 @theme inline {
   --color-fundo: var(--fundo);
   --color-superficie: var(--superficie);

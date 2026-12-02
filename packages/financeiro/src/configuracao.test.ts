@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AcessoNegado } from '@djboss/core';
 import { montarCenario } from './teste-apoio';
-import { custoMensal, garantirConfiguracaoInicial, itensDeConfiguracao, listarLancamentos, salvarConfiguracao } from './index';
+import { custoMensal, garantirConfiguracaoInicial, itensDeConfiguracao, lerConfiguracao, listarLancamentos, salvarConfiguracao } from './index';
 
 let c: Awaited<ReturnType<typeof montarCenario>>;
 const hoje = '2026-12-02';
@@ -52,6 +52,45 @@ describe('configuração', () => {
     await salvarConfiguracao(c.db, c.financeiro, 'aliquota_imposto', { aliquotaBp: null }, { hoje });
     expect((await item('aliquota_imposto')).status).toBe('a_preencher');
     await expect(salvarConfiguracao(c.db, c.financeiro, 'aliquota_imposto', { aliquotaBp: 10001 }, { hoje })).rejects.toThrow(/100%/);
+  });
+
+  it('riders: texto de exemplo fica "a preencher" até o dono salvar o texto real', async () => {
+    for (const chave of ['rider_camarim', 'rider_tecnico', 'rider_efeitos']) {
+      const r = await item(chave);
+      expect(r).toMatchObject({ status: 'a_preencher', tipo: 'texto_longo' });
+      expect(String(r.valor)).toMatch(/exemplo/i);
+    }
+    await salvarConfiguracao(c.db, c.financeiro, 'rider_camarim', '  Água sem gás\nToalhas pretas  ', { hoje });
+    expect(await item('rider_camarim')).toMatchObject({ status: 'preenchido', valor: 'Água sem gás\nToalhas pretas' });
+    expect(await lerConfiguracao(c.db, 'rider_camarim')).toBe('Água sem gás\nToalhas pretas');
+    expect(String(await lerConfiguracao(c.db, 'rider_efeitos'))).toMatch(/exemplo/i);
+  });
+
+  it('room list e flight list: linhas vazias somem; quarto precisa de tipo válido', async () => {
+    expect(await item('room_list')).toMatchObject({ status: 'a_preencher', tipo: 'lista' });
+    expect(await item('flight_list')).toMatchObject({ status: 'a_preencher', tipo: 'lista' });
+    await salvarConfiguracao(
+      c.db,
+      c.financeiro,
+      'room_list',
+      [
+        { tipo: 'single', hospedes: 'Artista' },
+        { tipo: '', hospedes: '' },
+        { tipo: 'duplo', hospedes: 'Roadie Exemplo, Filmmaker Exemplo' },
+      ],
+      { hoje },
+    );
+    expect(await item('room_list')).toMatchObject({
+      status: 'preenchido',
+      valor: [
+        { tipo: 'single', hospedes: 'Artista' },
+        { tipo: 'duplo', hospedes: 'Roadie Exemplo, Filmmaker Exemplo' },
+      ],
+    });
+    await expect(salvarConfiguracao(c.db, c.financeiro, 'room_list', [{ tipo: 'suite', hospedes: 'X' }], { hoje })).rejects.toThrow(/opç/);
+    await expect(salvarConfiguracao(c.db, c.financeiro, 'flight_list', [{ nome: '', origem: '' }], { hoje })).rejects.toThrow(/pelo menos uma linha/);
+    await salvarConfiguracao(c.db, c.financeiro, 'flight_list', [{ nome: 'Artista', origem: 'GRU' }], { hoje });
+    expect(await lerConfiguracao(c.db, 'flight_list')).toEqual([{ nome: 'Artista', origem: 'GRU' }]);
   });
 
   it('recusa valores inválidos', async () => {

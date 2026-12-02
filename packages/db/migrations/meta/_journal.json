@@ -64,6 +64,13 @@
       "when": 1796239677097,
       "tag": "0008_producao_regras",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796254083120,
+      "tag": "0009_producao_status_secao",
+      "breakpoints": true
     }
   ]
 }

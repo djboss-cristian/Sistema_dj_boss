@@ -1,13 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
   CAMPOS,
+  campoVisivel,
   contarPendentes,
   expiracaoDoLink,
   formatarTelefone,
+  lerQuartos,
+  lerVoos,
   linkWaze,
   linkWhatsApp,
   minutaHotel,
   normalizarTelefone,
+  OBRIGATORIOS,
+  SECOES,
+  statusAutomatico,
+  validarQuartos,
+  validarVoos,
+  voosDaConfiguracao,
 } from './regras';
 
 describe('telefone', () => {
@@ -41,17 +50,101 @@ describe('botões', () => {
 });
 
 describe('pendências', () => {
-  it('conta campos e contatos pendentes; "não se aplica" e removidos não contam', () => {
+  it('contam só os obrigatórios (horário do set, local e hotel) ainda pendentes', () => {
+    expect(OBRIGATORIOS).toEqual(['apresentacao.horario_set', 'apresentacao.local', 'hospedagem.hotel']);
     expect(
-      contarPendentes({
-        campos: [{ status: 'pendente' }, { status: 'confirmado' }, { status: 'nao_se_aplica' }, { status: 'pendente' }],
-        contatos: [
-          { status: 'pendente', removido: false },
-          { status: 'pendente', removido: true },
-          { status: 'confirmado', removido: false },
-        ],
-      }),
-    ).toBe(3);
+      contarPendentes([
+        {
+          tipo: 'apresentacao',
+          status: 'pendente',
+          campos: [
+            { chave: 'horario_set', status: 'pendente' },
+            { chave: 'local', status: 'confirmado' },
+            { chave: 'lineup', status: 'pendente' },
+          ],
+        },
+        { tipo: 'transporte', status: 'pendente', campos: [{ chave: 'motorista', status: 'pendente' }] },
+        { tipo: 'hospedagem', status: 'pendente', campos: [{ chave: 'hotel', status: 'pendente' }] },
+      ]),
+    ).toBe(2);
+  });
+
+  it('seção "não se aplica" e campo "não se aplica" não contam', () => {
+    expect(
+      contarPendentes([
+        { tipo: 'apresentacao', status: 'pendente', campos: [{ chave: 'horario_set', status: 'nao_se_aplica' }] },
+        { tipo: 'hospedagem', status: 'nao_se_aplica', campos: [{ chave: 'hotel', status: 'pendente' }] },
+      ]),
+    ).toBe(0);
+  });
+});
+
+describe('status automático', () => {
+  const def = (chave: string, secao: 'apresentacao' | 'transporte' | 'hospedagem') => CAMPOS[secao].find((c) => c.chave === chave)!;
+
+  it('campo comum: preenchido vira confirmado; vazio fica pendente', () => {
+    expect(statusAutomatico(def('motorista', 'transporte'), 'Motorista Exemplo')).toBe('confirmado');
+    expect(statusAutomatico(def('motorista', 'transporte'), null)).toBe('pendente');
+    // Status informado é ignorado nos campos comuns.
+    expect(statusAutomatico(def('motorista', 'transporte'), 'X', 'pendente')).toBe('confirmado');
+  });
+
+  it('obrigatório: ao ser preenchido vira confirmado; depois segue o status escolhido', () => {
+    const hotel = def('hotel', 'hospedagem');
+    expect(statusAutomatico(hotel, 'Hotel Exemplo', 'pendente', null)).toBe('confirmado');
+    expect(statusAutomatico(hotel, 'Hotel Exemplo', 'pendente', 'Hotel Exemplo')).toBe('pendente');
+    expect(statusAutomatico(hotel, null, 'nao_se_aplica', null)).toBe('nao_se_aplica');
+    expect(statusAutomatico(hotel, null, undefined, null)).toBe('pendente');
+  });
+});
+
+describe('transporte', () => {
+  it('terrestre (padrão) ou aéreo; sem cor nem confirmação antecipada', () => {
+    const tipo = CAMPOS.transporte.find((c) => c.chave === 'tipo')!;
+    expect(tipo.opcoes!.map((o) => o.valor)).toEqual(['terrestre', 'aereo']);
+    expect(CAMPOS.transporte.map((c) => c.chave)).toEqual(['tipo', 'voos', 'motorista', 'motorista_telefone', 'veiculo', 'placa']);
+  });
+
+  it('voos e motorista só aparecem no aéreo', () => {
+    const voos = CAMPOS.transporte.find((c) => c.chave === 'voos')!;
+    const placa = CAMPOS.transporte.find((c) => c.chave === 'placa')!;
+    expect(campoVisivel(voos, { tipo: 'terrestre' })).toBe(false);
+    expect(campoVisivel(placa, { tipo: 'aereo' })).toBe(true);
+    expect(campoVisivel(CAMPOS.transporte[0]!, { tipo: 'terrestre' })).toBe(true);
+  });
+
+  it('lista de voos: descarta linhas vazias, exige link https no cartão de embarque', () => {
+    const json = validarVoos([
+      { nome: 'Artista', origem: 'GRU', voo: 'LA 3456, 05/12 14:10', codigo: 'ABC123', cartao: 'https://exemplo.test/cartao' },
+      { nome: '', origem: '', voo: '', codigo: '', cartao: '' },
+    ]);
+    expect(lerVoos(json)).toEqual([{ nome: 'Artista', origem: 'GRU', voo: 'LA 3456, 05/12 14:10', codigo: 'ABC123', cartao: 'https://exemplo.test/cartao' }]);
+    expect(validarVoos([{ nome: '', origem: '' }])).toBeNull();
+    expect(() => validarVoos([{ nome: 'Artista', cartao: 'javascript:alert(1)' }])).toThrow(/https/);
+    expect(lerVoos('não é json')).toEqual([]);
+  });
+
+  it('flight list da Configuração vira a lista do show, com voo e código em branco', () => {
+    expect(voosDaConfiguracao([{ nome: 'Artista', origem: 'GRU' }])).toEqual([{ nome: 'Artista', origem: 'GRU', voo: '', codigo: '', cartao: '' }]);
+  });
+});
+
+describe('hospedagem e riders', () => {
+  it('room list: tipo de quarto válido; linhas vazias somem', () => {
+    const json = validarQuartos([
+      { tipo: 'duplo', hospedes: 'Roadie Exemplo, Filmmaker Exemplo' },
+      { tipo: '', hospedes: '' },
+    ]);
+    expect(lerQuartos(json)).toEqual([{ tipo: 'duplo', hospedes: 'Roadie Exemplo, Filmmaker Exemplo' }]);
+    expect(() => validarQuartos([{ tipo: 'suite', hospedes: 'X' }])).toThrow(/opç/);
+  });
+
+  it('três riders com texto padrão vindo da Configuração', () => {
+    expect(CAMPOS.tecnica.map((c) => [c.chave, c.padraoDe])).toEqual([
+      ['rider_camarim', 'rider_camarim'],
+      ['rider_tecnico', 'rider_tecnico'],
+      ['rider_efeitos', 'rider_efeitos'],
+    ]);
   });
 });
 
@@ -63,10 +156,18 @@ describe('link do grupo', () => {
 });
 
 describe('campos da ficha', () => {
-  it('seguem as seções da producao.md', () => {
+  it('seções na ordem do PDF do grupo', () => {
+    expect(SECOES.map((s) => s.titulo)).toEqual([
+      'Produção',
+      'Apresentação',
+      'Transporte',
+      'Hospedagem',
+      'Área técnica e riders',
+      'Emergência',
+      'Observações e controle',
+    ]);
     expect(CAMPOS.apresentacao.map((c) => c.chave)).toEqual(['horario_set', 'local', 'endereco', 'lineup', 'passagem_som']);
-    expect(CAMPOS.transporte.map((c) => c.chave)).toEqual(['tipo', 'motorista', 'motorista_telefone', 'veiculo', 'cor', 'placa', 'confirmacao']);
-    expect(CAMPOS.hospedagem.map((c) => c.chave)).toContain('quartos');
+    expect(CAMPOS.hospedagem.map((c) => c.chave)).toContain('quartos_lista');
     expect(CAMPOS.contatos).toEqual([]);
   });
 });
@@ -80,7 +181,7 @@ describe('minuta de hotel', () => {
     entrada: '2026-12-05',
     saida: '2026-12-06',
     chegada: '15:00',
-    quartos: '2 duplos e 1 single',
+    quartos: [] as { tipo: string; hospedes: string }[],
     alimentacao: 'Café da manhã',
     hospedes: [
       { nome: 'Roadie Exemplo', funcao: 'Roadie' },
@@ -88,12 +189,26 @@ describe('minuta de hotel', () => {
     ],
   };
 
-  it('é um pedido de reserva com datas, quartos e equipe', () => {
+  it('com room list: um quarto por linha, com quem fica', () => {
+    const t = minutaHotel({
+      ...base,
+      quartos: [
+        { tipo: 'single', hospedes: 'Artista Exemplo' },
+        { tipo: 'duplo', hospedes: 'Roadie Exemplo, Filmmaker Exemplo' },
+      ],
+    });
+    expect(t).toContain('Quartos (2):');
+    expect(t).toContain('- Single: Artista Exemplo');
+    expect(t).toContain('- Duplo: Roadie Exemplo, Filmmaker Exemplo');
+    expect(t).not.toContain('Hóspedes');
+  });
+
+  it('sem room list: pedido de reserva com datas e a equipe escalada', () => {
     const t = minutaHotel(base);
     expect(t).toContain('Pedido de reserva: Hotel Exemplo');
     expect(t).toContain('Entrada (check-in): 05/12/2026, chegada prevista às 15:00');
     expect(t).toContain('Saída (check-out): 06/12/2026');
-    expect(t).toContain('Quartos: 2 duplos e 1 single');
+    expect(t).toContain('Quartos: a confirmar');
     expect(t).toContain('Hóspedes (3):');
     expect(t).toContain('- Artista Exemplo (artista)');
     expect(t).toContain('- Roadie Exemplo (Roadie)');
@@ -101,7 +216,7 @@ describe('minuta de hotel', () => {
   });
 
   it('o que falta aparece como "a confirmar" e não traz valores', () => {
-    const t = minutaHotel({ ...base, hotel: null, saida: null, quartos: null, chegada: null, alimentacao: null });
+    const t = minutaHotel({ ...base, hotel: null, saida: null, quartos: [], chegada: null, alimentacao: null });
     expect(t).toContain('Pedido de reserva: hotel a confirmar');
     expect(t).toContain('Entrada (check-in): 05/12/2026\n');
     expect(t).toContain('Saída (check-out): a confirmar');

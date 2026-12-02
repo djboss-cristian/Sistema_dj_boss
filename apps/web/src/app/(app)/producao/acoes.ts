@@ -5,8 +5,9 @@ import {
   abrirFicha,
   adicionarContato,
   adicionarItem,
-  atualizarContato,
   CAMPOS,
+  COLUNAS_QUARTO,
+  COLUNAS_VOO,
   gerarPdfGrupo,
   marcarItem,
   paraGrupo,
@@ -15,6 +16,7 @@ import {
   removerAnexo,
   removerContato,
   removerItem,
+  restaurarPadrao,
   revogarLink,
   salvarSecao,
   SECOES,
@@ -34,21 +36,45 @@ function tipoDaSecao(f: FormData): TipoSecao {
   return t;
 }
 
+/** Linhas de uma lista (voos, quartos) vindas do formulário: "<chave>_<linha>_<coluna>". */
+function linhasDoFormulario(f: FormData, chave: string, colunas: string[]): Record<string, string>[] {
+  const n = Math.min(Number(texto(f, `${chave}_linhas`)) || 0, 100);
+  return Array.from({ length: n }, (_, i) => Object.fromEntries(colunas.map((c) => [c, texto(f, `${chave}_${i}_${c}`)])));
+}
+
 export async function salvarSecaoAcao(_: Resultado, f: FormData): Promise<Resultado> {
   return rodar(async () => {
     const tipo = tipoDaSecao(f);
-    const campos: Record<string, { valor: string; status: StatusCampo }> = {};
+    const campos: Record<string, { valor: string | Record<string, string>[]; status?: StatusCampo }> = {};
     for (const c of CAMPOS[tipo]) {
-      if (!f.has(`s_${c.chave}`)) continue;
-      campos[c.chave] = { valor: texto(f, `v_${c.chave}`), status: texto(f, `s_${c.chave}`) as StatusCampo };
+      if (c.tipo === 'lista_voos' || c.tipo === 'lista_quartos') {
+        if (!f.has(`${c.chave}_linhas`)) continue;
+        const colunas = (c.tipo === 'lista_voos' ? COLUNAS_VOO : COLUNAS_QUARTO).map((x) => x.chave as string);
+        campos[c.chave] = { valor: linhasDoFormulario(f, c.chave, colunas) };
+        continue;
+      }
+      if (!f.has(`v_${c.chave}`)) continue;
+      campos[c.chave] = {
+        valor: texto(f, `v_${c.chave}`),
+        ...(c.obrigatorio && f.has(`s_${c.chave}`) && { status: texto(f, `s_${c.chave}`) as StatusCampo }),
+      };
     }
     await salvarSecao(db(), await obterAcesso(), texto(f, 'eventoId'), tipo, {
       campos,
+      ...(f.has('status') && { status: texto(f, 'status') as StatusCampo }),
       ...(f.has('responsavelId') && { responsavelId: texto(f, 'responsavelId') || null }),
       ...(f.has('observacoes') && { observacoes: texto(f, 'observacoes') }),
     });
     revalidar();
     return 'Seção salva.';
+  });
+}
+
+export async function restaurarPadraoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await restaurarPadrao(db(), await obterAcesso(), texto(f, 'eventoId'), tipoDaSecao(f), texto(f, 'chave'));
+    revalidar();
+    return 'Texto padrão restaurado.';
   });
 }
 
@@ -60,18 +86,9 @@ export async function adicionarContatoAcao(_: Resultado, f: FormData): Promise<R
       funcao: texto(f, 'funcao'),
       nome: texto(f, 'nome'),
       telefone: texto(f, 'telefone'),
-      status: (texto(f, 'status') || 'pendente') as StatusCampo,
     });
     revalidar();
     return 'Contato adicionado.';
-  });
-}
-
-export async function statusContatoAcao(_: Resultado, f: FormData): Promise<Resultado> {
-  return rodar(async () => {
-    await atualizarContato(db(), await obterAcesso(), texto(f, 'id'), { status: texto(f, 'status') as StatusCampo });
-    revalidar();
-    return 'Contato atualizado.';
   });
 }
 

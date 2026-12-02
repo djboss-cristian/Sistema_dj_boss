@@ -57,6 +57,25 @@ Fase 3 aprovada pelo dono em 02/12/2026. Base: producao.md, fases.md, plano-fase
 3. **Vendedor**: vê a ficha dos shows que fechou, só para consulta (a partir da página do show). Não vê o menu nem o quadro da Produção.
 4. **Link do PDF do grupo**: funciona até 7 dias depois do show. Gerar nova versão troca o link; dá para revogar antes.
 
+## Reorganização pedida pelo dono (02/12/2026)
+1. **Ordem** igual à do PDF do grupo: Produção (contatos) → Apresentação → Transporte → Hospedagem → Área técnica e riders → Emergência → Observações e controle.
+2. **Status**:
+   - um status por seção (confirmado, pendente ou não se aplica);
+   - campo preenchido vira "confirmado" sozinho;
+   - status por campo só em **horário do set, local e hotel**, que são os únicos obrigatórios;
+   - o contador de pendências conta só esses três (e ignora a seção marcada "não se aplica").
+3. **Transporte**:
+   - seletor **Terrestre** (padrão, uma linha, sem detalhes) ou **Aéreo**; saem Cor e Confirmação antecipada;
+   - Aéreo: lista de voos (flight list), com nome, aeroporto de origem, voo, código de embarque e link opcional do cartão de embarque. Entra no **PDF do grupo** (decisão: um PDF só, com a lista de voos de todos);
+   - abaixo do aéreo, o bloco "Motorista ou van após o voo": motorista, contato, veículo e placa.
+4. **Riders**: três caixas do mesmo tamanho (camarim, técnico e efeitos), com o texto padrão da Configuração, editáveis na ficha e com o botão "Restaurar padrão". Os textos reais virão do dono; até lá, um texto marcado como exemplo.
+5. **Configuração**:
+   - textos padrão dos três riders;
+   - room list (tipo de quarto e quem fica);
+   - flight list da equipe fixa (nome e aeroporto de origem).
+   - A ficha nasce com essas sugestões e cada show ajusta só o que muda. Hospedagem passa a usar a room list, inclusive na minuta de hotel.
+6. **Emergência**: sai do PDF do grupo; fica só no sistema e no .docx interno.
+
 ## Fica para outras fases
 - Ficha criada a partir do contrato do CRM (Fase 5).
 - Envio automático pelo WhatsApp (fase posterior; na v1 o botão só abre a conversa).

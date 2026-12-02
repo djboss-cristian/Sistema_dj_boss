@@ -64,6 +64,48 @@ function CamposDoItem({ item }: { item: ItemConfiguracao }) {
   if (d.tipo === 'texto') {
     return <Campo rotulo="Texto" nome="valor" defaultValue={typeof item.valor === 'string' ? item.valor : ''} required />;
   }
+  if (d.tipo === 'texto_longo') {
+    return (
+      <label className="block">
+        <span className="rotulo">Texto padrão</span>
+        <textarea name="valor" defaultValue={typeof item.valor === 'string' ? item.valor : ''} rows={8} required className="campo py-2" />
+      </label>
+    );
+  }
+  if (d.tipo === 'lista') {
+    const linhas = [...(Array.isArray(item.valor) ? (item.valor as Record<string, string>[]) : []), {}, {}];
+    return (
+      <fieldset className="grid gap-2">
+        <legend className="rotulo">Linhas (deixe em branco para não usar)</legend>
+        <input type="hidden" name="linhas" value={linhas.length} />
+        {linhas.map((l, i) => (
+          <div key={i} className="grid gap-2 sm:grid-cols-[10rem_1fr]">
+            {d.colunas.map((col) =>
+              col.opcoes ? (
+                <select key={col.chave} name={`l_${i}_${col.chave}`} defaultValue={l[col.chave] ?? ''} className="campo" aria-label={`${col.rotulo}, linha ${i + 1}`}>
+                  <option value="">{col.rotulo}…</option>
+                  {col.opcoes.map((o) => (
+                    <option key={o.valor} value={o.valor}>
+                      {o.texto}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  key={col.chave}
+                  name={`l_${i}_${col.chave}`}
+                  defaultValue={l[col.chave] ?? ''}
+                  className="campo"
+                  placeholder={col.dica ?? col.rotulo}
+                  aria-label={`${col.rotulo}, linha ${i + 1}`}
+                />
+              ),
+            )}
+          </div>
+        ))}
+      </fieldset>
+    );
+  }
   if (d.tipo === 'valor_mensal') {
     const v = (item.valor ?? {}) as { valorCentavos?: number | null; dia?: number };
     return (

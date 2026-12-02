@@ -4,12 +4,13 @@ import { ficha, fichaContato } from '@djboss/db/schema';
 import { mensagemDeErro } from '@djboss/db/teste';
 import { AcessoNegado, carregarAcesso, criarUsuario, type Acesso } from '@djboss/core';
 import { adicionarEquipe, criarEvento } from '@djboss/eventos';
+import { salvarConfiguracao } from '@djboss/financeiro';
 import { montarCenario, SHOW_VERDE } from '../../eventos/src/teste-apoio';
+import { lerQuartos, lerVoos } from './regras';
 import {
   abrirFicha,
   adicionarContato,
   adicionarItem,
-  atualizarContato,
   listarQuadro,
   marcarItem,
   minutaDoShow,
@@ -19,6 +20,7 @@ import {
   registrarPdfGrupo,
   removerContato,
   removerItem,
+  restaurarPadrao,
   revogarLink,
   salvarSecao,
 } from './ficha';
@@ -46,12 +48,18 @@ const campo = (f: Awaited<ReturnType<typeof abrirFicha>>, tipo: string, chave: s
   secao(f, tipo).campos.find((x) => x.chave === chave)!;
 
 describe('ficha do show', () => {
-  it('nasce com as seções na ordem e todos os campos pendentes, já com dados do show', async () => {
+  it('nasce na ordem do PDF, com dados do show e sugestões da Configuração', async () => {
     const f = await abrirFicha(c.db, c.producao, show);
     expect(f.secoes.map((s) => s.tipo)).toEqual(['contatos', 'apresentacao', 'transporte', 'hospedagem', 'tecnica', 'emergencia', 'observacoes']);
+    expect(f.secoes.map((s) => s.status)).toEqual(Array(7).fill('pendente'));
     expect(campo(f, 'apresentacao', 'local')).toMatchObject({ valor: 'Arena Exemplo', status: 'pendente' });
     expect(campo(f, 'apresentacao', 'horario_set')).toMatchObject({ valor: '22:00', status: 'pendente' });
-    expect(f.pendentes).toBe(f.secoes.reduce((s, x) => s + x.campos.length, 0));
+    expect(campo(f, 'transporte', 'tipo')).toMatchObject({ valor: 'terrestre', status: 'confirmado' });
+    expect(campo(f, 'tecnica', 'rider_camarim').valor).toMatch(/exemplo/i);
+    expect(lerVoos(campo(f, 'transporte', 'voos').valor).map((v) => v.nome)).toEqual(['Artista (exemplo)', 'Equipe (exemplo)']);
+    expect(lerQuartos(campo(f, 'hospedagem', 'quartos_lista').valor)[0]).toEqual({ tipo: 'single', hospedes: 'Artista (exemplo)' });
+    // Pendências: só horário do set, local e hotel.
+    expect(f.pendentes).toBe(3);
     expect(f.status).toBe('em_edicao');
     expect(f.nomeExibicao).toBe('DJ Boss');
   });
@@ -63,56 +71,92 @@ describe('ficha do show', () => {
     expect((await c.db.select().from(ficha).where(eq(ficha.eventoId, show))).length).toBe(1);
   });
 
-  it('salva a seção: valor, status, responsável e observações; "não se aplica" sai das pendências', async () => {
-    const antes = (await abrirFicha(c.db, c.producao, show)).pendentes;
+  it('campo preenchido vira confirmado sozinho; status da seção, responsável e observações', async () => {
     await salvarSecao(c.db, c.producao, show, 'transporte', {
+      status: 'confirmado',
       campos: {
-        tipo: { valor: 'van', status: 'confirmado' },
-        motorista_telefone: { valor: '(11) 98765-4321', status: 'confirmado' },
-        placa: { valor: '', status: 'nao_se_aplica' },
+        tipo: { valor: 'aereo' },
+        motorista: { valor: 'Motorista Exemplo', status: 'pendente' },
+        motorista_telefone: { valor: '(11) 98765-4321' },
+        placa: { valor: '' },
       },
       responsavelId: c.producao.usuarioId,
       observacoes: 'Saída da base às 14:00.',
     });
     const f = await abrirFicha(c.db, c.producao, show);
-    expect(campo(f, 'transporte', 'motorista_telefone').valor).toBe('5511987654321');
-    expect(secao(f, 'transporte')).toMatchObject({ responsavelId: c.producao.usuarioId, observacoes: 'Saída da base às 14:00.' });
-    expect(f.pendentes).toBe(antes - 3);
+    expect(campo(f, 'transporte', 'motorista')).toMatchObject({ valor: 'Motorista Exemplo', status: 'confirmado' });
+    expect(campo(f, 'transporte', 'motorista_telefone')).toMatchObject({ valor: '5511987654321', status: 'confirmado' });
+    expect(campo(f, 'transporte', 'placa').status).toBe('pendente');
+    expect(secao(f, 'transporte')).toMatchObject({ status: 'confirmado', responsavelId: c.producao.usuarioId, observacoes: 'Saída da base às 14:00.' });
+    expect(f.pendentes).toBe(3); // campos comuns não contam
     expect(f.alteradoPorNome).toBe('Prod Exemplo');
   });
 
-  it('recusa telefone, horário, data e opção inválidos', async () => {
-    const salvar = (campos: Record<string, { valor: string; status: 'pendente' }>, tipo: 'hospedagem' | 'apresentacao' | 'transporte') =>
-      mensagemDeErro(salvarSecao(c.db, c.producao, show, tipo, { campos }));
-    expect(await salvar({ telefone: { valor: '1234', status: 'pendente' } }, 'hospedagem')).toMatch(/DDD/);
-    expect(await salvar({ horario_set: { valor: '25:00', status: 'pendente' } }, 'apresentacao')).toMatch(/horário/i);
-    expect(await salvar({ entrada: { valor: '05/12', status: 'pendente' } }, 'hospedagem')).toMatch(/data/i);
-    expect(await salvar({ tipo: { valor: 'navio', status: 'pendente' } }, 'transporte')).toMatch(/opções/i);
-    expect(await salvar({ inexistente: { valor: 'x', status: 'pendente' } }, 'transporte')).toMatch(/campo/i);
+  it('obrigatório preenchido vira confirmado e sai das pendências; seção "não se aplica" também tira', async () => {
+    await salvarSecao(c.db, c.producao, show, 'hospedagem', { campos: { hotel: { valor: 'Hotel Exemplo', status: 'pendente' } } });
+    let f = await abrirFicha(c.db, c.producao, show);
+    expect(campo(f, 'hospedagem', 'hotel').status).toBe('confirmado');
+    expect(f.pendentes).toBe(2);
+    await salvarSecao(c.db, c.producao, show, 'apresentacao', { status: 'nao_se_aplica', campos: {} });
+    f = await abrirFicha(c.db, c.producao, show);
+    expect(f.pendentes).toBe(0);
+    await salvarSecao(c.db, c.producao, show, 'apresentacao', { status: 'pendente', campos: { local: { valor: 'Arena Exemplo', status: 'confirmado' } } });
+    expect((await abrirFicha(c.db, c.producao, show)).pendentes).toBe(1);
   });
 
-  it('contatos com telefone normalizado; removido não aparece e não conta', async () => {
-    const id = await adicionarContato(c.db, c.producao, show, 'contatos', {
-      funcao: 'Promoter',
-      nome: 'Promoter Exemplo',
-      telefone: '(21) 99876-5432',
-      status: 'pendente',
+  it('lista de voos do aéreo: grava, descarta linha vazia e recusa link do cartão sem https', async () => {
+    await salvarSecao(c.db, c.producao, show, 'transporte', {
+      campos: {
+        voos: {
+          valor: [
+            { nome: 'Artista Exemplo', origem: 'GRU', voo: 'LA 3456, 06/03 14:10', codigo: 'ABC123', cartao: 'https://exemplo.test/cartao' },
+            { nome: '', origem: '', voo: '', codigo: '', cartao: '' },
+          ],
+        },
+      },
     });
-    let f = await abrirFicha(c.db, c.producao, show);
-    expect(secao(f, 'contatos').contatos).toEqual([
-      expect.objectContaining({ id, funcao: 'Promoter', telefone: '5521998765432', status: 'pendente' }),
+    const f = await abrirFicha(c.db, c.producao, show);
+    expect(lerVoos(campo(f, 'transporte', 'voos').valor)).toEqual([
+      { nome: 'Artista Exemplo', origem: 'GRU', voo: 'LA 3456, 06/03 14:10', codigo: 'ABC123', cartao: 'https://exemplo.test/cartao' },
     ]);
-    const pendentes = f.pendentes;
-    await atualizarContato(c.db, c.producao, id, { status: 'confirmado' });
-    expect((await abrirFicha(c.db, c.producao, show)).pendentes).toBe(pendentes - 1);
+    expect(
+      await mensagemDeErro(salvarSecao(c.db, c.producao, show, 'transporte', { campos: { voos: { valor: [{ nome: 'X', cartao: 'http://x.test' }] } } })),
+    ).toMatch(/https/);
+  });
+
+  it('rider editado no show; "Restaurar padrão" traz o texto atual da Configuração', async () => {
+    await salvarSecao(c.db, c.producao, show, 'tecnica', { campos: { rider_camarim: { valor: 'Só água neste show' } } });
+    await salvarConfiguracao(c.db, c.dono, 'rider_camarim', 'Água, frutas e toalhas', { hoje: '2027-03-01' });
+    let f = await abrirFicha(c.db, c.producao, show);
+    expect(campo(f, 'tecnica', 'rider_camarim').valor).toBe('Só água neste show');
+    await restaurarPadrao(c.db, c.producao, show, 'tecnica', 'rider_camarim');
+    f = await abrirFicha(c.db, c.producao, show);
+    expect(campo(f, 'tecnica', 'rider_camarim')).toMatchObject({ valor: 'Água, frutas e toalhas', status: 'confirmado' });
+    expect(await mensagemDeErro(restaurarPadrao(c.db, c.producao, show, 'hospedagem', 'hotel'))).toMatch(/padrão/i);
+  });
+
+  it('recusa telefone, horário, data e opção inválidos', async () => {
+    const salvar = (campos: Record<string, { valor: string }>, tipo: 'hospedagem' | 'apresentacao' | 'transporte') =>
+      mensagemDeErro(salvarSecao(c.db, c.producao, show, tipo, { campos }));
+    expect(await salvar({ telefone: { valor: '1234' } }, 'hospedagem')).toMatch(/DDD/);
+    expect(await salvar({ horario_set: { valor: '25:00' } }, 'apresentacao')).toMatch(/horário/i);
+    expect(await salvar({ entrada: { valor: '05/12' } }, 'hospedagem')).toMatch(/data/i);
+    expect(await salvar({ tipo: { valor: 'van' } }, 'transporte')).toMatch(/opções/i);
+    expect(await salvar({ inexistente: { valor: 'x' } }, 'transporte')).toMatch(/campo/i);
+  });
+
+  it('contatos com telefone normalizado; não contam como pendência; removido não aparece', async () => {
+    const antes = (await abrirFicha(c.db, c.producao, show)).pendentes;
+    const id = await adicionarContato(c.db, c.producao, show, 'contatos', { funcao: 'Promoter', nome: 'Promoter Exemplo', telefone: '(21) 99876-5432' });
+    let f = await abrirFicha(c.db, c.producao, show);
+    expect(secao(f, 'contatos').contatos).toEqual([expect.objectContaining({ id, funcao: 'Promoter', telefone: '5521998765432' })]);
+    expect(f.pendentes).toBe(antes);
     await removerContato(c.db, c.producao, id);
     f = await abrirFicha(c.db, c.producao, show);
     expect(secao(f, 'contatos').contatos).toEqual([]);
     const [gravado] = await c.db.select().from(fichaContato).where(eq(fichaContato.id, id));
     expect(gravado!.removido).toBe(true);
-    expect(
-      await mensagemDeErro(adicionarContato(c.db, c.producao, show, 'emergencia', { funcao: 'Hospital', nome: 'X', telefone: '99', status: 'pendente' })),
-    ).toMatch(/DDD/);
+    expect(await mensagemDeErro(adicionarContato(c.db, c.producao, show, 'emergencia', { funcao: 'Hospital', nome: 'X', telefone: '99' }))).toMatch(/DDD/);
   });
 
   it('checklist: marcar feito guarda quem e quando; remover só esconde', async () => {
@@ -186,7 +230,25 @@ describe('versão do grupo', () => {
     const json = JSON.stringify(grupo);
     expect(json).not.toContain('1000000');
     expect(json).not.toMatch(/cache|comiss|repasse|R\$/i);
-    expect(grupo.secoes.map((s) => s.titulo)[0]).toBe('Contatos de produção');
+    expect(grupo.secoes.map((s) => s.titulo)[0]).toBe('Produção');
+  });
+
+  it('emergência fica só no sistema: não vai para o grupo', async () => {
+    await adicionarContato(c.db, c.producao, show, 'emergencia', { funcao: 'Hospital Exemplo', nome: 'Pronto-socorro', telefone: '(11) 3456-7890' });
+    const interna = await abrirFicha(c.db, c.producao, show);
+    expect(secao(interna, 'emergencia').contatos).toHaveLength(1);
+    const grupo = paraGrupo(interna);
+    expect(grupo.secoes.map((s) => s.tipo)).not.toContain('emergencia');
+    expect(JSON.stringify(grupo)).not.toContain('Pronto-socorro');
+  });
+
+  it('voos e motorista vão para o grupo só no aéreo', async () => {
+    const aereo = paraGrupo(await abrirFicha(c.db, c.producao, show));
+    expect(aereo.secoes.find((s) => s.tipo === 'transporte')!.campos.map((x) => x.chave)).toContain('voos');
+    await salvarSecao(c.db, c.producao, show, 'transporte', { campos: { tipo: { valor: 'terrestre' } } });
+    const terrestre = paraGrupo(await abrirFicha(c.db, c.producao, show));
+    expect(terrestre.secoes.find((s) => s.tipo === 'transporte')!.campos.map((x) => x.chave)).toEqual(['tipo']);
+    expect(JSON.stringify(terrestre)).not.toContain('ABC123');
   });
 });
 
@@ -203,7 +265,7 @@ describe('PDF do grupo e link', () => {
   });
 
   it('alterar a ficha pronta volta para "em edição" e marca o PDF como desatualizado', async () => {
-    await salvarSecao(c.db, c.producao, show, 'tecnica', { campos: { camarim: { valor: 'Água e frutas', status: 'confirmado' } } });
+    await salvarSecao(c.db, c.producao, show, 'tecnica', { campos: { rider_tecnico: { valor: 'Retorno extra' } } });
     const f = await abrirFicha(c.db, c.producao, show);
     expect(f.status).toBe('em_edicao');
     expect(f.documento!.desatualizado).toBe(true);
@@ -227,20 +289,26 @@ describe('PDF do grupo e link', () => {
 });
 
 describe('minuta de hotel', () => {
-  it('usa a hospedagem da ficha e a equipe escalada', async () => {
+  it('usa a hospedagem e a room list da ficha', async () => {
     await salvarSecao(c.db, c.producao, show, 'hospedagem', {
       campos: {
         hotel: { valor: 'Hotel Exemplo', status: 'confirmado' },
-        entrada: { valor: '2027-03-06', status: 'confirmado' },
-        saida: { valor: '2027-03-07', status: 'confirmado' },
-        quartos: { valor: '1 duplo e 1 single', status: 'confirmado' },
+        entrada: { valor: '2027-03-06' },
+        saida: { valor: '2027-03-07' },
+        quartos_lista: { valor: [{ tipo: 'duplo', hospedes: 'Roadie Exemplo, Prod Exemplo' }] },
       },
     });
     const t = await minutaDoShow(c.db, c.producao, show);
     expect(t).toContain('Pedido de reserva: Hotel Exemplo');
     expect(t).toContain('Saída (check-out): 07/03/2027');
+    expect(t).toContain('- Duplo: Roadie Exemplo, Prod Exemplo');
+    expect(t).not.toMatch(/R\$|10\.000/);
+  });
+
+  it('sem room list, lista a equipe escalada', async () => {
+    await salvarSecao(c.db, c.producao, show, 'hospedagem', { campos: { quartos_lista: { valor: [] } } });
+    const t = await minutaDoShow(c.db, c.producao, show);
     expect(t).toContain('- Roadie Exemplo (Roadie)');
     expect(t).toContain('- Prod Exemplo (Produção)');
-    expect(t).not.toMatch(/R\$|10\.000/);
   });
 });

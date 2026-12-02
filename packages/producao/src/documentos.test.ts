@@ -5,8 +5,30 @@ import { paraGrupo } from './ficha';
 import { gerarDocx, gerarPdfGrupo } from './documentos';
 import { CAMPOS, SECOES } from './regras';
 
+const VOOS = JSON.stringify([
+  { nome: 'Artista Exemplo', origem: 'GRU', voo: 'LA 3456, 06/03 14:10', codigo: 'ABC123', cartao: 'https://exemplo.test/cartao' },
+  { nome: 'Roadie Exemplo', origem: 'CGH', voo: 'G3 1234, 06/03 15:00', codigo: 'XYZ789', cartao: '' },
+]);
+const QUARTOS = JSON.stringify([{ tipo: 'duplo', hospedes: 'Roadie Exemplo, Filmmaker Exemplo' }]);
+
+/** Valores da ficha de exemplo, por "seção.chave". */
+const VALORES: Record<string, string | null> = {
+  'apresentacao.endereco': 'Rua Exemplo, 100 - Centro, Cidade Exemplo/SP',
+  'apresentacao.lineup': '22:00 DJ Boss',
+  'transporte.tipo': 'aereo',
+  'transporte.voos': VOOS,
+  'transporte.motorista': 'Motorista Exemplo',
+  'transporte.motorista_telefone': '5511987654321',
+  'hospedagem.hotel': 'Hotel Exemplo',
+  'hospedagem.quartos_lista': QUARTOS,
+  'tecnica.rider_camarim': 'Água sem gás e toalhas',
+  'tecnica.rider_tecnico': 'Retorno no palco',
+  'tecnica.rider_efeitos': 'Jatos de CO2',
+};
+
 /** Ficha fictícia montada à mão (sem banco), com cachê para provar que ele não vaza. */
-function fichaExemplo(cacheCentavos: number | null): FichaCompleta {
+function fichaExemplo(cacheCentavos: number | null, ajustes: { valores?: Record<string, string | null>; statusSecao?: Record<string, 'confirmado' | 'pendente' | 'nao_se_aplica'> } = {}): FichaCompleta {
+  const valores = { ...VALORES, ...ajustes.valores };
   return {
     id: 'f1',
     eventoId: 'e1',
@@ -24,25 +46,20 @@ function fichaExemplo(cacheCentavos: number | null): FichaCompleta {
     secoes: SECOES.map((s) => ({
       tipo: s.tipo,
       titulo: s.titulo,
+      status: ajustes.statusSecao?.[s.tipo] ?? 'pendente',
       responsavelId: null,
       responsavelNome: s.tipo === 'transporte' ? 'Prod Exemplo' : null,
       observacoes: s.tipo === 'observacoes' ? 'Chegar com 1 hora de antecedência.' : null,
-      campos: CAMPOS[s.tipo].map((c) => ({
-        ...c,
-        valor:
-          c.chave === 'endereco' && s.tipo === 'apresentacao'
-            ? 'Rua Exemplo, 100 - Centro, Cidade Exemplo/SP'
-            : c.chave === 'hotel'
-              ? 'Hotel Exemplo'
-              : c.chave === 'placa'
-                ? null
-                : null,
-        status: c.chave === 'placa' ? 'nao_se_aplica' : c.chave === 'hotel' || c.chave === 'endereco' ? 'confirmado' : 'pendente',
-      })),
+      campos: CAMPOS[s.tipo].map((c) => {
+        const valor = valores[`${s.tipo}.${c.chave}`] ?? null;
+        return { ...c, valor, status: c.obrigatorio ? (c.chave === 'hotel' ? 'confirmado' : 'pendente') : valor ? 'confirmado' : 'pendente' };
+      }),
       contatos:
         s.tipo === 'contatos'
           ? [{ id: 'c1', funcao: 'Promoter', nome: 'Promoter Exemplo', telefone: '5521998765432', status: 'confirmado' }]
-          : [],
+          : s.tipo === 'emergencia'
+            ? [{ id: 'c2', funcao: 'Hospital', nome: 'Pronto-socorro Exemplo', telefone: '551134567890', status: 'confirmado' }]
+            : [],
       checklist: s.tipo === 'hospedagem' ? [{ id: 'i1', texto: 'Confirmar reserva', feito: true, feitoPorNome: 'Prod Exemplo', feitoEm: new Date() }] : [],
       anexos: s.tipo === 'tecnica' ? [{ id: 'a1', nomeArquivo: 'rider-exemplo.pdf', tipoMime: 'application/pdf', tamanhoBytes: 1000 }] : [],
     })),
@@ -111,6 +128,46 @@ describe('PDF da versão do grupo', () => {
     expect(t).toContain('Chegar com 1 hora de anteced');
   });
 
+  it('segue a ordem nova e deixa a Emergência de fora', async () => {
+    const t = textoDoPdf(await gerarPdfGrupo(paraGrupo(fichaExemplo(null))));
+    const ordem = ['Produção', 'Apresentação', 'Transporte', 'Hospedagem', 'Área técnica e riders', 'Observações e controle'].map((x) => t.indexOf(x));
+    expect(ordem.every((p) => p >= 0)).toBe(true);
+    expect([...ordem].sort((a, b) => a - b)).toEqual(ordem);
+    expect(t).not.toContain('Emergência');
+    expect(t).not.toContain('Pronto-socorro');
+  });
+
+  it('aéreo: lista de voos com código de embarque e link do cartão; depois o motorista', async () => {
+    const pdf = await gerarPdfGrupo(paraGrupo(fichaExemplo(null)));
+    const t = textoDoPdf(pdf);
+    expect(t).toContain('Aéreo');
+    expect(t).toContain('Artista Exemplo');
+    expect(t).toContain('LA 3456, 06/03 14:10');
+    expect(t).toContain('ABC123');
+    expect(t).toContain('XYZ789');
+    expect(t).toContain('https://exemplo.test/cartao');
+    expect(t).toContain('Motorista ou van após o voo');
+    expect(t).toContain('Motorista Exemplo');
+  });
+
+  it('terrestre: uma linha só, sem voos nem motorista', async () => {
+    const t = textoDoPdf(await gerarPdfGrupo(paraGrupo(fichaExemplo(null, { valores: { 'transporte.tipo': 'terrestre' } }))));
+    expect(t).toContain('Terrestre');
+    expect(t).not.toContain('ABC123');
+    expect(t).not.toContain('Motorista');
+  });
+
+  it('room list, três riders; campo comum vazio e seção "não se aplica" ficam de fora', async () => {
+    const t = textoDoPdf(await gerarPdfGrupo(paraGrupo(fichaExemplo(null, { statusSecao: { apresentacao: 'nao_se_aplica' } }))));
+    expect(t).toContain('Duplo: Roadie Exemplo, Filmmaker Exemplo');
+    expect(t).toContain('Rider de camarim');
+    expect(t).toContain('Água sem gás e toalhas');
+    expect(t).toContain('Rider de efeitos');
+    expect(t).toContain('Jatos de CO2');
+    expect(t).not.toContain('Número da reserva'); // vazio e não obrigatório
+    expect(t).not.toContain('Line-up'); // seção "não se aplica"
+  });
+
   it('tem o logo do DJ Boss no cabeçalho (imagem PNG)', async () => {
     const bruto = Buffer.from(await gerarPdfGrupo(paraGrupo(fichaExemplo(null)))).toString('latin1');
     expect(bruto).toMatch(/\/Subtype \/Image/);
@@ -120,7 +177,7 @@ describe('PDF da versão do grupo', () => {
   it('nunca contém cachê nem valores, mesmo gerado por quem vê o cachê', async () => {
     const t = textoDoPdf(await gerarPdfGrupo(paraGrupo(fichaExemplo(1234567))));
     expect(t).not.toMatch(/cach|comiss|repasse|R\$|12\.345|1234567/i);
-    // Placa "não se aplica" não aparece; checklist interno também não.
+    // Placa vazia não aparece; checklist interno também não.
     expect(t).not.toContain('Placa');
     expect(t).not.toContain('Confirmar reserva');
   });
@@ -133,6 +190,15 @@ describe('.docx da ficha', () => {
     expect(xml).toContain('Confirmar reserva');
     expect(xml).toContain('rider-exemplo.pdf');
     expect(xml).not.toMatch(/Cachê/);
+  });
+
+  it('versão interna: tem a Emergência, os voos e a room list', async () => {
+    const xml = arquivoDoDocx(await gerarDocx(fichaExemplo(null)), 'word/document.xml');
+    expect(xml).toContain('Emergência');
+    expect(xml).toContain('Pronto-socorro Exemplo');
+    expect(xml).toContain('ABC123');
+    expect(xml).toContain('Duplo: Roadie Exemplo, Filmmaker Exemplo');
+    expect(xml).toContain('Jatos de CO2');
   });
 
   it('tem o logo do DJ Boss no cabeçalho', async () => {
