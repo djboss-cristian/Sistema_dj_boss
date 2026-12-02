@@ -13,6 +13,7 @@
     "@djboss/db": "*",
     "@djboss/eventos": "*",
     "@djboss/financeiro": "*",
+    "@djboss/producao": "*",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
     "drizzle-orm": "^0.45.4",

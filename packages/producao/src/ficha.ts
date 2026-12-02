@@ -1,0 +1,676 @@
+import { randomBytes } from 'node:crypto';
+import { and, asc, desc, eq, gte, inArray, isNull, ne } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Db } from '@djboss/db';
+import {
+  configuracao,
+  evento,
+  eventoEquipe,
+  ficha,
+  fichaAnexo,
+  fichaCampo,
+  fichaChecklist,
+  fichaContato,
+  fichaDocumento,
+  fichaSecao,
+  usuario,
+} from '@djboss/db/schema';
+import { AcessoNegado, ehAdministrador, executarComo, exigir, tem, type Acesso } from '@djboss/core';
+import { ITENS_CONFIGURACAO, validar } from '@djboss/financeiro';
+import {
+  CAMPOS,
+  contarPendentes,
+  expiracaoDoLink,
+  minutaHotel,
+  normalizarTelefone,
+  SECOES,
+  type DefinicaoCampo,
+  type StatusCampo,
+  type TipoSecao,
+} from './regras';
+
+type Evento = typeof evento.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Quem vê e quem edita (controlado aqui, no servidor)
+// ---------------------------------------------------------------------------
+
+/** Administrador e quem tem Financeiro veem todas as fichas. */
+const veTodas = (a: Acesso) => ehAdministrador(a) || tem(a, 'financeiro', 'ver');
+/** Cachê só na versão interna, para quem tem Financeiro. */
+const veCache = (a: Acesso) => tem(a, 'financeiro', 'ver');
+
+async function escalado(db: Db, a: Acesso, eventoId: string): Promise<boolean> {
+  const [e] = await db
+    .select({ id: eventoEquipe.id })
+    .from(eventoEquipe)
+    .where(and(eq(eventoEquipe.eventoId, eventoId), eq(eventoEquipe.usuarioId, a.usuarioId)));
+  return !!e;
+}
+
+interface Permissao {
+  evento: Evento;
+  podeEditar: boolean;
+}
+
+/**
+ * Vê: administrador e Financeiro (todas); Produção só nos shows em que foi escalada;
+ * vendedor só nos shows que fechou, para consulta. Edita: Produção (editar) nos shows que vê.
+ */
+async function permissao(db: Db, a: Acesso, eventoId: string): Promise<Permissao> {
+  const [e] = await db.select().from(evento).where(eq(evento.id, eventoId));
+  if (!e) throw new Error('Show não encontrado.');
+  const naEquipe = await escalado(db, a, eventoId);
+  const producao = tem(a, 'producao', 'ver') && (ehAdministrador(a) || naEquipe);
+  if (!veTodas(a) && !producao && e.vendedorId !== a.usuarioId) throw new AcessoNegado();
+  const podeEditar = tem(a, 'producao', 'editar') && (veTodas(a) || naEquipe) && e.status !== 'cinza';
+  return { evento: e, podeEditar };
+}
+
+/** Se a pessoa pode abrir a ficha deste show, sem criá-la (para mostrar o link na página do show). */
+export async function podeVerFicha(db: Db, a: Acesso, eventoId: string): Promise<boolean> {
+  try {
+    await permissao(db, a, eventoId);
+    return true;
+  } catch (e) {
+    if (e instanceof AcessoNegado) return false;
+    throw e;
+  }
+}
+
+async function exigirEdicao(db: Db, a: Acesso, eventoId: string): Promise<Evento> {
+  const p = await permissao(db, a, eventoId);
+  if (!p.podeEditar) {
+    if (p.evento.status === 'cinza' && tem(a, 'producao', 'editar')) throw new Error('Show cancelado: a ficha fica só para consulta.');
+    throw new AcessoNegado();
+  }
+  return p.evento;
+}
+
+// ---------------------------------------------------------------------------
+// Criação e leitura
+// ---------------------------------------------------------------------------
+
+/** Cria a ficha (uma vez) com as seções e os campos pendentes, já com o que o show informa. */
+async function garantirFicha(db: Db, a: Acesso, e: Evento): Promise<string> {
+  const [existe] = await db.select({ id: ficha.id }).from(ficha).where(eq(ficha.eventoId, e.id));
+  if (existe) return existe.id;
+  return executarComo(db, a.usuarioId, async (tx) => {
+    const [f] = await tx
+      .insert(ficha)
+      .values({ eventoId: e.id, criadoPor: a.usuarioId, alteradoPor: a.usuarioId })
+      .onConflictDoNothing({ target: ficha.eventoId })
+      .returning({ id: ficha.id });
+    if (!f) {
+      const [outra] = await tx.select({ id: ficha.id }).from(ficha).where(eq(ficha.eventoId, e.id));
+      return outra!.id;
+    }
+    const iniciais: Record<string, string | null> = {
+      'apresentacao.horario_set': e.inicio,
+      'apresentacao.local': e.local,
+      'hospedagem.entrada': e.data,
+    };
+    for (const s of SECOES) {
+      const [secao] = await tx.insert(fichaSecao).values({ fichaId: f.id, tipo: s.tipo }).returning({ id: fichaSecao.id });
+      const campos = CAMPOS[s.tipo];
+      if (campos.length) {
+        await tx
+          .insert(fichaCampo)
+          .values(campos.map((c) => ({ secaoId: secao!.id, chave: c.chave, valor: iniciais[`${s.tipo}.${c.chave}`] ?? null })));
+      }
+    }
+    return f.id;
+  });
+}
+
+export interface CampoDaFicha extends DefinicaoCampo {
+  valor: string | null;
+  status: StatusCampo;
+}
+export interface SecaoDaFicha {
+  tipo: TipoSecao;
+  titulo: string;
+  responsavelId: string | null;
+  responsavelNome: string | null;
+  observacoes: string | null;
+  campos: CampoDaFicha[];
+  contatos: { id: string; funcao: string; nome: string; telefone: string | null; status: StatusCampo }[];
+  checklist: { id: string; texto: string; feito: boolean; feitoPorNome: string | null; feitoEm: Date | null }[];
+  anexos: { id: string; nomeArquivo: string; tipoMime: string; tamanhoBytes: number }[];
+}
+export interface FichaCompleta {
+  id: string;
+  eventoId: string;
+  status: 'em_edicao' | 'pronta';
+  prontaEm: Date | null;
+  alteradoEm: Date;
+  alteradoPorNome: string;
+  nomeExibicao: string;
+  show: { nome: string; data: string; inicio: string | null; fim: string | null; cidade: string; uf: string | null; local: string | null; status: Evento['status'] };
+  /** Versão interna: só para quem tem Financeiro. Os demais recebem null. */
+  cacheCentavos: number | null;
+  podeEditar: boolean;
+  pendentes: number;
+  secoes: SecaoDaFicha[];
+  equipe: { nome: string; funcao: string }[];
+  /** Último PDF do grupo. Só para quem edita a ficha ou vê todas. */
+  documento: { versao: number; token: string; expiraEm: Date; geradoEm: Date; revogado: boolean; desatualizado: boolean } | null;
+}
+
+async function textoDaConfiguracao(db: Db, chave: string): Promise<string> {
+  const [c] = await db.select().from(configuracao).where(eq(configuracao.chave, chave));
+  if (typeof c?.valor === 'string' && c.valor.trim()) return c.valor;
+  const d = ITENS_CONFIGURACAO.find((i) => i.chave === chave);
+  return d && d.tipo === 'texto' ? (d.padrao ?? '') : '';
+}
+
+async function equipeDoShow(db: Db, eventoId: string) {
+  const linhas = await db
+    .select({ nomeLivre: eventoEquipe.nome, nomeUsuario: usuario.nome, funcao: eventoEquipe.funcao })
+    .from(eventoEquipe)
+    .leftJoin(usuario, eq(usuario.id, eventoEquipe.usuarioId))
+    .where(eq(eventoEquipe.eventoId, eventoId))
+    .orderBy(asc(eventoEquipe.criadoEm));
+  return linhas.map((l) => ({ nome: l.nomeUsuario ?? l.nomeLivre ?? '', funcao: l.funcao }));
+}
+
+/** Abre a ficha do show (cria na primeira vez). */
+export async function abrirFicha(db: Db, a: Acesso, eventoId: string): Promise<FichaCompleta> {
+  const p = await permissao(db, a, eventoId);
+  const e = p.evento;
+  const fichaId = await garantirFicha(db, a, e);
+  const [f] = await db
+    .select({ ficha, alteradoPorNome: usuario.nome })
+    .from(ficha)
+    .innerJoin(usuario, eq(usuario.id, ficha.alteradoPor))
+    .where(eq(ficha.id, fichaId));
+
+  const secoes = await db
+    .select({ secao: fichaSecao, responsavelNome: usuario.nome })
+    .from(fichaSecao)
+    .leftJoin(usuario, eq(usuario.id, fichaSecao.responsavelId))
+    .where(eq(fichaSecao.fichaId, fichaId));
+  const ids = secoes.map((s) => s.secao.id);
+  const campos = await db.select().from(fichaCampo).where(inArray(fichaCampo.secaoId, ids));
+  const contatos = await db
+    .select()
+    .from(fichaContato)
+    .where(and(inArray(fichaContato.secaoId, ids), eq(fichaContato.removido, false)))
+    .orderBy(asc(fichaContato.criadoEm));
+  const itens = await db
+    .select({ item: fichaChecklist, feitoPorNome: usuario.nome })
+    .from(fichaChecklist)
+    .leftJoin(usuario, eq(usuario.id, fichaChecklist.feitoPor))
+    .where(and(inArray(fichaChecklist.secaoId, ids), eq(fichaChecklist.removido, false)))
+    .orderBy(asc(fichaChecklist.criadoEm));
+  const anexos = await db
+    .select()
+    .from(fichaAnexo)
+    .where(and(inArray(fichaAnexo.secaoId, ids), eq(fichaAnexo.removido, false)))
+    .orderBy(asc(fichaAnexo.criadoEm));
+
+  const montadas: SecaoDaFicha[] = SECOES.map((def) => {
+    const s = secoes.find((x) => x.secao.tipo === def.tipo)!;
+    return {
+      tipo: def.tipo,
+      titulo: def.titulo,
+      responsavelId: s.secao.responsavelId,
+      responsavelNome: s.responsavelNome,
+      observacoes: s.secao.observacoes,
+      campos: CAMPOS[def.tipo].map((c) => {
+        const g = campos.find((x) => x.secaoId === s.secao.id && x.chave === c.chave);
+        return { ...c, valor: g?.valor ?? null, status: g?.status ?? 'pendente' };
+      }),
+      contatos: contatos
+        .filter((x) => x.secaoId === s.secao.id)
+        .map((x) => ({ id: x.id, funcao: x.funcao, nome: x.nome, telefone: x.telefone, status: x.status })),
+      checklist: itens
+        .filter((x) => x.item.secaoId === s.secao.id)
+        .map((x) => ({ id: x.item.id, texto: x.item.texto, feito: x.item.feito, feitoPorNome: x.feitoPorNome, feitoEm: x.item.feitoEm })),
+      anexos: anexos
+        .filter((x) => x.secaoId === s.secao.id)
+        .map((x) => ({ id: x.id, nomeArquivo: x.nomeArquivo, tipoMime: x.tipoMime, tamanhoBytes: x.tamanhoBytes })),
+    };
+  });
+
+  let documento: FichaCompleta['documento'] = null;
+  if (p.podeEditar || veTodas(a)) {
+    const [d] = await db.select().from(fichaDocumento).where(eq(fichaDocumento.fichaId, fichaId)).orderBy(desc(fichaDocumento.versao)).limit(1);
+    if (d) {
+      documento = {
+        versao: d.versao,
+        token: d.token,
+        expiraEm: d.expiraEm,
+        geradoEm: d.geradoEm,
+        revogado: d.revogadoEm != null,
+        desatualizado: f!.ficha.alteradoEm > d.geradoEm,
+      };
+    }
+  }
+
+  return {
+    id: fichaId,
+    eventoId,
+    status: f!.ficha.status,
+    prontaEm: f!.ficha.prontaEm,
+    alteradoEm: f!.ficha.alteradoEm,
+    alteradoPorNome: f!.alteradoPorNome,
+    nomeExibicao: await textoDaConfiguracao(db, 'nome_exibicao'),
+    show: { nome: e.nome, data: e.data, inicio: e.inicio, fim: e.fim, cidade: e.cidade, uf: e.uf, local: e.local, status: e.status },
+    cacheCentavos: veCache(a) ? e.cacheCentavos : null,
+    podeEditar: p.podeEditar,
+    pendentes: contarPendentes({ campos: montadas.flatMap((s) => s.campos), contatos: contatos }),
+    secoes: montadas,
+    equipe: await equipeDoShow(db, eventoId),
+    documento,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Versão do grupo
+// ---------------------------------------------------------------------------
+
+/** O que vai para o grupo: sem cachê, sem valores, sem checklist interno. Montada campo a campo (lista branca). */
+export interface FichaGrupo {
+  nomeExibicao: string;
+  show: { nome: string; data: string; inicio: string | null; fim: string | null; cidade: string; uf: string | null; local: string | null };
+  pendentes: number;
+  alteradoEm: Date;
+  secoes: {
+    tipo: TipoSecao;
+    titulo: string;
+    responsavelNome: string | null;
+    observacoes: string | null;
+    campos: { chave: string; rotulo: string; tipo: DefinicaoCampo['tipo']; valor: string | null; status: StatusCampo; opcoes?: DefinicaoCampo['opcoes'] }[];
+    contatos: { funcao: string; nome: string; telefone: string | null; status: StatusCampo }[];
+    anexos: { nomeArquivo: string }[];
+  }[];
+}
+
+export function paraGrupo(f: FichaCompleta): FichaGrupo {
+  return {
+    nomeExibicao: f.nomeExibicao,
+    show: { nome: f.show.nome, data: f.show.data, inicio: f.show.inicio, fim: f.show.fim, cidade: f.show.cidade, uf: f.show.uf, local: f.show.local },
+    pendentes: f.pendentes,
+    alteradoEm: f.alteradoEm,
+    secoes: f.secoes.map((s) => ({
+      tipo: s.tipo,
+      titulo: s.titulo,
+      responsavelNome: s.responsavelNome,
+      observacoes: s.observacoes,
+      campos: s.campos.map((c) => ({ chave: c.chave, rotulo: c.rotulo, tipo: c.tipo, valor: c.valor, status: c.status, opcoes: c.opcoes })),
+      contatos: s.contatos.map((c) => ({ funcao: c.funcao, nome: c.nome, telefone: c.telefone, status: c.status })),
+      anexos: s.anexos.map((x) => ({ nomeArquivo: x.nomeArquivo })),
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Edição
+// ---------------------------------------------------------------------------
+
+/** Toda alteração atualiza "última alteração" e devolve a ficha pronta para "em edição". */
+async function tocar(tx: Db, a: Acesso, fichaId: string) {
+  await tx
+    .update(ficha)
+    .set({ status: 'em_edicao', alteradoPor: a.usuarioId, alteradoEm: new Date() })
+    .where(eq(ficha.id, fichaId));
+}
+
+async function secaoDoShow(db: Db, a: Acesso, eventoId: string, tipo: TipoSecao) {
+  const e = await exigirEdicao(db, a, eventoId);
+  const fichaId = await garantirFicha(db, a, e);
+  const [s] = await db
+    .select()
+    .from(fichaSecao)
+    .where(and(eq(fichaSecao.fichaId, fichaId), eq(fichaSecao.tipo, tipo)));
+  if (!s) throw new Error('Seção não encontrada.');
+  return { fichaId, secaoId: s.id };
+}
+
+const statusCampo = z.enum(['confirmado', 'pendente', 'nao_se_aplica'], 'Status do campo inválido.');
+
+/** Valida e normaliza o valor conforme o tipo do campo. Vazio: null. */
+function valorDoCampo(def: DefinicaoCampo, bruto: string | null | undefined): string | null {
+  const v = (bruto ?? '').trim();
+  if (!v) return null;
+  switch (def.tipo) {
+    case 'hora':
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw new Error(`${def.rotulo}: horário inválido. Use HH:MM.`);
+      return v;
+    case 'data':
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error(`${def.rotulo}: data inválida.`);
+      return v;
+    case 'telefone':
+      return normalizarTelefone(v);
+    case 'escolha':
+      if (!def.opcoes?.some((o) => o.valor === v)) throw new Error(`${def.rotulo}: escolha uma das opções.`);
+      return v;
+    default:
+      return v.slice(0, 4000);
+  }
+}
+
+export interface DadosSecao {
+  campos: Record<string, { valor?: string | null; status: StatusCampo }>;
+  responsavelId?: string | null;
+  observacoes?: string | null;
+}
+
+export async function salvarSecao(db: Db, a: Acesso, eventoId: string, tipo: TipoSecao, dados: DadosSecao): Promise<void> {
+  const { fichaId, secaoId } = await secaoDoShow(db, a, eventoId, tipo);
+  const defs = CAMPOS[tipo];
+  const novos = Object.entries(dados.campos).map(([chave, c]) => {
+    const def = defs.find((d) => d.chave === chave);
+    if (!def) throw new Error('Campo desconhecido nesta seção.');
+    return { chave, valor: valorDoCampo(def, c.valor), status: validar(statusCampo, c.status) };
+  });
+  if (dados.responsavelId) {
+    const [u] = await db.select({ id: usuario.id }).from(usuario).where(and(eq(usuario.id, dados.responsavelId), eq(usuario.ativo, true)));
+    if (!u) throw new Error('Responsável não encontrado.');
+  }
+  await executarComo(db, a.usuarioId, async (tx) => {
+    for (const n of novos) {
+      await tx
+        .insert(fichaCampo)
+        .values({ secaoId, chave: n.chave, valor: n.valor, status: n.status })
+        .onConflictDoUpdate({ target: [fichaCampo.secaoId, fichaCampo.chave], set: { valor: n.valor, status: n.status } });
+    }
+    if (dados.responsavelId !== undefined || dados.observacoes !== undefined) {
+      await tx
+        .update(fichaSecao)
+        .set({
+          ...(dados.responsavelId !== undefined && { responsavelId: dados.responsavelId || null }),
+          ...(dados.observacoes !== undefined && { observacoes: dados.observacoes?.trim() || null }),
+        })
+        .where(eq(fichaSecao.id, secaoId));
+    }
+    await tocar(tx, a, fichaId);
+  });
+}
+
+// Contatos ------------------------------------------------------------------
+
+const esquemaContato = z.object({
+  funcao: z.string().trim().min(1, 'Informe a função.').max(80),
+  nome: z.string().trim().min(1, 'Informe o nome.').max(120),
+  telefone: z.string().nullish(),
+  status: statusCampo,
+});
+
+export async function adicionarContato(
+  db: Db,
+  a: Acesso,
+  eventoId: string,
+  tipo: 'contatos' | 'emergencia',
+  dados: z.input<typeof esquemaContato>,
+): Promise<string> {
+  const d = validar(esquemaContato, dados);
+  const telefone = normalizarTelefone(d.telefone);
+  const { fichaId, secaoId } = await secaoDoShow(db, a, eventoId, tipo);
+  return executarComo(db, a.usuarioId, async (tx) => {
+    const [c] = await tx
+      .insert(fichaContato)
+      .values({ secaoId, funcao: d.funcao, nome: d.nome, telefone, status: d.status })
+      .returning({ id: fichaContato.id });
+    await tocar(tx, a, fichaId);
+    return c!.id;
+  });
+}
+
+/** Ficha e show do item (contato, checklist ou anexo), conferindo a edição. */
+async function fichaDoItem(db: Db, a: Acesso, secaoId: string | undefined) {
+  if (!secaoId) throw new Error('Item não encontrado.');
+  const [s] = await db
+    .select({ fichaId: ficha.id, eventoId: ficha.eventoId })
+    .from(fichaSecao)
+    .innerJoin(ficha, eq(ficha.id, fichaSecao.fichaId))
+    .where(eq(fichaSecao.id, secaoId));
+  if (!s) throw new Error('Item não encontrado.');
+  return s;
+}
+
+async function contatoEditavel(db: Db, a: Acesso, id: string) {
+  const [c] = await db.select().from(fichaContato).where(and(eq(fichaContato.id, id), eq(fichaContato.removido, false)));
+  const s = await fichaDoItem(db, a, c?.secaoId);
+  await exigirEdicao(db, a, s.eventoId);
+  return s.fichaId;
+}
+
+export async function atualizarContato(db: Db, a: Acesso, id: string, dados: { status: StatusCampo }): Promise<void> {
+  const status = validar(statusCampo, dados.status);
+  const fichaId = await contatoEditavel(db, a, id);
+  await executarComo(db, a.usuarioId, async (tx) => {
+    await tx.update(fichaContato).set({ status }).where(eq(fichaContato.id, id));
+    await tocar(tx, a, fichaId);
+  });
+}
+
+export async function removerContato(db: Db, a: Acesso, id: string): Promise<void> {
+  const fichaId = await contatoEditavel(db, a, id);
+  await executarComo(db, a.usuarioId, async (tx) => {
+    await tx.update(fichaContato).set({ removido: true }).where(eq(fichaContato.id, id));
+    await tocar(tx, a, fichaId);
+  });
+}
+
+// Checklist -----------------------------------------------------------------
+
+export async function adicionarItem(db: Db, a: Acesso, eventoId: string, tipo: TipoSecao, texto: string): Promise<string> {
+  const t = texto?.trim();
+  if (!t) throw new Error('Escreva o item do checklist.');
+  const { fichaId, secaoId } = await secaoDoShow(db, a, eventoId, tipo);
+  return executarComo(db, a.usuarioId, async (tx) => {
+    const [i] = await tx.insert(fichaChecklist).values({ secaoId, texto: t.slice(0, 300) }).returning({ id: fichaChecklist.id });
+    await tocar(tx, a, fichaId);
+    return i!.id;
+  });
+}
+
+async function itemEditavel(db: Db, a: Acesso, id: string) {
+  const [i] = await db.select().from(fichaChecklist).where(and(eq(fichaChecklist.id, id), eq(fichaChecklist.removido, false)));
+  const s = await fichaDoItem(db, a, i?.secaoId);
+  await exigirEdicao(db, a, s.eventoId);
+  return s.fichaId;
+}
+
+export async function marcarItem(db: Db, a: Acesso, id: string, feito: boolean): Promise<void> {
+  const fichaId = await itemEditavel(db, a, id);
+  await executarComo(db, a.usuarioId, async (tx) => {
+    await tx
+      .update(fichaChecklist)
+      .set({ feito, feitoPor: feito ? a.usuarioId : null, feitoEm: feito ? new Date() : null })
+      .where(eq(fichaChecklist.id, id));
+    await tocar(tx, a, fichaId);
+  });
+}
+
+export async function removerItem(db: Db, a: Acesso, id: string): Promise<void> {
+  const fichaId = await itemEditavel(db, a, id);
+  await executarComo(db, a.usuarioId, async (tx) => {
+    await tx.update(fichaChecklist).set({ removido: true }).where(eq(fichaChecklist.id, id));
+    await tocar(tx, a, fichaId);
+  });
+}
+
+// Anexos --------------------------------------------------------------------
+
+/** Registra um arquivo já enviado ao armazenamento privado. */
+export async function registrarAnexo(
+  db: Db,
+  a: Acesso,
+  eventoId: string,
+  tipo: TipoSecao,
+  dados: { caminho: string; nomeArquivo: string; tipoMime: string; tamanhoBytes: number },
+): Promise<string> {
+  const { fichaId, secaoId } = await secaoDoShow(db, a, eventoId, tipo);
+  return executarComo(db, a.usuarioId, async (tx) => {
+    const [x] = await tx.insert(fichaAnexo).values({ ...dados, secaoId, criadoPor: a.usuarioId }).returning({ id: fichaAnexo.id });
+    await tocar(tx, a, fichaId);
+    return x!.id;
+  });
+}
+
+/** Para abrir um anexo: quem vê a ficha vê os anexos. */
+export async function obterAnexo(db: Db, a: Acesso, id: string) {
+  const [x] = await db.select().from(fichaAnexo).where(and(eq(fichaAnexo.id, id), eq(fichaAnexo.removido, false)));
+  const s = await fichaDoItem(db, a, x?.secaoId);
+  await permissao(db, a, s.eventoId);
+  return x!;
+}
+
+export async function removerAnexo(db: Db, a: Acesso, id: string): Promise<void> {
+  const [x] = await db.select().from(fichaAnexo).where(and(eq(fichaAnexo.id, id), eq(fichaAnexo.removido, false)));
+  const s = await fichaDoItem(db, a, x?.secaoId);
+  await exigirEdicao(db, a, s.eventoId);
+  await executarComo(db, a.usuarioId, async (tx) => {
+    await tx.update(fichaAnexo).set({ removido: true }).where(eq(fichaAnexo.id, id));
+    await tocar(tx, a, s.fichaId);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Pronta: PDF do grupo e link de 7 dias
+// ---------------------------------------------------------------------------
+
+/**
+ * Registra o PDF do grupo já enviado ao armazenamento: nova versão, novo link
+ * (o anterior é revogado) e a ficha fica "pronta".
+ */
+export async function registrarPdfGrupo(
+  db: Db,
+  a: Acesso,
+  eventoId: string,
+  caminho: string,
+): Promise<{ versao: number; token: string; expiraEm: Date }> {
+  const e = await exigirEdicao(db, a, eventoId);
+  const fichaId = await garantirFicha(db, a, e);
+  const token = randomBytes(32).toString('hex');
+  const expiraEm = expiracaoDoLink(e.data);
+  return executarComo(db, a.usuarioId, async (tx) => {
+    const [ultima] = await tx
+      .select({ versao: fichaDocumento.versao })
+      .from(fichaDocumento)
+      .where(eq(fichaDocumento.fichaId, fichaId))
+      .orderBy(desc(fichaDocumento.versao))
+      .limit(1);
+    const agora = new Date();
+    await tx
+      .update(fichaDocumento)
+      .set({ revogadoEm: agora, revogadoPor: a.usuarioId })
+      .where(and(eq(fichaDocumento.fichaId, fichaId), isNull(fichaDocumento.revogadoEm)));
+    const versao = (ultima?.versao ?? 0) + 1;
+    await tx.insert(fichaDocumento).values({ fichaId, versao, caminho, token, expiraEm, geradoPor: a.usuarioId, geradoEm: agora });
+    await tx
+      .update(ficha)
+      .set({ status: 'pronta', prontaEm: agora, prontaPor: a.usuarioId, alteradoPor: a.usuarioId, alteradoEm: agora })
+      .where(eq(ficha.id, fichaId));
+    return { versao, token, expiraEm };
+  });
+}
+
+export async function revogarLink(db: Db, a: Acesso, eventoId: string): Promise<void> {
+  const e = await exigirEdicao(db, a, eventoId);
+  const fichaId = await garantirFicha(db, a, e);
+  await executarComo(db, a.usuarioId, async (tx) => {
+    await tx
+      .update(fichaDocumento)
+      .set({ revogadoEm: new Date(), revogadoPor: a.usuarioId })
+      .where(and(eq(fichaDocumento.fichaId, fichaId), isNull(fichaDocumento.revogadoEm)));
+  });
+}
+
+/** Link público do grupo: só o PDF, só enquanto não venceu nem foi revogado. */
+export async function pdfPorToken(db: Db, token: string, agora = new Date()): Promise<{ caminho: string; nomeArquivo: string } | null> {
+  if (!/^[0-9a-f]{64}$/.test(token)) return null;
+  const [d] = await db
+    .select({ caminho: fichaDocumento.caminho, versao: fichaDocumento.versao, expiraEm: fichaDocumento.expiraEm, revogadoEm: fichaDocumento.revogadoEm, nome: evento.nome, data: evento.data })
+    .from(fichaDocumento)
+    .innerJoin(ficha, eq(ficha.id, fichaDocumento.fichaId))
+    .innerJoin(evento, eq(evento.id, ficha.eventoId))
+    .where(eq(fichaDocumento.token, token));
+  if (!d || d.revogadoEm || d.expiraEm <= agora) return null;
+  const nome = `${d.data.slice(8, 10)}-${d.data.slice(5, 7)} ${d.nome}`.replace(/[^\p{L}\p{N} ._-]/gu, '').trim();
+  return { caminho: d.caminho, nomeArquivo: `Ficha ${nome} v${d.versao}.pdf` };
+}
+
+// ---------------------------------------------------------------------------
+// Quadro da Produção e minuta de hotel
+// ---------------------------------------------------------------------------
+
+export interface CartaoDoQuadro {
+  eventoId: string;
+  nome: string;
+  data: string;
+  cidade: string;
+  statusShow: Evento['status'];
+  statusFicha: 'sem_ficha' | 'em_edicao' | 'pronta';
+  pendentes: number | null;
+  checklistFeitos: number;
+  checklistTotal: number;
+  anexos: number;
+}
+
+/** Shows de hoje em diante (não cancelados): todos para quem vê todas; os escalados para a Produção. */
+export async function listarQuadro(db: Db, a: Acesso, hoje: string): Promise<CartaoDoQuadro[]> {
+  exigir(a, 'producao', 'ver');
+  const shows = await db
+    .select()
+    .from(evento)
+    .where(and(gte(evento.data, hoje), ne(evento.status, 'cinza')))
+    .orderBy(asc(evento.data), asc(evento.inicio));
+  const visiveis = [];
+  for (const e of shows) {
+    if (veTodas(a) || ehAdministrador(a) || (await escalado(db, a, e.id))) visiveis.push(e);
+  }
+  if (!visiveis.length) return [];
+  const fichas = await db.select().from(ficha).where(inArray(ficha.eventoId, visiveis.map((e) => e.id)));
+  const secoes = fichas.length ? await db.select().from(fichaSecao).where(inArray(fichaSecao.fichaId, fichas.map((f) => f.id))) : [];
+  const ids = secoes.map((s) => s.id);
+  const [campos, contatos, itens, anexos] = ids.length
+    ? await Promise.all([
+        db.select().from(fichaCampo).where(inArray(fichaCampo.secaoId, ids)),
+        db.select().from(fichaContato).where(inArray(fichaContato.secaoId, ids)),
+        db.select().from(fichaChecklist).where(and(inArray(fichaChecklist.secaoId, ids), eq(fichaChecklist.removido, false))),
+        db.select().from(fichaAnexo).where(and(inArray(fichaAnexo.secaoId, ids), eq(fichaAnexo.removido, false))),
+      ])
+    : [[], [], [], []];
+
+  return visiveis.map((e) => {
+    const f = fichas.find((x) => x.eventoId === e.id);
+    const daFicha = new Set(secoes.filter((s) => s.fichaId === f?.id).map((s) => s.id));
+    const meus = <T extends { secaoId: string }>(l: T[]) => l.filter((x) => daFicha.has(x.secaoId));
+    const checklist = meus(itens);
+    return {
+      eventoId: e.id,
+      nome: e.nome,
+      data: e.data,
+      cidade: e.cidade,
+      statusShow: e.status,
+      statusFicha: f ? f.status : 'sem_ficha',
+      pendentes: f ? contarPendentes({ campos: meus(campos), contatos: meus(contatos) }) : null,
+      checklistFeitos: checklist.filter((i) => i.feito).length,
+      checklistTotal: checklist.length,
+      anexos: meus(anexos).length,
+    };
+  });
+}
+
+/** Pedido de reserva para o hotel, com a hospedagem da ficha e a equipe escalada. */
+export async function minutaDoShow(db: Db, a: Acesso, eventoId: string): Promise<string> {
+  const f = await abrirFicha(db, a, eventoId);
+  const h = f.secoes.find((s) => s.tipo === 'hospedagem')!;
+  const v = (chave: string) => h.campos.find((c) => c.chave === chave)?.valor ?? null;
+  return minutaHotel({
+    nomeDocumentos: await textoDaConfiguracao(db, 'nome_documentos'),
+    nomeExibicao: f.nomeExibicao,
+    show: { nome: f.show.nome, data: f.show.data, cidade: f.show.cidade },
+    hotel: v('hotel'),
+    entrada: v('entrada'),
+    saida: v('saida'),
+    chegada: v('chegada'),
+    quartos: v('quartos'),
+    alimentacao: v('alimentacao'),
+    hospedes: f.equipe,
+  });
+}

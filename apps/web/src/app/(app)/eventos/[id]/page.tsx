@@ -12,6 +12,7 @@ import {
   type ClasseMargem,
 } from '@djboss/eventos';
 import { hojeEmSaoPaulo, statusExibido } from '@djboss/financeiro';
+import { podeVerFicha } from '@djboss/producao';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
@@ -52,6 +53,7 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
   const pessoas = editar || veTodosOsShows(acesso) ? await pessoasDoSistema(db(), acesso) : [];
   const vendedor = pessoas.find((p) => p.id === e.vendedorId)?.nome;
   const verCache = e.cacheCentavos != null || veTodosOsShows(acesso) || e.vendedorId === acesso.usuarioId;
+  const verFicha = await podeVerFicha(db(), acesso, id);
 
   const dados: [string, React.ReactNode][] = [
     ['Data', dataBR(e.data)],
@@ -75,7 +77,17 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
           ‹ Agenda
         </Link>
       </p>
-      <CabecalhoPagina titulo={e.rotulo} ajuda="Dados do show, equipe, deslocamentos e, para o financeiro, comissão, repasse e margem." />
+      <CabecalhoPagina
+        titulo={e.rotulo}
+        ajuda="Dados do show, equipe, deslocamentos e, para o financeiro, comissão, repasse e margem."
+        acao={
+          verFicha ? (
+            <Link href={`/producao/${id}`} className="botao-secundario w-full sm:w-auto">
+              Ficha de produção
+            </Link>
+          ) : undefined
+        }
+      />
 
       <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
         <div className="grid content-start gap-4">

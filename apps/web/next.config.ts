@@ -1,11 +1,11 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  transpilePackages: ['@djboss/core', '@djboss/db', '@djboss/financeiro', '@djboss/eventos'],
+  transpilePackages: ['@djboss/core', '@djboss/db', '@djboss/financeiro', '@djboss/eventos', '@djboss/producao'],
   poweredByHeader: false,
   experimental: {
-    // Comprovantes até 5 MB (fotos já chegam reduzidas pelo aparelho), com folga para o envio.
-    serverActions: { bodySizeLimit: '6mb' },
+    // Comprovantes até 5 MB e anexos da produção (rider, fotos de palco) até 10 MB, com folga para o envio.
+    serverActions: { bodySizeLimit: '11mb' },
   },
   turbopack: {
     rules: {

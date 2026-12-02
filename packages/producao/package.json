@@ -1,0 +1,19 @@
+{
+  "name": "@djboss/producao",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@djboss/core": "*",
+    "@djboss/db": "*",
+    "@djboss/eventos": "*",
+    "@djboss/financeiro": "*",
+    "docx": "^9.16.2",
+    "drizzle-orm": "^0.45.4",
+    "pdf-lib": "^1.17.1",
+    "zod": "^4.6.7"
+  }
+}

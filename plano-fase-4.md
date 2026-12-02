@@ -26,7 +26,7 @@ Fase 3 aprovada pelo dono em 02/12/2026. Base: producao.md, fases.md, plano-fase
    - **.docx editável** da versão interna, só para baixar no sistema (nunca vai para o grupo, por causa dos telefones de terceiros).
    - Cada geração vira uma versão numerada; as anteriores continuam guardadas.
    - Alterar a ficha depois de pronta volta o status para "em edição" e avisa que o PDF do grupo está desatualizado.
-8. **Minuta de hotel**: texto pronto a partir dos dados de hospedagem e equipe, para copiar e enviar ao hotel (ver decisão 2).
+8. **Minuta de hotel**: pedido de reserva pronto para copiar e enviar ao hotel: hotel, entrada e saída, quartos (tipo e quantidade) e a equipe hospedada, com o nome para documentos da Configuração.
 9. Nada é apagado (itens removidos ficam marcados como removidos). Tudo auditado.
 
 ## Quem vê o quê (controlado no servidor)
@@ -35,7 +35,7 @@ Fase 3 aprovada pelo dono em 02/12/2026. Base: producao.md, fases.md, plano-fase
 | Administrador | todas | sim | sim |
 | Quem tem Financeiro | todas | só se tiver Produção (editar) | sim |
 | Produção | só dos shows em que foi escalada | sim (Produção editar) | **não** |
-| Vendedor | ver decisão 3 | não | não |
+| Vendedor | só dos shows que fechou, para consulta (sem o quadro da Produção) | não | não |
 
 ## Testes obrigatórios (TDD)
 - Versão do grupo nunca contém cachê, valores ou dados financeiros (no dado e no PDF gerado).
@@ -51,11 +51,11 @@ Fase 3 aprovada pelo dono em 02/12/2026. Base: producao.md, fases.md, plano-fase
 - Telefone gravado normalizado (55 + DDD + número); a tela aceita com ou sem máscara.
 - Ficha nasce com todos os campos da especificação como pendentes; o show já fornece nome, data, cidade, horário e casa.
 
-## Decisões do dono (a confirmar)
-1. **Logo do dono**: você tem um arquivo do logo (PNG ou SVG)? Até lá, o cabeçalho mostra só o nome DJ Boss.
-2. **Minuta de hotel**: o que deve conter e para quem vai.
-3. **Vendedor**: vê a ficha dos shows que fechou (sem editar) ou não vê a Produção?
-4. **Link do grupo**: por quanto tempo o link do PDF funciona.
+## Decisões do dono (02/12/2026)
+1. **Logo**: por enquanto o cabeçalho mostra só o nome DJ Boss. O arquivo do logo entra depois.
+2. **Minuta de hotel**: pedido de reserva, com datas, equipe e quartos.
+3. **Vendedor**: vê a ficha dos shows que fechou, só para consulta (a partir da página do show). Não vê o menu nem o quadro da Produção.
+4. **Link do PDF do grupo**: funciona até 7 dias depois do show. Gerar nova versão troca o link; dá para revogar antes.
 
 ## Fica para outras fases
 - Ficha criada a partir do contrato do CRM (Fase 5).

@@ -55,6 +55,19 @@ export const statusEventoEnum = pgEnum('status_evento', ['verde', 'amarelo', 'ci
 /** Lançamentos que o evento gera sozinho: o cachê (receita) e a comissão do escritório (despesa). */
 export const origemEventoEnum = pgEnum('origem_evento', ['cache', 'comissao']);
 
+/** Ficha de produção: seções na ordem da producao.md (o cabeçalho vem do show). */
+export const tipoSecaoEnum = pgEnum('tipo_secao', [
+  'contatos',
+  'apresentacao',
+  'transporte',
+  'hospedagem',
+  'tecnica',
+  'emergencia',
+  'observacoes',
+]);
+export const statusCampoEnum = pgEnum('status_campo', ['confirmado', 'pendente', 'nao_se_aplica']);
+export const statusFichaEnum = pgEnum('status_ficha', ['em_edicao', 'pronta']);
+
 /** Dinheiro sempre em centavos inteiros (bigint). Nunca float. */
 const centavos = (coluna: string) => bigint(coluna, { mode: 'number' });
 
@@ -561,4 +574,119 @@ export const repasse = pgTable(
     check('repasse_cancelado_com_motivo', sql`not ${t.cancelado} or length(trim(coalesce(${t.motivoCancelamento}, ''))) > 0`),
     index('repasse_quarta_idx').on(t.quarta),
   ],
+);
+
+// ---------------------------------------------------------------------------
+// Produção: ficha do evento (Fase 4)
+// ---------------------------------------------------------------------------
+
+/** Uma ficha por show. Nada é apagado: itens removidos ficam marcados. */
+export const ficha = pgTable('ficha', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  eventoId: uuid('evento_id').notNull().unique().references(() => evento.id),
+  status: statusFichaEnum('status').notNull().default('em_edicao'),
+  prontaEm: timestamp('pronta_em', { withTimezone: true }),
+  prontaPor: uuid('pronta_por').references(() => usuario.id),
+  criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+  criadoEm: criadoEm(),
+  /** Última alteração em qualquer parte da ficha (seção "Observações e controle"). */
+  alteradoPor: uuid('alterado_por').notNull().references(() => usuario.id),
+  alteradoEm: timestamp('alterado_em', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const fichaSecao = pgTable(
+  'ficha_secao',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    fichaId: uuid('ficha_id').notNull().references(() => ficha.id),
+    tipo: tipoSecaoEnum('tipo').notNull(),
+    responsavelId: uuid('responsavel_id').references(() => usuario.id),
+    observacoes: text('observacoes'),
+  },
+  (t) => [unique('ficha_secao_unica').on(t.fichaId, t.tipo)],
+);
+
+/** Campo da seção. A lista de campos fica no código (packages/producao). */
+export const fichaCampo = pgTable(
+  'ficha_campo',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    secaoId: uuid('secao_id').notNull().references(() => fichaSecao.id),
+    chave: text('chave').notNull(),
+    valor: text('valor'),
+    status: statusCampoEnum('status').notNull().default('pendente'),
+  },
+  (t) => [unique('ficha_campo_unico').on(t.secaoId, t.chave)],
+);
+
+/** Contatos de produção e de emergência. Telefone normalizado: 55 + DDD + número. */
+export const fichaContato = pgTable(
+  'ficha_contato',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    secaoId: uuid('secao_id').notNull().references(() => fichaSecao.id),
+    funcao: text('funcao').notNull(),
+    nome: text('nome').notNull(),
+    telefone: varchar('telefone', { length: 13 }),
+    status: statusCampoEnum('status').notNull().default('pendente'),
+    removido: boolean('removido').notNull().default(false),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('ficha_contato_telefone', sql`${t.telefone} is null or ${t.telefone} ~ '^55[1-9][0-9]{9,10}$'`),
+    index('ficha_contato_secao').on(t.secaoId),
+  ],
+);
+
+export const fichaChecklist = pgTable(
+  'ficha_checklist',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    secaoId: uuid('secao_id').notNull().references(() => fichaSecao.id),
+    texto: text('texto').notNull(),
+    feito: boolean('feito').notNull().default(false),
+    feitoPor: uuid('feito_por').references(() => usuario.id),
+    feitoEm: timestamp('feito_em', { withTimezone: true }),
+    removido: boolean('removido').notNull().default(false),
+    criadoEm: criadoEm(),
+  },
+  (t) => [index('ficha_checklist_secao').on(t.secaoId)],
+);
+
+/** Rider, fotos de palco e outros arquivos, no armazenamento privado. */
+export const fichaAnexo = pgTable(
+  'ficha_anexo',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    secaoId: uuid('secao_id').notNull().references(() => fichaSecao.id),
+    caminho: text('caminho').notNull().unique(),
+    nomeArquivo: text('nome_arquivo').notNull(),
+    tipoMime: text('tipo_mime').notNull(),
+    tamanhoBytes: integer('tamanho_bytes').notNull(),
+    removido: boolean('removido').notNull().default(false),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [index('ficha_anexo_secao').on(t.secaoId)],
+);
+
+/**
+ * PDF da versão do grupo, uma linha por versão. O link público usa o código (token),
+ * vale até 7 dias depois do show e pode ser revogado. Nova versão revoga a anterior.
+ */
+export const fichaDocumento = pgTable(
+  'ficha_documento',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    fichaId: uuid('ficha_id').notNull().references(() => ficha.id),
+    versao: integer('versao').notNull(),
+    caminho: text('caminho').notNull().unique(),
+    token: varchar('token', { length: 64 }).notNull().unique(),
+    expiraEm: timestamp('expira_em', { withTimezone: true }).notNull(),
+    revogadoEm: timestamp('revogado_em', { withTimezone: true }),
+    revogadoPor: uuid('revogado_por').references(() => usuario.id),
+    geradoPor: uuid('gerado_por').notNull().references(() => usuario.id),
+    geradoEm: criadoEm('gerado_em'),
+  },
+  (t) => [unique('ficha_documento_versao').on(t.fichaId, t.versao)],
 );

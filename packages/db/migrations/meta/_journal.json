@@ -50,6 +50,20 @@
       "when": 1796236372102,
       "tag": "0006_eventos_regras",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796239671397,
+      "tag": "0007_producao",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796239677097,
+      "tag": "0008_producao_regras",
+      "breakpoints": true
     }
   ]
 }
