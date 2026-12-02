@@ -1,9 +1,42 @@
 'use server';
+import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
-import { criarCartao, criarConta, desativarCartao, desativarConta } from '@djboss/financeiro';
+import {
+  atualizarValorRecorrente,
+  cancelarLancamento,
+  criarCartao,
+  criarConta,
+  criarDespesaRecorrente,
+  criarLancamento,
+  criarTransferencia,
+  definirOrcamento,
+  desativarCartao,
+  desativarConta,
+  editarLancamento,
+  encerrarDespesaRecorrente,
+  hojeEmSaoPaulo,
+  informarValor,
+  marcarComoPago,
+  pagarFatura,
+  paraCentavos,
+  registrarAnexo,
+  type FormaPagamento,
+} from '@djboss/financeiro';
 import { db } from '@/lib/db';
 import { numero, rodar, texto, type Resultado } from '@/lib/acao';
+import { enviarComprovante, TAMANHO_MAXIMO, TIPOS_ACEITOS } from '@/lib/armazenamento';
 import { obterAcesso } from '@/lib/sessao';
+import type { PayloadLancamento, RespostaLancamento } from './novo/tipos';
+
+const revalidarFinanceiro = () => revalidatePath('/', 'layout');
+
+/** Valor digitado → centavos. Vazio vira null (pendente de valor). */
+const centavosOuNulo = (v: string) => (v.trim() ? paraCentavos(v) : null);
+const inteiro = (v: string) => (v.trim() ? Number(v) : undefined);
+
+// ---------------------------------------------------------------------------
+// Contas e cartões (cadastros)
+// ---------------------------------------------------------------------------
 
 export async function adicionarConta(_: Resultado, f: FormData): Promise<Resultado> {
   return rodar(async () => {
@@ -14,7 +47,7 @@ export async function adicionarConta(_: Resultado, f: FormData): Promise<Resulta
       apelido: texto(f, 'apelido'),
       ultimosDigitos: texto(f, 'ultimosDigitos'),
     });
-    revalidatePath('/financeiro');
+    revalidarFinanceiro();
     return 'Conta adicionada.';
   });
 }
@@ -30,7 +63,7 @@ export async function adicionarCartao(_: Resultado, f: FormData): Promise<Result
       diaFechamento: numero(f, 'diaFechamento'),
       diaVencimento: numero(f, 'diaVencimento'),
     });
-    revalidatePath('/financeiro');
+    revalidarFinanceiro();
     return 'Cartão adicionado.';
   });
 }
@@ -38,7 +71,7 @@ export async function adicionarCartao(_: Resultado, f: FormData): Promise<Result
 export async function removerConta(_: Resultado, f: FormData): Promise<Resultado> {
   return rodar(async () => {
     await desativarConta(db(), await obterAcesso(), texto(f, 'id'));
-    revalidatePath('/financeiro');
+    revalidarFinanceiro();
     return 'Conta desativada. O histórico continua guardado.';
   });
 }
@@ -46,7 +79,214 @@ export async function removerConta(_: Resultado, f: FormData): Promise<Resultado
 export async function removerCartao(_: Resultado, f: FormData): Promise<Resultado> {
   return rodar(async () => {
     await desativarCartao(db(), await obterAcesso(), texto(f, 'id'));
-    revalidatePath('/financeiro');
+    revalidarFinanceiro();
     return 'Cartão desativado. O histórico continua guardado.';
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Novo lançamento (também usado pela fila offline)
+// ---------------------------------------------------------------------------
+
+export async function salvarLancamento(p: PayloadLancamento): Promise<RespostaLancamento> {
+  const criado: { id?: string; modeloId?: string } = {};
+  const r = await rodar(async () => {
+    const acesso = await obterAcesso();
+    const valorCentavos = centavosOuNulo(p.valor);
+    const forma = p.formaPagamento as FormaPagamento;
+
+    if (p.modo === 'transferencia') {
+      if (valorCentavos == null) throw new Error('Informe o valor da transferência.');
+      const { ids, jaExistia } = await criarTransferencia(db(), acesso, {
+        caixaOrigemId: p.caixaId,
+        caixaDestinoId: p.caixaDestinoId,
+        contaOrigemId: p.contaId || null,
+        valorCentavos,
+        data: p.data,
+        formaPagamento: forma,
+        descricao: p.descricao || undefined,
+        observacoes: p.observacoes,
+        chaveOffline: p.chaveOffline,
+      });
+      criado.id = ids[0];
+      return jaExistia ? 'Esta transferência já tinha sido registrada.' : 'Transferência registrada.';
+    }
+
+    const recorrente =
+      p.modo === 'despesa' && forma !== 'cartao_credito' && p.repeticao !== 'unica' && p.repeticao !== 'por_evento';
+    if (recorrente) {
+      criado.modeloId = await criarDespesaRecorrente(db(), acesso, {
+        tipo: p.repeticao as 'fixa_mensal' | 'fixa_prazo' | 'parcelada' | 'balao_anual',
+        descricao: p.descricao,
+        categoriaId: p.categoriaId,
+        subcategoriaId: p.subcategoriaId || null,
+        caixaId: p.caixaId,
+        contaId: p.contaId || null,
+        formaPagamento: forma,
+        valorCentavos,
+        diaVencimento: Number(p.data.slice(8, 10)),
+        mesVencimento: p.repeticao === 'balao_anual' ? Number(p.data.slice(5, 7)) : null,
+        inicio: p.data,
+        termino: p.repeticao === 'fixa_prazo' && p.termino ? `${p.termino}-01` : null,
+        numeroParcelas: inteiro(p.numeroParcelas) ?? null,
+      });
+      return p.repeticao === 'parcelada'
+        ? 'Parcelas lançadas.'
+        : 'Despesa recorrente criada. Os próximos 12 meses já estão lançados.';
+    }
+
+    const divisao = p.divisao
+      .filter((d) => d.integrante.trim() || d.quantidade.trim())
+      .map((d) =>
+        d.tipo === 'percentual'
+          ? { integrante: d.integrante, percentualBp: Math.round(Number(d.quantidade.replace(',', '.')) * 100) }
+          : { integrante: d.integrante, valorCentavos: paraCentavos(d.quantidade) },
+      );
+    const cartao = forma === 'cartao_credito';
+    const { ids, jaExistia } = await criarLancamento(db(), acesso, {
+      tipo: p.modo,
+      descricao: p.descricao,
+      categoriaId: p.categoriaId,
+      subcategoriaId: p.subcategoriaId || null,
+      valorCentavos,
+      vencimento: p.data,
+      pago: !cartao && p.jaPago,
+      dataPagamento: p.dataPagamento || p.data,
+      caixaId: p.caixaId,
+      contaId: cartao ? null : p.contaId || null,
+      cartaoId: cartao ? p.cartaoId || null : null,
+      dataCompra: cartao ? p.data : undefined,
+      parcelas: cartao ? inteiro(p.parcelas) : undefined,
+      formaPagamento: forma,
+      tipoDespesa: p.modo === 'despesa' ? (p.repeticao === 'por_evento' ? 'por_evento' : 'eventual') : undefined,
+      observacoes: p.observacoes,
+      etiquetas: p.etiquetas.split(','),
+      divisao: divisao.length ? divisao : undefined,
+      chaveOffline: p.chaveOffline,
+    });
+    criado.id = ids[0];
+    if (jaExistia) return 'Este lançamento já tinha sido registrado.';
+    if (valorCentavos == null) return 'Lançado como pendente de valor. Ele só entra nos totais quando você informar o valor.';
+    return ids.length > 1 ? `Compra lançada em ${ids.length} parcelas, uma em cada fatura.` : 'Lançamento registrado.';
+  });
+  if (r.ok) revalidarFinanceiro();
+  return { ...r, ...criado };
+}
+
+// ---------------------------------------------------------------------------
+// Ações sobre um lançamento
+// ---------------------------------------------------------------------------
+
+export async function informarValorAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await informarValor(db(), await obterAcesso(), texto(f, 'id'), paraCentavos(texto(f, 'valor')));
+    revalidarFinanceiro();
+    return 'Valor informado. O lançamento já conta nos totais.';
+  });
+}
+
+export async function marcarComoPagoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const valor = texto(f, 'valor');
+    await marcarComoPago(db(), await obterAcesso(), texto(f, 'id'), {
+      dataPagamento: texto(f, 'dataPagamento') || hojeEmSaoPaulo(),
+      valorCentavos: valor ? paraCentavos(valor) : undefined,
+    });
+    revalidarFinanceiro();
+    return 'Marcado como pago.';
+  });
+}
+
+export async function cancelarAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await cancelarLancamento(db(), await obterAcesso(), texto(f, 'id'), texto(f, 'motivo'));
+    revalidarFinanceiro();
+    return 'Lançamento cancelado. Ele continua no histórico, com o motivo.';
+  });
+}
+
+export async function editarAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const valor = f.has('valor') ? texto(f, 'valor') : undefined;
+    await editarLancamento(db(), await obterAcesso(), texto(f, 'id'), {
+      descricao: texto(f, 'descricao'),
+      categoriaId: texto(f, 'categoriaId') || undefined,
+      subcategoriaId: texto(f, 'subcategoriaId') || null,
+      ...(valor !== undefined && { valorCentavos: valor ? paraCentavos(valor) : null }),
+      ...(f.has('vencimento') && { vencimento: texto(f, 'vencimento') }),
+      observacoes: texto(f, 'observacoes'),
+    });
+    revalidarFinanceiro();
+    return 'Alterações salvas.';
+  });
+}
+
+export async function anexarComprovante(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const acesso = await obterAcesso();
+    const lancamentoId = texto(f, 'id');
+    const arquivo = f.get('arquivo');
+    if (!(arquivo instanceof File) || arquivo.size === 0) throw new Error('Escolha a foto ou o PDF do comprovante.');
+    if (!TIPOS_ACEITOS.includes(arquivo.type)) throw new Error('Envie uma foto (JPG, PNG, WEBP ou HEIC) ou um PDF.');
+    if (arquivo.size > TAMANHO_MAXIMO) throw new Error('Arquivo maior que 5 MB. Tire a foto de novo ou reduza o PDF.');
+    const extensao = arquivo.type === 'application/pdf' ? 'pdf' : (arquivo.type.split('/')[1] ?? 'jpg');
+    const caminho = `lancamentos/${lancamentoId}/${randomUUID()}.${extensao}`;
+    await enviarComprovante(caminho, arquivo);
+    await registrarAnexo(db(), acesso, {
+      lancamentoId,
+      caminho,
+      nomeArquivo: arquivo.name.slice(0, 200) || `comprovante.${extensao}`,
+      tipoMime: arquivo.type,
+      tamanhoBytes: arquivo.size,
+    });
+    revalidarFinanceiro();
+    return 'Comprovante anexado.';
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Fatura, despesas fixas e orçamento
+// ---------------------------------------------------------------------------
+
+export async function pagarFaturaAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await pagarFatura(db(), await obterAcesso(), {
+      faturaId: texto(f, 'faturaId'),
+      dataPagamento: texto(f, 'dataPagamento') || hojeEmSaoPaulo(),
+      formaPagamento: texto(f, 'formaPagamento') as FormaPagamento,
+      contaId: texto(f, 'contaId') || null,
+    });
+    revalidarFinanceiro();
+    return 'Fatura paga. O valor saiu do caixa; as compras já estavam nas despesas.';
+  });
+}
+
+export async function alterarValorRecorrenteAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const valor = texto(f, 'valor');
+    await atualizarValorRecorrente(db(), await obterAcesso(), texto(f, 'id'), valor ? paraCentavos(valor) : null, {
+      dia: f.has('dia') && texto(f, 'dia') ? numero(f, 'dia') : undefined,
+    });
+    revalidarFinanceiro();
+    return 'Valor atualizado nos lançamentos que ainda não foram pagos.';
+  });
+}
+
+export async function encerrarRecorrenteAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const ultimo = texto(f, 'ultimoMes');
+    if (!/^\d{4}-\d{2}$/.test(ultimo)) throw new Error('Escolha o último mês.');
+    await encerrarDespesaRecorrente(db(), await obterAcesso(), texto(f, 'id'), `${ultimo}-01`);
+    revalidarFinanceiro();
+    return 'Despesa encerrada. Os meses seguintes foram cancelados com o motivo.';
+  });
+}
+
+export async function salvarOrcamentoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const limite = texto(f, 'limite');
+    await definirOrcamento(db(), await obterAcesso(), texto(f, 'categoriaId'), limite ? paraCentavos(limite) : null);
+    revalidarFinanceiro();
+    return limite ? 'Limite salvo.' : 'Limite removido.';
   });
 }

@@ -1,10 +1,11 @@
 import { cookies } from 'next/headers';
-import { itensDoMenu } from '@djboss/core';
+import { itensDoMenu, tem } from '@djboss/core';
 import { Menu } from '@/components/menu';
 import { AlternarTema } from '@/components/tema';
 import { BloqueioPorInatividade, BotaoSair } from '@/components/inatividade';
 import { env } from '@/lib/env';
 import { obterAcesso } from '@/lib/sessao';
+import { SincronizarFila } from './financeiro/novo/sincronizar-fila';
 
 export default async function LayoutApp({ children }: { children: React.ReactNode }) {
   const acesso = await obterAcesso();
@@ -33,6 +34,7 @@ export default async function LayoutApp({ children }: { children: React.ReactNod
         </div>
       </main>
       <BloqueioPorInatividade minutos={env.minutosInatividade} />
+      {tem(acesso, 'financeiro', 'editar') && <SincronizarFila usuarioId={acesso.usuarioId} />}
     </div>
   );
 }

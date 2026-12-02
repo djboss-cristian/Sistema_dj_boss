@@ -2,12 +2,23 @@
 import { useEffect } from 'react';
 import { supabaseNavegador } from '@/lib/supabase/navegador';
 
+/** Ao sair, apaga as telas guardadas para uso offline (a fila não enviada continua, marcada com o usuário). */
+async function sairDaConta() {
+  await supabaseNavegador().auth.signOut();
+  try {
+    navigator.serviceWorker?.controller?.postMessage('limpar-paginas');
+    if ('caches' in window) await caches.delete('djboss-paginas');
+  } catch {
+    /* sem service worker: nada guardado */
+  }
+}
+
 /** Bloqueio automático: sem uso por X minutos, a sessão é encerrada. */
 export function BloqueioPorInatividade({ minutos }: { minutos: number }) {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const sair = async () => {
-      await supabaseNavegador().auth.signOut();
+      await sairDaConta();
       window.location.href = '/entrar?motivo=inatividade';
     };
     const reiniciar = () => {
@@ -31,7 +42,7 @@ export function BotaoSair() {
       type="button"
       className="botao-secundario min-h-11 px-4 text-sm"
       onClick={async () => {
-        await supabaseNavegador().auth.signOut();
+        await sairDaConta();
         window.location.href = '/entrar';
       }}
     >

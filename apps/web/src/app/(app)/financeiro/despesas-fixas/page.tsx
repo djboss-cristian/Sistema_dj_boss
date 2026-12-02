@@ -1,0 +1,121 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { tem } from '@djboss/core';
+import { hojeEmSaoPaulo, listarDespesasRecorrentes, NOMES_FORMA } from '@djboss/financeiro';
+import { CabecalhoPagina } from '@/components/cabecalho-pagina';
+import { Campo, Formulario } from '@/components/formulario';
+import { db } from '@/lib/db';
+import { mesPorExtenso, valorParaCampo } from '@/lib/formatar';
+import { exigirModulo } from '@/lib/sessao';
+import { alterarValorRecorrenteAcao, encerrarRecorrenteAcao } from '../acoes';
+import { NOMES_TIPO_DESPESA, Valor } from '../componentes';
+
+export const metadata: Metadata = { title: 'Despesas fixas' };
+
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+export default async function PaginaDespesasFixas() {
+  const acesso = await exigirModulo('financeiro');
+  const podeEditar = tem(acesso, 'financeiro', 'editar');
+  const hoje = hojeEmSaoPaulo();
+  const modelos = await listarDespesasRecorrentes(db(), acesso);
+  const ativos = modelos.filter((m) => m.ativo);
+  const encerrados = modelos.filter((m) => !m.ativo);
+
+  return (
+    <>
+      <CabecalhoPagina
+        titulo="Despesas fixas"
+        ajuda="Contas que se repetem: mensais, com prazo, parceladas e balões anuais. Os próximos 12 meses ficam sempre lançados. Sem valor, aparecem como pendentes."
+        acao={
+          podeEditar && (
+            <Link href="/financeiro/novo?repeticao=fixa_mensal" className="botao-principal w-full sm:w-auto">
+              Nova despesa fixa
+            </Link>
+          )
+        }
+      />
+
+      {ativos.length === 0 && <p className="painel text-texto-suave">Nenhuma despesa fixa cadastrada.</p>}
+
+      <ul className="grid gap-3">
+        {ativos.map((m) => {
+          const quando =
+            m.tipo === 'balao_anual'
+              ? `todo ano, dia ${m.diaVencimento} de ${MESES[(m.mesVencimento ?? 1) - 1]}`
+              : `todo dia ${m.diaVencimento}`;
+          const periodo = [
+            `desde ${mesPorExtenso(m.inicio).toLowerCase()}`,
+            m.termino && `até ${mesPorExtenso(m.termino).toLowerCase()}`,
+            m.numeroParcelas && m.tipo === 'parcelada' && `${m.numeroParcelas} parcelas`,
+          ].filter(Boolean);
+          const valorTotal = m.tipo === 'parcelada' || m.tipo === 'balao_anual';
+          return (
+            <li key={m.id} className={`painel ${m.valorCentavos == null ? 'border-amarelo/60' : ''}`}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold">{m.descricao}</p>
+                  <p className="text-sm text-texto-suave">
+                    {NOMES_TIPO_DESPESA[m.tipo]} · {m.categoriaNome} · {m.caixaNome} · {NOMES_FORMA[m.formaPagamento]} · {quando}
+                  </p>
+                  <p className="text-sm text-texto-suave">{periodo.join(' · ')}</p>
+                </div>
+                <p className="text-right">
+                  <Valor centavos={m.valorCentavos} className="text-lg font-bold" />
+                  {valorTotal && m.valorCentavos != null && <span className="block text-xs text-texto-suave">valor total</span>}
+                </p>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                <Link href={`/financeiro/lancamentos?mes=todos&busca=${encodeURIComponent(m.descricao)}`} className="font-semibold underline">
+                  Ver lançamentos
+                </Link>
+              </div>
+              {podeEditar && (
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <details>
+                    <summary className="cursor-pointer text-sm font-semibold underline">
+                      {m.valorCentavos == null ? 'Informar valor' : 'Mudar valor ou dia'}
+                    </summary>
+                    <Formulario acao={alterarValorRecorrenteAcao} rotulo="Salvar" limparAoSalvar={false} className="mt-3 grid gap-3">
+                      <input type="hidden" name="id" value={m.id} />
+                      <Campo
+                        rotulo={valorTotal ? 'Valor total (R$)' : 'Valor por mês (R$)'}
+                        nome="valor"
+                        inputMode="decimal"
+                        defaultValue={valorParaCampo(m.valorCentavos)}
+                        required={m.tipo === 'parcelada'}
+                      />
+                      <Campo rotulo="Dia de vencimento" nome="dia" type="number" min={1} max={31} defaultValue={m.diaVencimento} />
+                      <p className="ajuda">Muda os meses ainda não pagos, de hoje em diante (e os que estavam sem valor). Os pagos não mudam.</p>
+                    </Formulario>
+                  </details>
+                  <details>
+                    <summary className="cursor-pointer text-sm font-semibold text-vermelho underline">Encerrar</summary>
+                    <Formulario acao={encerrarRecorrenteAcao} rotulo="Encerrar despesa" variante="perigo" limparAoSalvar={false} className="mt-3 grid gap-3">
+                      <input type="hidden" name="id" value={m.id} />
+                      <Campo rotulo="Último mês que continua" nome="ultimoMes" type="month" defaultValue={hoje.slice(0, 7)} required />
+                      <p className="ajuda">Os meses depois deste são cancelados, com o motivo. Nada é apagado.</p>
+                    </Formulario>
+                  </details>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {encerrados.length > 0 && (
+        <details className="mt-8">
+          <summary className="cursor-pointer font-semibold text-texto-suave">Encerradas ({encerrados.length})</summary>
+          <ul className="mt-2 divide-y divide-borda">
+            {encerrados.map((m) => (
+              <li key={m.id} className="py-2 text-texto-suave">
+                {m.descricao} · {NOMES_TIPO_DESPESA[m.tipo]} · até {m.termino ? mesPorExtenso(m.termino).toLowerCase() : '—'}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  );
+}

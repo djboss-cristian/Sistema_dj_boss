@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "seed": "tsx --env-file-if-exists=../../apps/web/.env.local src/seed.ts"
+  },
   "exports": {
     ".": "./src/index.ts"
   },

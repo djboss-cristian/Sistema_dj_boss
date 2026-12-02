@@ -1,15 +1,82 @@
 import type { Metadata } from 'next';
-import { CabecalhoPagina, EmBreve } from '@/components/cabecalho-pagina';
+import { DIA_PADRAO, itensDeConfiguracao, type ItemConfiguracao } from '@djboss/financeiro';
+import { CabecalhoPagina } from '@/components/cabecalho-pagina';
+import { Campo, Escolha, Formulario } from '@/components/formulario';
+import { db } from '@/lib/db';
+import { dataHora } from '@djboss/core';
+import { valorParaCampo } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
+import { salvarConfiguracaoAcao } from './acoes';
 
 export const metadata: Metadata = { title: 'Configuração' };
 
 export default async function PaginaConfiguracao() {
-  await exigirModulo('financeiro', 'editar');
+  const acesso = await exigirModulo('financeiro', 'editar');
+  const itens = await itensDeConfiguracao(db(), acesso);
+  const faltam = itens.filter((i) => i.status === 'a_preencher').length;
+
   return (
     <>
-      <CabecalhoPagina titulo="Configuração" ajuda="Valores que você preenche sem mexer no sistema: regime, contador, pró-labore e limites." />
-      <EmBreve fase={2} oQueVem="Cada item com status a preencher ou preenchido, e os limites do marcador do simulador (60% e 50%)." />
+      <CabecalhoPagina
+        titulo="Configuração"
+        ajuda="Valores que você preenche sem mexer no sistema. Os valores mensais viram despesas fixas no caixa Operacional PJ."
+      />
+      <p className={`mb-4 font-semibold ${faltam ? 'text-amarelo' : 'text-verde'}`}>
+        {faltam === 0 ? 'Tudo preenchido.' : faltam === 1 ? '1 item a preencher.' : `${faltam} itens a preencher.`}
+      </p>
+      <ul className="grid gap-3 md:grid-cols-2">
+        {itens.map((i) => (
+          <li key={i.chave} className={`painel ${i.status === 'a_preencher' ? 'border-amarelo/60' : ''}`}>
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="text-lg font-bold">{i.rotulo}</h2>
+              <span className={`shrink-0 text-xs font-semibold ${i.status === 'a_preencher' ? 'text-amarelo' : 'text-verde'}`}>
+                {i.status === 'a_preencher' ? 'A preencher' : 'Preenchido'}
+              </span>
+            </div>
+            {i.definicao.ajuda && <p className="ajuda mt-1">{i.definicao.ajuda}</p>}
+            {i.definicao.tipo === 'valor_mensal' && i.definicao.referencia && <p className="ajuda mt-1">{i.definicao.referencia}</p>}
+            <Formulario acao={salvarConfiguracaoAcao} rotulo="Salvar" variante="secundario" limparAoSalvar={false} className="mt-3 grid gap-3">
+              <input type="hidden" name="chave" value={i.chave} />
+              <CamposDoItem item={i} />
+            </Formulario>
+            {i.atualizadoEm && <p className="ajuda">Alterado em {dataHora(i.atualizadoEm)}.</p>}
+          </li>
+        ))}
+      </ul>
     </>
+  );
+}
+
+function CamposDoItem({ item }: { item: ItemConfiguracao }) {
+  const d = item.definicao;
+  if (d.tipo === 'escolha') {
+    return (
+      <Escolha
+        rotulo="Opção"
+        nome="valor"
+        defaultValue={typeof item.valor === 'string' ? item.valor : ''}
+        opcoes={[...(item.valor ? [] : [{ valor: '', texto: 'Escolha…' }]), ...d.opcoes]}
+        required
+      />
+    );
+  }
+  if (d.tipo === 'texto') {
+    return <Campo rotulo="Texto" nome="valor" defaultValue={typeof item.valor === 'string' ? item.valor : ''} required />;
+  }
+  if (d.tipo === 'valor_mensal') {
+    const v = (item.valor ?? {}) as { valorCentavos?: number | null; dia?: number };
+    return (
+      <div className="grid grid-cols-[1fr_7rem] gap-3">
+        <Campo rotulo="Valor por mês (R$)" nome="valor" inputMode="decimal" placeholder="0,00" defaultValue={valorParaCampo(v.valorCentavos)} />
+        <Campo rotulo="Vence dia" nome="dia" type="number" min={1} max={31} defaultValue={v.dia ?? DIA_PADRAO} required />
+      </div>
+    );
+  }
+  const m = item.valor as { boaBp: number; ressalvaBp: number };
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <Campo rotulo="Vale a pena a partir de (%)" nome="boa" inputMode="decimal" defaultValue={String(m.boaBp / 100)} required />
+      <Campo rotulo="Com ressalva a partir de (%)" nome="ressalva" inputMode="decimal" defaultValue={String(m.ressalvaBp / 100)} required />
+    </div>
   );
 }

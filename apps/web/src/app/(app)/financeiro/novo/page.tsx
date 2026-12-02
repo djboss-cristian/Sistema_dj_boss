@@ -1,0 +1,52 @@
+import type { Metadata } from 'next';
+import { FORMAS_PAGAMENTO, hojeEmSaoPaulo, listarCaixas, listarCartoes, listarCategorias, listarContas, NOMES_FORMA } from '@djboss/financeiro';
+import { CabecalhoPagina } from '@/components/cabecalho-pagina';
+import { db } from '@/lib/db';
+import { exigirModulo } from '@/lib/sessao';
+import { FormularioLancamento } from './formulario-lancamento';
+import { FilaPendente } from './sincronizar-fila';
+import type { Modo, Repeticao } from './tipos';
+
+export const metadata: Metadata = { title: 'Novo lançamento' };
+
+const REPETICOES: Repeticao[] = ['unica', 'por_evento', 'fixa_mensal', 'fixa_prazo', 'parcelada', 'balao_anual'];
+
+export default async function PaginaNovo({ searchParams }: { searchParams: Promise<Record<string, string | string[]>> }) {
+  const acesso = await exigirModulo('financeiro', 'editar');
+  const sp = await searchParams;
+  const pedida = String(sp.repeticao ?? '') as Repeticao;
+  const modo = (['despesa', 'receita', 'transferencia'] as Modo[]).includes(sp.tipo as Modo) ? (sp.tipo as Modo) : 'despesa';
+  const [caixas, contas, cartoes, categorias] = await Promise.all([
+    listarCaixas(db(), acesso),
+    listarContas(db(), acesso),
+    listarCartoes(db(), acesso),
+    listarCategorias(db(), acesso),
+  ]);
+
+  return (
+    <>
+      <CabecalhoPagina
+        titulo="Novo lançamento"
+        ajuda="Despesa, receita ou transferência entre caixas. Sem internet, o lançamento fica guardado no aparelho e é enviado depois."
+      />
+      <FilaPendente usuarioId={acesso.usuarioId} />
+      <div className="painel max-w-2xl">
+        {caixas.length === 0 ? (
+          <p>Nenhum caixa cadastrado ainda.</p>
+        ) : (
+          <FormularioLancamento
+            usuarioId={acesso.usuarioId}
+            hoje={hojeEmSaoPaulo()}
+            modoInicial={modo}
+            repeticaoInicial={REPETICOES.includes(pedida) ? pedida : 'unica'}
+            caixas={caixas.map((c) => ({ id: c.id, nome: c.nome }))}
+            contas={contas.map((c) => ({ id: c.id, apelido: c.apelido, caixaId: c.caixaId }))}
+            cartoes={cartoes.map((c) => ({ id: c.id, apelido: c.apelido, caixaId: c.caixaId, diaFechamento: c.diaFechamento }))}
+            categorias={categorias}
+            formas={FORMAS_PAGAMENTO.map((f) => ({ valor: f, texto: NOMES_FORMA[f] }))}
+          />
+        )}
+      </div>
+    </>
+  );
+}

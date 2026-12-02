@@ -1,132 +1,139 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { tem } from '@djboss/core';
-import { listarCaixas, listarCartoes, listarContas } from '@djboss/financeiro';
+import { alertasDeOrcamento, custoMensal, hojeEmSaoPaulo, resumoDoPainel, saldosPorCaixa } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
-import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
+import { diaMes, mesDaUrl } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
-import { adicionarCartao, adicionarConta, removerCartao, removerConta } from './acoes';
+import { SeletorMes, Valor } from './componentes';
 
 export const metadata: Metadata = { title: 'Financeiro' };
 
-export default async function PaginaFinanceiro() {
+export default async function VisaoGeral({ searchParams }: { searchParams: Promise<Record<string, string | string[]>> }) {
   const acesso = await exigirModulo('financeiro');
-  const podeEditar = tem(acesso, 'financeiro', 'editar');
-  const [caixas, contas, cartoes] = await Promise.all([
-    listarCaixas(db(), acesso),
-    listarContas(db(), acesso),
-    listarCartoes(db(), acesso),
+  const hoje = hojeEmSaoPaulo();
+  const mes = mesDaUrl((await searchParams).mes, hoje);
+  const [saldos, custo, painel, orcamentos] = await Promise.all([
+    saldosPorCaixa(db(), acesso),
+    custoMensal(db(), acesso, mes),
+    resumoDoPainel(db(), acesso, hoje),
+    alertasDeOrcamento(db(), acesso, mes),
   ]);
-  const opcoesCaixa = caixas.map((c) => ({ valor: c.id, texto: c.nome }));
+  const aPagar = [...painel.pagarAtrasadas, ...painel.pagarProximas];
 
   return (
     <>
       <CabecalhoPagina
         titulo="Financeiro"
-        ajuda="Cada caixa tem suas contas e seus cartões. Guardamos só os 4 últimos dígitos de cada número."
+        ajuda="Saldo de cada caixa, custo do mês e o que vence nos próximos 7 dias."
+        acao={
+          tem(acesso, 'financeiro', 'editar') && (
+            <Link href="/financeiro/novo" className="botao-principal w-full sm:w-auto">
+              Novo lançamento
+            </Link>
+          )
+        }
       />
 
-      <div className="grid gap-4 md:grid-cols-3">
-        {caixas.map((c) => {
-          const contasDoCaixa = contas.filter((x) => x.caixaId === c.id);
-          const cartoesDoCaixa = cartoes.filter((x) => x.caixaId === c.id);
-          return (
-            <section key={c.id} className="painel" aria-labelledby={`caixa-${c.id}`}>
-              <h2 id={`caixa-${c.id}`} className="text-xl font-bold">
-                {c.nome}
-              </h2>
-              <h3 className="mt-4 text-sm font-semibold text-texto-suave">Contas</h3>
-              {contasDoCaixa.length ? (
-                <ul className="mt-1 divide-y divide-borda">
-                  {contasDoCaixa.map((x) => (
-                    <Item key={x.id} id={x.id} titulo={x.apelido} detalhe={`${x.banco} · final ${x.ultimosDigitos}`} acao={podeEditar ? removerConta : undefined} />
-                  ))}
-                </ul>
-              ) : (
-                <p className="ajuda mt-1">Nenhuma conta neste caixa.</p>
-              )}
-              <h3 className="mt-4 text-sm font-semibold text-texto-suave">Cartões</h3>
-              {cartoesDoCaixa.length ? (
-                <ul className="mt-1 divide-y divide-borda">
-                  {cartoesDoCaixa.map((x) => (
-                    <Item
-                      key={x.id}
-                      id={x.id}
-                      titulo={x.apelido}
-                      detalhe={`${x.bandeira} · final ${x.ultimosDigitos} · fecha dia ${x.diaFechamento}, vence dia ${x.diaVencimento}`}
-                      acao={podeEditar ? removerCartao : undefined}
-                    />
-                  ))}
-                </ul>
-              ) : (
-                <p className="ajuda mt-1">Nenhum cartão neste caixa.</p>
-              )}
-            </section>
-          );
-        })}
-      </div>
-
-      {caixas.length === 0 && (
-        <p className="painel">Nenhum caixa cadastrado ainda. Rode o seed ou peça ao administrador para criar os três caixas.</p>
-      )}
-
-      {podeEditar && caixas.length > 0 && (
-        <div className="mt-8 grid gap-4 md:grid-cols-2">
-          <section className="painel">
-            <h2 className="text-xl font-bold">Adicionar conta</h2>
-            <p className="ajuda mb-4 mt-1">A conta fica ligada a um caixa. Os saldos só mudam com lançamentos.</p>
-            <Formulario acao={adicionarConta} rotulo="Adicionar conta">
-              <Escolha rotulo="Caixa" nome="caixaId" opcoes={opcoesCaixa} />
-              <Campo rotulo="Banco" nome="banco" required />
-              <Campo rotulo="Nome da conta" nome="apelido" placeholder="Ex.: Conta PJ principal" required />
-              <Campo rotulo="4 últimos dígitos" nome="ultimosDigitos" inputMode="numeric" pattern="[0-9]{4}" title="Só os 4 últimos dígitos" required ajuda="Nunca digite o número completo." />
-            </Formulario>
-          </section>
-          <section className="painel">
-            <h2 className="text-xl font-bold">Adicionar cartão</h2>
-            <p className="ajuda mb-4 mt-1">Cartão PJ fica no caixa PJ; cartão PF, no caixa PF. A fatura nunca é despesa.</p>
-            <Formulario acao={adicionarCartao} rotulo="Adicionar cartão">
-              <Escolha rotulo="Caixa" nome="caixaId" opcoes={opcoesCaixa} />
-              <Campo rotulo="Nome do cartão" nome="apelido" placeholder="Ex.: Cartão PJ" required />
-              <Campo rotulo="Bandeira" nome="bandeira" required />
-              <Campo rotulo="4 últimos dígitos" nome="ultimosDigitos" inputMode="numeric" pattern="[0-9]{4}" title="Só os 4 últimos dígitos" required ajuda="Nunca digite o número completo." />
-              <div className="grid grid-cols-2 gap-3">
-                <Campo rotulo="Dia de fechamento" nome="diaFechamento" type="number" min={1} max={31} required />
-                <Campo rotulo="Dia de vencimento" nome="diaVencimento" type="number" min={1} max={31} required />
-              </div>
-            </Formulario>
-          </section>
+      <section aria-labelledby="saldos" className="mb-8">
+        <h2 id="saldos" className="sr-only">
+          Saldo dos caixas
+        </h2>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {saldos.map((s) => (
+            <Link key={s.caixaId} href={`/financeiro/fluxo?caixa=${s.caixaId}`} className="painel block hover:border-couro">
+              <p className="text-sm font-semibold text-texto-suave">{s.nome}</p>
+              <p className={`mt-1 text-2xl font-bold ${s.saldoCentavos < 0 ? 'text-vermelho' : ''}`}>
+                <Valor centavos={s.saldoCentavos} />
+              </p>
+              <p className="ajuda mt-1">Saldo realizado: só o que já foi pago ou recebido.</p>
+            </Link>
+          ))}
         </div>
-      )}
-    </>
-  );
-}
+      </section>
 
-function Item({
-  id,
-  titulo,
-  detalhe,
-  acao,
-}: {
-  id: string;
-  titulo: string;
-  detalhe: string;
-  acao?: Parameters<typeof Formulario>[0]['acao'];
-}) {
-  return (
-    <li className="py-2">
-      <p className="font-semibold">{titulo}</p>
-      <p className="text-sm text-texto-suave">{detalhe}</p>
-      {acao && (
-        <details className="mt-1 text-sm">
-          <summary className="cursor-pointer text-texto-suave underline-offset-2 hover:underline">Desativar</summary>
-          <div className="mt-2">
-            <Formulario acao={acao} rotulo="Confirmar desativação" variante="perigo" className="grid gap-2">
-              <input type="hidden" name="id" value={id} />
-            </Formulario>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="painel" aria-labelledby="custo">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="custo" className="text-xl font-bold">
+              Custo do mês
+            </h2>
+            <SeletorMes mes={mes} caminho="/financeiro" />
           </div>
-        </details>
-      )}
-    </li>
+          <p className="mt-3 text-3xl font-bold">
+            <Valor centavos={custo.totalCentavos} />
+          </p>
+          <p className="ajuda">Todas as despesas do mês, inclusive as compras no cartão. Pagamento de fatura não entra.</p>
+          {custo.pendentesDeValor > 0 && (
+            <p className="mt-2 text-sm font-semibold text-amarelo">
+              {custo.pendentesDeValor === 1
+                ? '1 despesa ainda sem valor não está somada.'
+                : `${custo.pendentesDeValor} despesas ainda sem valor não estão somadas.`}{' '}
+              <Link href={`/financeiro/lancamentos?mes=${mes.slice(0, 7)}&status=pendente_valor`} className="underline">
+                Ver quais
+              </Link>
+            </p>
+          )}
+          {custo.porCategoria.length > 0 ? (
+            <ul className="mt-4 divide-y divide-borda">
+              {custo.porCategoria.map((c) => {
+                const limite = orcamentos.find((o) => o.categoriaId === c.categoriaId);
+                return (
+                  <li key={c.categoriaId} className="flex items-baseline justify-between gap-3 py-2">
+                    <span>
+                      {c.nome}
+                      {c.pendentes > 0 && <span className="ml-2 text-xs font-semibold text-amarelo">{c.pendentes} sem valor</span>}
+                      {limite && (
+                        <span className={`ml-2 text-xs font-semibold ${limite.atingido ? 'text-vermelho' : 'text-texto-suave'}`}>
+                          {limite.percentual}% do orçamento
+                        </span>
+                      )}
+                    </span>
+                    <Valor centavos={c.totalCentavos} className="font-semibold" />
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-4 text-texto-suave">Nenhuma despesa neste mês.</p>
+          )}
+        </section>
+
+        <section className="painel" aria-labelledby="vencendo">
+          <h2 id="vencendo" className="text-xl font-bold">
+            Atrasadas e vencendo em 7 dias
+          </h2>
+          {aPagar.length ? (
+            <ul className="mt-3 divide-y divide-borda">
+              {aPagar.map((i) => (
+                <li key={i.id} className="flex items-baseline justify-between gap-3 py-2">
+                  <Link
+                    href={i.tipo === 'fatura' ? '/financeiro/cartoes' : `/financeiro/lancamentos/${i.id}`}
+                    className="min-w-0 hover:underline"
+                  >
+                    <span className={`mr-2 text-sm font-semibold ${i.vencimento < hoje ? 'text-vermelho' : 'text-texto-suave'}`}>
+                      {i.vencimento < hoje ? `Atrasada · ${diaMes(i.vencimento)}` : diaMes(i.vencimento)}
+                    </span>
+                    {i.descricao}
+                  </Link>
+                  <Valor centavos={i.valorCentavos} className="font-semibold" />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-texto-suave">Nada vencido nem vencendo nos próximos 7 dias.</p>
+          )}
+          {painel.receberAtrasadas.length > 0 && (
+            <p className="mt-4 text-sm font-semibold text-vermelho">
+              {painel.receberAtrasadas.length === 1 ? '1 recebimento atrasado.' : `${painel.receberAtrasadas.length} recebimentos atrasados.`}{' '}
+              <Link href="/financeiro/lancamentos?mes=todos&tipo=receita&status=atrasado" className="underline">
+                Ver
+              </Link>
+            </p>
+          )}
+        </section>
+      </div>
+    </>
   );
 }

@@ -557,6 +557,8 @@ export interface FiltrosLancamento {
   tipo?: Lancamento['tipo'];
   status?: StatusExibido;
   busca?: string;
+  /** Compras de uma fatura (de qualquer mês de competência). */
+  faturaId?: string;
   hoje?: string;
 }
 
@@ -566,6 +568,7 @@ export async function listarLancamentos(db: Db, acesso: Acesso, filtros: Filtros
     filtros.mes ? eq(lancamento.competencia, mesDe(filtros.mes)) : undefined,
     filtros.caixaId ? or(eq(lancamento.caixaId, filtros.caixaId), eq(lancamento.caixaDestinoId, filtros.caixaId)) : undefined,
     filtros.tipo ? eq(lancamento.tipo, filtros.tipo) : undefined,
+    filtros.faturaId ? eq(lancamento.faturaId, filtros.faturaId) : undefined,
     filtros.busca ? sql`${lancamento.descricao} ilike ${'%' + filtros.busca.replace(/[%_\\]/g, '') + '%'}` : undefined,
   );
   const resultado = await buscar(db, condicoes, filtros.hoje ?? hojeEmSaoPaulo());

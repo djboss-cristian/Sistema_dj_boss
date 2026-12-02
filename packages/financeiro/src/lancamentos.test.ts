@@ -170,6 +170,12 @@ describe('cartão e fatura', () => {
     await expect(cancelarLancamento(c.db, c.financeiro, compra!.id, 'Teste')).rejects.toThrow(/já foi paga/);
   });
 
+  it('filtra as compras de uma fatura, de qualquer mês de competência', async () => {
+    const fatura = (await faturasDoCartao(c.db, c.dono, c.cartaoPj)).find((f) => f.mesReferencia === '2027-06-01')!;
+    const compras = await listarLancamentos(c.db, c.dono, { faturaId: fatura.id });
+    expect(compras.map((l) => [l.descricao, l.competencia])).toEqual([['Pedágio (exemplo)', '2027-05-01']]);
+  });
+
   it('cancelar o pagamento reabre a fatura', async () => {
     const fatura = (await faturasDoCartao(c.db, c.dono, c.cartaoPj)).find((f) => f.mesReferencia === '2027-11-01')!;
     await cancelarLancamento(c.db, c.financeiro, fatura.pagamentoId!, 'Pago pela conta errada');
