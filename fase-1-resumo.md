@@ -33,7 +33,7 @@ Comandos: `npm test`, `npm run typecheck`, `npm run build`.
 
 ## Como rodar com o Supabase (passos do dono)
 1. Criar o projeto Supabase na região **South America (São Paulo)**.
-2. Copiar `.env.example` para `.env` (raiz) e para `apps/web/.env.local` e preencher.
+2. Preencher `apps/web/.env.local` (já criado vazio, a partir do `.env.example`). É o único arquivo de segredos.
 3. `npm run db:migrate` e depois `npm run db:seed`.
 4. No Supabase, em Authentication, criar o login com o mesmo e-mail de `SEED_DONO_EMAIL`.
 5. `npm run dev` e entrar. No primeiro acesso, o sistema pede para cadastrar o app autenticador.
