@@ -10,7 +10,7 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck -w @djboss/web --if-present",
     "dev": "npm run dev -w @djboss/web",
     "build": "npm run build -w @djboss/web",
     "db:generate": "npm run generate -w @djboss/db",
