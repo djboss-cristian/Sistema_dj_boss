@@ -6,7 +6,7 @@
 
 2\. Número médio de shows por mês. Define o rateio. (Parcial em 02/12/2026: a margem de cada show usa os shows verdes e amarelos do próprio mês. A média ainda vale para o simulador da Fase 5.)
 
-3\. Regime tributário: MEI, Simples Nacional ou Lucro Presumido. Verificar com contador o teto do MEI.
+3\. Regime tributário: MEI, Simples Nacional ou Lucro Presumido. Verificar com contador o teto do MEI. (02/12/2026: o sistema não assume regime. A margem usa a "Alíquota de imposto sobre o cachê" da Configuração, em branco até o dono definir com o contador.)
 
 4\. Faturamento real de 2026: os valores informados (R$ 200 mil a R$ 400 mil) não batem com a receita mensal informada (R$ 40 mil a R$ 60 mil). Não usar número algum até a conciliação com notas e extratos.
 

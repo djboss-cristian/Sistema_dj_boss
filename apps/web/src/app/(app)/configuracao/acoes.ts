@@ -1,5 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { bpDePercentual } from '@djboss/eventos';
 import { ITENS_CONFIGURACAO, paraCentavos, salvarConfiguracao } from '@djboss/financeiro';
 import { db } from '@/lib/db';
 import { rodar, texto, type Resultado } from '@/lib/acao';
@@ -22,6 +23,8 @@ export async function salvarConfiguracaoAcao(_: Resultado, f: FormData): Promise
       valor = { valorCentavos: v ? paraCentavos(v) : null, dia: Number(texto(f, 'dia')) };
     } else if (item.tipo === 'marcador') {
       valor = { boaBp: percentualParaBp(texto(f, 'boa')), ressalvaBp: percentualParaBp(texto(f, 'ressalva')) };
+    } else if (item.tipo === 'percentual') {
+      valor = { aliquotaBp: bpDePercentual(texto(f, 'valor')) };
     } else {
       valor = texto(f, 'valor');
     }

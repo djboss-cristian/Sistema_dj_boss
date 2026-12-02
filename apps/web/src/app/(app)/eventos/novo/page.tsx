@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { pessoasDoSistema, veTodosOsShows } from '@djboss/eventos';
+import { pessoasDoSistema, veFinanceiroDoShow, veTodosOsShows } from '@djboss/eventos';
 import { hojeEmSaoPaulo } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Formulario } from '@/components/formulario';
@@ -24,11 +24,11 @@ export default async function PaginaNovoShow() {
       </p>
       <CabecalhoPagina
         titulo="Novo show"
-        ajuda="Confirmado (verde) com cachê já entra no financeiro: o cachê e a comissão de 20%, com vencimento na quarta do repasse."
+        ajuda="Confirmado (verde) com cachê já entra no financeiro: o cachê e a comissão do escritório (padrão 20%), com vencimento na quarta do repasse."
       />
       <div className="painel max-w-2xl">
         <Formulario acao={criarEventoAcao} rotulo="Salvar show" rotuloEnviando="Salvando…" limparAoSalvar={false}>
-          <CamposEvento mostrarCache vendedores={pessoas} hoje={hojeEmSaoPaulo()} />
+          <CamposEvento mostrarCache mostrarComissao={veFinanceiroDoShow(acesso)} vendedores={pessoas} hoje={hojeEmSaoPaulo()} />
         </Formulario>
         {!todos && <p className="ajuda mt-2">Você fica como vendedor deste show.</p>}
       </div>

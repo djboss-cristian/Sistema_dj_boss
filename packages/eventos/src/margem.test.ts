@@ -60,6 +60,24 @@ describe('margem por show', () => {
     expect((await margemDoEvento(c.db, c.financeiro, principal))!.classe).toBe('vale');
   });
 
+  it('sem alíquota na Configuração, o imposto não é calculado', async () => {
+    expect(await margemDoEvento(c.db, c.financeiro, principal)).toMatchObject({ aliquotaImpostoBp: null, impostoCentavos: 0 });
+  });
+
+  it('com alíquota na Configuração, o imposto sobre o cachê entra na margem', async () => {
+    await salvarConfiguracao(c.db, c.financeiro, 'aliquota_imposto', { aliquotaBp: 600 }, { hoje: '2027-03-01' });
+    // 6% de 1.000.000 = 60.000; resultado 586.667 − 60.000 = 526.667
+    expect(await margemDoEvento(c.db, c.financeiro, principal)).toMatchObject({
+      aliquotaImpostoBp: 600,
+      impostoCentavos: 60000,
+      liquidoCentavos: 660000,
+      resultadoCentavos: 526667,
+      margemBp: 5267,
+    });
+    await salvarConfiguracao(c.db, c.financeiro, 'aliquota_imposto', { aliquotaBp: null }, { hoje: '2027-03-01' });
+    expect((await margemDoEvento(c.db, c.financeiro, principal))!.impostoCentavos).toBe(0);
+  });
+
   it('só quem tem Financeiro vê a margem', async () => {
     await expect(margemDoEvento(c.db, c.vendedor, principal)).rejects.toThrow(AcessoNegado);
     await expect(margemDoEvento(c.db, c.producao, principal)).rejects.toThrow(AcessoNegado);

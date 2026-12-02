@@ -4,7 +4,9 @@ import { redirect } from 'next/navigation';
 import {
   adicionarDeslocamento,
   adicionarEquipe,
+  bpDePercentual,
   cancelarEvento,
+  COMISSAO_PADRAO_BP,
   criarEvento,
   editarEvento,
   removerDeslocamento,
@@ -36,6 +38,7 @@ function dadosDoEvento(f: FormData): EdicaoEvento {
     observacoes: texto(f, 'observacoes'),
     ...(f.has('cache') && { cacheCentavos: cache ? paraCentavos(cache) : null }),
     ...(f.has('vendedorId') && { vendedorId: texto(f, 'vendedorId') }),
+    ...(f.has('comissao') && { comissaoBp: bpDePercentual(texto(f, 'comissao')) ?? COMISSAO_PADRAO_BP }),
   };
 }
 

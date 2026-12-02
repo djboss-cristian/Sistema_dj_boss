@@ -40,6 +40,19 @@ export function esperadoDoRepasse(cacheCentavos: number, comissaoBp: number): nu
   return cacheCentavos - comissaoCentavos(cacheCentavos, comissaoBp);
 }
 
+/** Percentual digitado ("20", "12,5", "6.25 %") em pontos-base. Vazio: null. */
+export function bpDePercentual(texto: string): number | null {
+  const limpo = texto.replace('%', '').trim().replace(',', '.');
+  if (!limpo) return null;
+  if (!/^\d+(\.\d{1,2})?$/.test(limpo)) throw new Error('Percentual inválido. Use, por exemplo, 20 ou 12,5.');
+  return Math.round(Number(limpo) * 100);
+}
+
+/** Pontos-base como percentual para mostrar e editar (1250 → "12,5"). */
+export function percentualDeBp(bp: number): string {
+  return String(bp / 100).replace('.', ',');
+}
+
 // ---------------------------------------------------------------------------
 // Margem
 // ---------------------------------------------------------------------------
@@ -62,8 +75,10 @@ export function calcularMargem(p: {
   comissaoCentavos: number;
   custosCentavos: number;
   rateioCentavos: number | null;
+  /** Imposto estimado pela alíquota da Configuração. Sem alíquota: 0. */
+  impostoCentavos?: number;
 }): Margem {
-  const liquidoCentavos = p.cacheCentavos - p.comissaoCentavos - p.custosCentavos;
+  const liquidoCentavos = p.cacheCentavos - p.comissaoCentavos - p.custosCentavos - (p.impostoCentavos ?? 0);
   const resultadoCentavos = liquidoCentavos - (p.rateioCentavos ?? 0);
   return { liquidoCentavos, resultadoCentavos, margemBp: Math.round((resultadoCentavos * 10000) / p.cacheCentavos) };
 }

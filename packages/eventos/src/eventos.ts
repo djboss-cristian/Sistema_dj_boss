@@ -25,7 +25,7 @@ export const NOMES_DESLOCAMENTO: Record<(typeof TIPOS_DESLOCAMENTO)[number], str
   outro: 'Outro',
 };
 
-const JA_REPASSADO = 'Este show já foi repassado. Cancele o repasse antes de mudar cachê, data ou status.';
+const JA_REPASSADO = 'Este show já foi repassado. Cancele o repasse antes de mudar cachê, comissão, data ou status.';
 
 // ---------------------------------------------------------------------------
 // Quem vê o quê
@@ -98,6 +98,13 @@ const campos = {
   clienteId: vazioParaNulo(z.uuid()),
   contratante: texto,
   cacheCentavos: z.number().int().positive('Informe um cachê maior que zero.').nullish(),
+  /** Comissão do escritório em pontos-base (20% = 2000). Sem valor, fica a padrão. */
+  comissaoBp: z
+    .number('Comissão inválida.')
+    .int('Comissão inválida.')
+    .min(0, 'A comissão vai de 0% a 100%.')
+    .max(10000, 'A comissão vai de 0% a 100%.')
+    .optional(),
   status: z.enum(['verde', 'amarelo', 'cinza'], 'Escolha o status do show.'),
   prazoReserva: vazioParaNulo(data('Prazo da reserva inválido.')),
   vendedorId: vazioParaNulo(z.uuid()),
@@ -234,6 +241,7 @@ export async function criarEvento(db: Db, a: Acesso, dados: NovoEvento): Promise
   exigir(a, 'eventos', 'editar');
   const d = validar(esquemaEvento, dados);
   conferir(d);
+  if (d.comissaoBp !== undefined && !veFinanceiroDoShow(a)) throw new AcessoNegado();
   // Quem não vê todos os shows fica como vendedor do show que cria (senão ele some da agenda dele).
   const vendedorId = veTodosOsShows(a) ? (d.vendedorId ?? null) : a.usuarioId;
   return executarComo(db, a.usuarioId, async (tx) => {
@@ -260,6 +268,7 @@ export async function editarEvento(db: Db, a: Acesso, id: string, dados: EdicaoE
   const d = validar(esquemaEdicao, dados);
   // Quem não vê o cachê não pode mudá-lo; quem não vê todos não troca o vendedor.
   if (!veCache(a, atual) && d.cacheCentavos !== undefined) throw new AcessoNegado();
+  if (d.comissaoBp !== undefined && !veFinanceiroDoShow(a)) throw new AcessoNegado();
   if (!veTodosOsShows(a)) delete d.vendedorId;
   const status = d.status ?? atual.status;
   const novo = {
@@ -284,6 +293,7 @@ export async function editarEvento(db: Db, a: Acesso, id: string, dados: EdicaoE
         clienteId: novo.clienteId,
         contratante: novo.contratante,
         cacheCentavos: novo.cacheCentavos,
+        comissaoBp: novo.comissaoBp,
         status,
         prazoReserva: status === 'amarelo' ? novo.prazoReserva : null,
         vendedorId: novo.vendedorId,

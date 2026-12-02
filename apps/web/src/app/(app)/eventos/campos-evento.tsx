@@ -1,4 +1,4 @@
-import type { EventoDetalhado } from '@djboss/eventos';
+import { COMISSAO_PADRAO_BP, percentualDeBp, type EventoDetalhado } from '@djboss/eventos';
 import { Campo, Escolha } from '@/components/formulario';
 import { valorParaCampo } from '@/lib/formatar';
 
@@ -6,11 +6,14 @@ import { valorParaCampo } from '@/lib/formatar';
 export function CamposEvento({
   e,
   mostrarCache,
+  mostrarComissao = false,
   vendedores,
   hoje,
 }: {
   e?: EventoDetalhado;
   mostrarCache: boolean;
+  /** Só para quem tem Financeiro (ver). */
+  mostrarComissao?: boolean;
   /** Só para quem vê todos os shows (escolhe quem fechou). */
   vendedores?: { id: string; nome: string }[];
   hoje: string;
@@ -45,14 +48,26 @@ export function CamposEvento({
         <Campo rotulo="Prazo da reserva" nome="prazoReserva" type="date" defaultValue={e?.prazoReserva ?? ''} ajuda="Obrigatório para reserva." />
       </div>
       {mostrarCache && (
-        <Campo
-          rotulo="Cachê (R$)"
-          nome="cache"
-          inputMode="decimal"
-          placeholder="0,00"
-          defaultValue={valorParaCampo(e?.cacheCentavos)}
-          ajuda="Obrigatório para show confirmado. A comissão do escritório (20%) é calculada sozinha."
-        />
+        <div className={mostrarComissao ? 'grid gap-4 sm:grid-cols-[1fr_9rem]' : undefined}>
+          <Campo
+            rotulo="Cachê (R$)"
+            nome="cache"
+            inputMode="decimal"
+            placeholder="0,00"
+            defaultValue={valorParaCampo(e?.cacheCentavos)}
+            ajuda="Obrigatório para show confirmado. A comissão do escritório é calculada sozinha."
+          />
+          {mostrarComissao && (
+            <Campo
+              rotulo="Comissão (%)"
+              nome="comissao"
+              inputMode="decimal"
+              defaultValue={percentualDeBp(e?.comissaoBp ?? COMISSAO_PADRAO_BP)}
+              required
+              ajuda="Padrão 20%."
+            />
+          )}
+        </div>
       )}
       {vendedores && (
         <Escolha

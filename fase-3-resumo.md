@@ -1,6 +1,6 @@
 # Fase 3: Eventos e agenda (resumo)
 
-Status: **concluída, aguardando aprovação do dono**. Plano e decisões: `plano-fase-3.md`.
+Status: **aprovada pelo dono em 02/12/2026** (troca da porta do banco fica para depois). Plano e decisões: `plano-fase-3.md`.
 
 ## O que foi feito
 
@@ -98,13 +98,15 @@ Status: **concluída, aguardando aprovação do dono**. Plano e decisões: `plan
 - Um show marcado para 01:00 era entendido como antes do show das 23:00 do mesmo dia. Agora início antes das 06:00 conta como madrugada da noite do show (com teste).
 - Diagnóstico novo: `npm run atividade -w @djboss/db` mostra as consultas paradas no banco (só leitura).
 
-## Pendências
-1. **Conexão com o banco (decisão sua)**: proponho trocar no `.env.local` a porta do `DATABASE_URL` de 6543 para 5432 (pooler de sessão do Supabase, mesmo endereço). Eu não altero esse arquivo sem você pedir. Na Vercel (produção) isso será revisto na fase de publicação.
-2. **Contratante na receita** (da Fase 2): ainda aberto. Na agenda, o contratante é texto livre; ligar ao cliente do CRM fica para a Fase 5.
-3. **Comissão diferente de 20%**: o valor é gravado em cada show (padrão 20%), mas ainda não há campo na tela para mudar. Se algum show tiver outra comissão, preciso saber.
-4. **Imposto na margem**: não é calculado (como combinado). Depende do regime tributário (pendência 3 do pendencias.md).
-5. **Dados de teste no djboss-dev**: os shows "(exemplo)", um repasse cancelado e um show cancelado "Teste formulário (exemplo)". Todos fictícios.
+## Pendências (respostas do dono em 02/12/2026)
+1. **Conexão com o banco**: não trocar a porta por enquanto; o dono quer validar a conexão antes. O `.env.local` segue com 6543.
+2. **Contratante na receita**: fica para a Fase 5.
+3. **Comissão por show**: feito. Campo "Comissão (%)" no show, já preenchido com 20%, editável (ex.: 10%). Só quem tem Financeiro vê e muda. Mudar a comissão atualiza a despesa e o repasse esperado; show já repassado exige cancelar o repasse antes. Sem outra lógica de comissão.
+4. **Imposto**: feito como campo configurável. Configuração → "Alíquota de imposto sobre o cachê (%)", em branco por padrão. Em branco, a margem não desconta imposto; preenchida, a margem mostra "Imposto estimado" = cachê × alíquota. O regime tributário não muda nenhum cálculo.
+5. **Dados de teste no djboss-dev**: mantidos. Podem ser apagados antes de começar a usar o sistema com dados reais (fase de publicação); eu aviso nessa hora.
 6. Seguem abertas as pendências das fases anteriores.
+
+Ajustes conferidos no navegador com o show "Rodeio da Serra (exemplo)": comissão 10% → R$ 1.200,00 e margem 80,6%; alíquota 6% → imposto R$ 720,00. Depois voltei a comissão para 20% e a alíquota para em branco. Testes: 179 de 179; typecheck e build sem erros.
 
 ## Fica para outras fases
 - Fase 4: ficha de produção, checklists e documentos.

@@ -57,7 +57,7 @@ Criar e editar eventos exige Eventos (editar). O controle é feito no servidor.
 - Permissões: produção só vê os seus e sem cachê; vendedor só os seus; sem permissão, nada.
 
 ## Decisões tomadas por mim (dá para mudar)
-- A comissão (20%) é gravada em cada evento quando ele é criado. Mudar a regra no futuro não altera shows antigos.
+- A comissão (20%) é gravada em cada evento quando ele é criado. Mudar a regra no futuro não altera shows antigos. (Dono, 02/12/2026: campo editável por show, padrão 20%.)
 - Horário sem fim informado: o show dura 2 horas para a verificação de sobreposição. Show que termina depois da meia-noite é tratado como do mesmo dia.
 - Diferença no repasse: o sistema marca e avisa, mas não cria lançamento de ajuste sozinho; quem ajusta é o financeiro.
 - Quem tem Financeiro (ver) vê todos os shows, para conferir repasses. Por isso a aba Eventos aparece no menu dele.

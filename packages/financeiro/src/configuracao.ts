@@ -15,7 +15,8 @@ export type DefinicaoItem =
   | (ItemBase & { tipo: 'escolha'; opcoes: { valor: string; texto: string }[]; aPreencher?: string[] })
   | (ItemBase & { tipo: 'texto'; padrao?: string })
   | (ItemBase & { tipo: 'valor_mensal'; descricao: string; categoria: string; subcategoria?: string; referencia?: string })
-  | (ItemBase & { tipo: 'marcador'; padrao: { boaBp: number; ressalvaBp: number } });
+  | (ItemBase & { tipo: 'marcador'; padrao: { boaBp: number; ressalvaBp: number } })
+  | (ItemBase & { tipo: 'percentual' });
 
 /** Itens da tela de Configuração (financeiro.md). */
 export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
@@ -30,7 +31,13 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
       { valor: 'nao_definido', texto: 'Ainda não definido' },
     ],
     aPreencher: ['nao_definido'],
-    ajuda: 'O teto anual do MEI deve ser verificado com o contador. O sistema não calcula imposto: o imposto é um lançamento com o valor informado pelo contador.',
+    ajuda: 'O teto anual do MEI deve ser verificado com o contador. O regime não muda nenhum cálculo.',
+  },
+  {
+    chave: 'aliquota_imposto',
+    rotulo: 'Alíquota de imposto sobre o cachê (%)',
+    tipo: 'percentual',
+    ajuda: 'Usada só na margem de cada show, como estimativa. Em branco, a margem não desconta imposto. Defina com o contador.',
   },
   { chave: 'contador', rotulo: 'Contador', tipo: 'valor_mensal', descricao: 'Contador', categoria: 'Administrativo', subcategoria: 'Contador' },
   { chave: 'internet', rotulo: 'Internet', tipo: 'valor_mensal', descricao: 'Internet', categoria: 'Administrativo', subcategoria: 'Internet' },
@@ -151,6 +158,9 @@ const esquemas = {
     .object({ boaBp: z.number().int().min(1).max(10000), ressalvaBp: z.number().int().min(1).max(10000) })
     .refine((v) => v.boaBp > v.ressalvaBp, 'O limite de "vale a pena" precisa ser maior que o de "com ressalva".'),
   texto: z.string().trim().min(1, 'Preencha o campo.'),
+  percentual: z.object({
+    aliquotaBp: z.number().int().min(0, 'O percentual vai de 0% a 100%.').max(10000, 'O percentual vai de 0% a 100%.').nullable(),
+  }),
 };
 
 /** Salva um item da Configuração. Valor mensal também atualiza a despesa fixa e seus pendentes. */
@@ -180,6 +190,10 @@ export async function salvarConfiguracao(
     await atualizarValorRecorrente(db, acesso, m!.id, v.valorCentavos, { hoje: opcoes.hoje, dia: v.dia });
   } else if (d.tipo === 'marcador') {
     gravar = validar(esquemas.marcador, valor);
+  } else if (d.tipo === 'percentual') {
+    const v = validar(esquemas.percentual, valor);
+    gravar = v;
+    if (v.aliquotaBp == null) status = 'a_preencher';
   } else {
     gravar = validar(esquemas.texto, valor);
   }

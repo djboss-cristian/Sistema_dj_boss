@@ -35,9 +35,19 @@ async function marcador(db: Db): Promise<{ boaBp: number; ressalvaBp: number }> 
   return v?.boaBp && v?.ressalvaBp ? { boaBp: v.boaBp, ressalvaBp: v.ressalvaBp } : MARCADOR_PADRAO;
 }
 
+/** Alíquota de imposto da Configuração. Sem alíquota: null (o imposto não é calculado). */
+async function aliquotaImposto(db: Db): Promise<number | null> {
+  const [c] = await db.select().from(configuracao).where(eq(configuracao.chave, 'aliquota_imposto'));
+  const v = c?.valor as { aliquotaBp?: number | null } | null | undefined;
+  return v?.aliquotaBp ?? null;
+}
+
 export interface MargemDoEvento {
   cacheCentavos: number;
   comissaoCentavos: number;
+  /** Pontos-base da Configuração; null = imposto não configurado. */
+  aliquotaImpostoBp: number | null;
+  impostoCentavos: number;
   custosCentavos: number;
   custoFixoCentavos: number;
   showsNoMes: number;
@@ -85,11 +95,16 @@ export async function margemDoEvento(db: Db, a: Acesso, eventoId: string): Promi
     .where(and(ne(evento.status, 'cinza'), sql`${evento.data} >= ${mes} and ${evento.data} < ${somarMeses(mes, 1)}`));
   const showsNoMes = Number(shows!.n);
   const rateioCentavos = ratear(fixo.totalCentavos, showsNoMes);
-  const m = calcularMargem({ cacheCentavos: e.cacheCentavos, comissaoCentavos: comissao, custosCentavos, rateioCentavos });
+  const aliquotaImpostoBp = await aliquotaImposto(db);
+  // Mesmo arredondamento da comissão: percentual sobre o cachê, ao centavo mais próximo.
+  const impostoCentavos = aliquotaImpostoBp == null ? 0 : comissaoCentavos(e.cacheCentavos, aliquotaImpostoBp);
+  const m = calcularMargem({ cacheCentavos: e.cacheCentavos, comissaoCentavos: comissao, custosCentavos, rateioCentavos, impostoCentavos });
 
   return {
     cacheCentavos: e.cacheCentavos,
     comissaoCentavos: comissao,
+    aliquotaImpostoBp,
+    impostoCentavos,
     custosCentavos,
     custoFixoCentavos: fixo.totalCentavos,
     showsNoMes,

@@ -224,6 +224,9 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                         ['Cachê', margem.cacheCentavos, undefined],
                         ['Comissão', margem.comissaoCentavos, '-'],
                         ['Custos do show', margem.custosCentavos, '-'],
+                        ...(margem.aliquotaImpostoBp != null
+                          ? [[`Imposto estimado (${porcentagem(margem.aliquotaImpostoBp)})`, margem.impostoCentavos, '-']]
+                          : []),
                         [`Rateio do custo fixo (${margem.showsNoMes} ${margem.showsNoMes === 1 ? 'show' : 'shows'} no mês)`, margem.rateioCentavos ?? 0, '-'],
                       ] as [string, number, '-' | undefined][]
                     ).map(([r, v, s]) => (
@@ -242,7 +245,12 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                       Há despesa fixa sem valor neste mês: o rateio está menor do que o real.
                     </p>
                   )}
-                  <p className="ajuda mt-2">Custo fixo do mês: <Valor centavos={margem.custoFixoCentavos} />. Imposto não é calculado.</p>
+                  <p className="ajuda mt-2">
+                    Custo fixo do mês: <Valor centavos={margem.custoFixoCentavos} />.{' '}
+                    {margem.aliquotaImpostoBp == null
+                      ? 'Imposto não calculado: a alíquota não foi definida na Configuração.'
+                      : 'Imposto estimado pela alíquota da Configuração.'}
+                  </p>
                 </div>
               )}
 
@@ -279,7 +287,7 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
               <summary className="cursor-pointer text-lg font-bold">{aberto ? 'Corrigir dados' : 'Reativar show'}</summary>
               <Formulario acao={editarEventoAcao} rotulo="Salvar alterações" limparAoSalvar={false} className="mt-3 grid gap-4">
                 <input type="hidden" name="id" value={e.id} />
-                <CamposEvento e={e} mostrarCache={verCache} vendedores={veTodosOsShows(acesso) ? pessoas : undefined} hoje={hoje} />
+                <CamposEvento e={e} mostrarCache={verCache} mostrarComissao={e.financeiro != null} vendedores={veTodosOsShows(acesso) ? pessoas : undefined} hoje={hoje} />
               </Formulario>
             </details>
 

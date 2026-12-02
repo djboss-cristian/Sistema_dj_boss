@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { percentualDeBp } from '@djboss/eventos';
 import { DIA_PADRAO, itensDeConfiguracao, type ItemConfiguracao } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
@@ -70,6 +71,18 @@ function CamposDoItem({ item }: { item: ItemConfiguracao }) {
         <Campo rotulo="Valor por mês (R$)" nome="valor" inputMode="decimal" placeholder="0,00" defaultValue={valorParaCampo(v.valorCentavos)} />
         <Campo rotulo="Vence dia" nome="dia" type="number" min={1} max={31} defaultValue={v.dia ?? DIA_PADRAO} required />
       </div>
+    );
+  }
+  if (d.tipo === 'percentual') {
+    const v = (item.valor ?? {}) as { aliquotaBp?: number | null };
+    return (
+      <Campo
+        rotulo="Percentual"
+        nome="valor"
+        inputMode="decimal"
+        placeholder="Em branco: não calcula"
+        defaultValue={v.aliquotaBp == null ? '' : percentualDeBp(v.aliquotaBp)}
+      />
     );
   }
   const m = item.valor as { boaBp: number; ressalvaBp: number };

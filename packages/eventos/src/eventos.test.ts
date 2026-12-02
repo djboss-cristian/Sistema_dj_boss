@@ -88,6 +88,23 @@ describe('ligação com o financeiro', () => {
     expect(await ativos(id)).toHaveLength(0);
   });
 
+  it('comissão editável por show: nasce com 20% e pode ser 10%, atualizando a despesa', async () => {
+    const id = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Comissão 10', comissaoBp: 1000 });
+    expect((await ativos(id)).find((l) => l.origemEvento === 'comissao')!.valorCentavos).toBe(100000);
+    await editarEvento(c.db, c.dono, id, { comissaoBp: 1500 });
+    expect((await ativos(id)).find((l) => l.origemEvento === 'comissao')!.valorCentavos).toBe(150000);
+    const [e] = await c.db.select().from(evento).where(eq(evento.id, id));
+    expect(e!.comissaoBp).toBe(1500);
+    const padrao = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Comissão padrão' });
+    const [p] = await c.db.select().from(evento).where(eq(evento.id, padrao));
+    expect(p!.comissaoBp).toBe(2000);
+  });
+
+  it('comissão fora de 0% a 100% é recusada', async () => {
+    expect(await mensagemDeErro(criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'X', comissaoBp: 10001 }))).toMatch(/comissão/i);
+    expect(await mensagemDeErro(criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'X', comissaoBp: -1 }))).toMatch(/comissão/i);
+  });
+
   it('o banco não deixa apagar evento', async () => {
     const id = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Fica' });
     expect(await mensagemDeErro(c.db.delete(evento).where(eq(evento.id, id)))).toMatch(/não pode ser excluído/);
@@ -195,6 +212,11 @@ describe('quem vê o quê', () => {
     const proprio = await criarEvento(c.db, c.vendedor, { ...SHOW_VERDE, nome: 'Fechado por ele', data: '2027-06-20' });
     const [e] = await c.db.select().from(evento).where(eq(evento.id, proprio));
     expect(e!.vendedorId).toBe(c.vendedor.usuarioId);
+  });
+
+  it('só quem tem Financeiro muda a comissão', async () => {
+    await expect(editarEvento(c.db, c.vendedor, doVendedor, { comissaoBp: 1000 })).rejects.toThrow(AcessoNegado);
+    await expect(criarEvento(c.db, c.vendedor, { ...SHOW_VERDE, nome: 'Com comissão', comissaoBp: 1000 })).rejects.toThrow(AcessoNegado);
   });
 });
 

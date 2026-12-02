@@ -45,6 +45,15 @@ describe('configuração', () => {
     expect(await item('regime_tributario')).toMatchObject({ status: 'preenchido', valor: 'simples_nacional' });
   });
 
+  it('alíquota de imposto: começa a preencher, aceita 0% a 100% e pode voltar a vazio', async () => {
+    expect(await item('aliquota_imposto')).toMatchObject({ status: 'a_preencher', tipo: 'percentual', valor: null });
+    await salvarConfiguracao(c.db, c.financeiro, 'aliquota_imposto', { aliquotaBp: 600 }, { hoje });
+    expect(await item('aliquota_imposto')).toMatchObject({ status: 'preenchido', valor: { aliquotaBp: 600 } });
+    await salvarConfiguracao(c.db, c.financeiro, 'aliquota_imposto', { aliquotaBp: null }, { hoje });
+    expect((await item('aliquota_imposto')).status).toBe('a_preencher');
+    await expect(salvarConfiguracao(c.db, c.financeiro, 'aliquota_imposto', { aliquotaBp: 10001 }, { hoje })).rejects.toThrow(/100%/);
+  });
+
   it('recusa valores inválidos', async () => {
     await expect(salvarConfiguracao(c.db, c.financeiro, 'regime_tributario', 'outro', { hoje })).rejects.toThrow();
     await expect(

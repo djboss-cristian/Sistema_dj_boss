@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   alertasDoDia,
+  bpDePercentual,
   calcularMargem,
+  percentualDeBp,
   classificarMargem,
   comissaoCentavos,
   esperadoDoRepasse,
@@ -35,6 +37,26 @@ describe('comissão de 20%', () => {
   });
 });
 
+describe('percentual digitado', () => {
+  it('converte para pontos-base, com vírgula ou ponto', () => {
+    expect(bpDePercentual('20')).toBe(2000);
+    expect(bpDePercentual('10')).toBe(1000);
+    expect(bpDePercentual('12,5')).toBe(1250);
+    expect(bpDePercentual(' 6.25 % ')).toBe(625);
+    expect(bpDePercentual('0')).toBe(0);
+    expect(bpDePercentual('')).toBeNull();
+  });
+  it('recusa texto que não é número', () => {
+    expect(() => bpDePercentual('dez')).toThrow(/percentual/i);
+    expect(() => bpDePercentual('1,234')).toThrow(/percentual/i);
+  });
+  it('mostra pontos-base como percentual', () => {
+    expect(percentualDeBp(2000)).toBe('20');
+    expect(percentualDeBp(1250)).toBe('12,5');
+    expect(percentualDeBp(625)).toBe('6,25');
+  });
+});
+
 describe('margem e rateio', () => {
   it('rateia o custo fixo pelos shows do mês', () => {
     expect(ratear(1000000, 4)).toBe(250000);
@@ -50,6 +72,14 @@ describe('margem e rateio', () => {
   it('sem rateio (nenhum show no mês) a margem não desconta custo fixo', () => {
     const m = calcularMargem({ cacheCentavos: 1000000, comissaoCentavos: 200000, custosCentavos: 0, rateioCentavos: null });
     expect(m.margemBp).toBe(8000);
+  });
+  it('imposto configurado entra no resultado; sem imposto, nada muda', () => {
+    const base = { cacheCentavos: 1000000, comissaoCentavos: 200000, custosCentavos: 50000, rateioCentavos: 150000 };
+    const m = calcularMargem({ ...base, impostoCentavos: 60000 });
+    expect(m.liquidoCentavos).toBe(690000);
+    expect(m.resultadoCentavos).toBe(540000);
+    expect(m.margemBp).toBe(5400);
+    expect(calcularMargem(base).margemBp).toBe(6000);
   });
   it('classifica pelo marcador da Configuração', () => {
     const marcador = { boaBp: 6000, ressalvaBp: 5000 };
