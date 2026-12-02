@@ -1,0 +1,303 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { tem } from '@djboss/core';
+import {
+  margemDoEvento,
+  NOMES_DESLOCAMENTO,
+  obterEvento,
+  pessoasDoSistema,
+  TIPOS_DESLOCAMENTO,
+  veTodosOsShows,
+  type ClasseMargem,
+} from '@djboss/eventos';
+import { hojeEmSaoPaulo, statusExibido } from '@djboss/financeiro';
+import { CabecalhoPagina } from '@/components/cabecalho-pagina';
+import { Campo, Escolha, Formulario } from '@/components/formulario';
+import { db } from '@/lib/db';
+import { dataBR } from '@/lib/formatar';
+import { obterAcesso } from '@/lib/sessao';
+import { SeloStatus, Valor } from '../../financeiro/componentes';
+import {
+  adicionarDeslocamentoAcao,
+  adicionarEquipeAcao,
+  cancelarEventoAcao,
+  editarEventoAcao,
+  removerDeslocamentoAcao,
+  removerEquipeAcao,
+} from '../acoes';
+import { CamposEvento } from '../campos-evento';
+import { horario, SeloEvento } from '../componentes';
+
+export const metadata: Metadata = { title: 'Show' };
+
+const CLASSE: Record<ClasseMargem, { texto: string; cor: string }> = {
+  vale: { texto: 'Vale a pena', cor: 'border-verde/60 bg-verde/10 text-verde' },
+  ressalva: { texto: 'Com ressalva', cor: 'border-amarelo/60 bg-amarelo/10 text-amarelo' },
+  nao_vale: { texto: 'Não vale', cor: 'border-vermelho/60 bg-vermelho/10 text-vermelho' },
+};
+
+const porcentagem = (bp: number) => `${(bp / 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+const dataHoraBR = (ts: string) => `${dataBR(ts.slice(0, 10))} ${ts.slice(11, 16)}`;
+
+export default async function PaginaShow({ params }: { params: Promise<{ id: string }> }) {
+  const acesso = await obterAcesso();
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
+  const e = await obterEvento(db(), acesso, id).catch(() => notFound());
+  const hoje = hojeEmSaoPaulo();
+  const editar = e.podeEditar;
+  const aberto = e.status !== 'cinza';
+  const margem = e.financeiro && aberto ? await margemDoEvento(db(), acesso, id) : null;
+  const pessoas = editar || veTodosOsShows(acesso) ? await pessoasDoSistema(db(), acesso) : [];
+  const vendedor = pessoas.find((p) => p.id === e.vendedorId)?.nome;
+  const verCache = e.cacheCentavos != null || veTodosOsShows(acesso) || e.vendedorId === acesso.usuarioId;
+
+  const dados: [string, React.ReactNode][] = [
+    ['Data', dataBR(e.data)],
+    ['Horário', horario(e)],
+    ['Cidade', `${e.cidade}${e.uf ? `/${e.uf}` : ''}`],
+  ];
+  if (e.local) dados.push(['Casa / local', e.local]);
+  if (e.contratante) dados.push(['Contratante', e.contratante]);
+  if (e.cacheCentavos != null) dados.push(['Cachê', <Valor key="c" centavos={e.cacheCentavos} />]);
+  if (vendedor) dados.push(['Quem fechou', vendedor]);
+  if (e.status === 'amarelo' && e.prazoReserva) {
+    dados.push(['Prazo da reserva', <span key="p" className={e.prazoReserva < hoje ? 'text-vermelho' : ''}>{dataBR(e.prazoReserva)}{e.prazoReserva < hoje ? ' (vencido)' : ''}</span>]);
+  }
+  if (e.status === 'cinza') dados.push(['Motivo do cancelamento', e.motivoCancelamento]);
+  if (e.observacoes) dados.push(['Observações', e.observacoes]);
+
+  return (
+    <>
+      <p className="mb-2">
+        <Link href={`/eventos?vista=mes&data=${e.data}`} className="text-sm font-semibold text-texto-suave hover:underline">
+          ‹ Agenda
+        </Link>
+      </p>
+      <CabecalhoPagina titulo={e.rotulo} ajuda="Dados do show, equipe, deslocamentos e, para o financeiro, comissão, repasse e margem." />
+
+      <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
+        <div className="grid content-start gap-4">
+          <section className="painel" aria-label="Dados do show">
+            <div className="flex flex-wrap items-center gap-2">
+              <SeloEvento status={e.status} />
+              {e.dobra && <span className="inline-flex rounded-full border border-dourado/60 px-2 py-0.5 text-xs font-semibold">Dobra</span>}
+            </div>
+            {e.alertas.map((a, i) => (
+              <p key={i} role="alert" className="mt-3 rounded-xl border-2 border-vermelho/60 bg-vermelho/10 p-3 font-semibold text-vermelho">
+                {a.mensagem}
+              </p>
+            ))}
+            {e.dobra && e.alertas.length === 0 && (
+              <p className="ajuda mt-2">Há outro show neste dia, sem conflito de horário ou deslocamento.</p>
+            )}
+            <dl className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+              {dados.map(([rotulo, valor]) => (
+                <div key={rotulo}>
+                  <dt className="text-sm text-texto-suave">{rotulo}</dt>
+                  <dd className="font-semibold">{valor}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+
+          <section className="painel" aria-label="Equipe">
+            <h2 className="text-lg font-bold">Equipe</h2>
+            {e.equipe.length === 0 ? (
+              <p className="ajuda mt-1">Ninguém escalado ainda.</p>
+            ) : (
+              <ul className="mt-2 divide-y divide-borda">
+                {e.equipe.map((p) => (
+                  <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <span>
+                      <span className="font-semibold">{p.nome}</span> <span className="text-texto-suave">· {p.funcao}</span>
+                      {!p.usuarioId && <span className="ml-1 text-xs text-texto-suave">(sem acesso ao sistema)</span>}
+                    </span>
+                    {editar && (
+                      <Formulario acao={removerEquipeAcao} rotulo="Remover" rotuloEnviando="Removendo…" variante="secundario" limparAoSalvar={false} className="flex items-center gap-2">
+                        <input type="hidden" name="id" value={p.id} />
+                      </Formulario>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {editar && (
+              <details className="mt-3">
+                <summary className="cursor-pointer font-semibold">Escalar alguém</summary>
+                <Formulario acao={adicionarEquipeAcao} rotulo="Escalar" className="mt-3 grid gap-4 sm:grid-cols-2">
+                  <input type="hidden" name="eventoId" value={e.id} />
+                  <Escolha
+                    rotulo="Pessoa do sistema"
+                    nome="usuarioId"
+                    defaultValue=""
+                    opcoes={[{ valor: '', texto: 'Outra pessoa (digitar nome)' }, ...pessoas.map((p) => ({ valor: p.id, texto: p.nome }))]}
+                    ajuda="Quem tem acesso vê este show na agenda dela."
+                  />
+                  <Campo rotulo="Nome (se não está no sistema)" nome="nome" />
+                  <Campo rotulo="Função" nome="funcao" required placeholder="Ex.: Roadie, filmmaker, motorista" />
+                </Formulario>
+              </details>
+            )}
+          </section>
+
+          <section className="painel" aria-label="Deslocamentos">
+            <h2 className="text-lg font-bold">Deslocamentos</h2>
+            {e.deslocamentos.length === 0 ? (
+              <p className="ajuda mt-1">Nenhum deslocamento registrado.</p>
+            ) : (
+              <ul className="mt-2 divide-y divide-borda">
+                {e.deslocamentos.map((d) => (
+                  <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <span>
+                      <span className="font-semibold">
+                        {NOMES_DESLOCAMENTO[d.tipo as keyof typeof NOMES_DESLOCAMENTO] ?? d.tipo}: {d.origem} → {d.destino}
+                      </span>
+                      <span className="block text-sm text-texto-suave">
+                        Sai {dataHoraBR(d.saida)} · chega {dataHoraBR(d.chegada)}
+                      </span>
+                    </span>
+                    {editar && (
+                      <Formulario acao={removerDeslocamentoAcao} rotulo="Remover" rotuloEnviando="Removendo…" variante="secundario" limparAoSalvar={false} className="flex items-center gap-2">
+                        <input type="hidden" name="id" value={d.id} />
+                      </Formulario>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {editar && (
+              <details className="mt-3">
+                <summary className="cursor-pointer font-semibold">Adicionar deslocamento</summary>
+                <Formulario acao={adicionarDeslocamentoAcao} rotulo="Adicionar" className="mt-3 grid gap-4 sm:grid-cols-2">
+                  <input type="hidden" name="eventoId" value={e.id} />
+                  <Escolha rotulo="Tipo" nome="tipo" opcoes={TIPOS_DESLOCAMENTO.map((t) => ({ valor: t, texto: NOMES_DESLOCAMENTO[t] }))} />
+                  <span className="hidden sm:block" />
+                  <Campo rotulo="Origem" nome="origem" required />
+                  <Campo rotulo="Destino" nome="destino" required defaultValue={e.cidade} />
+                  <Campo rotulo="Saída" nome="saida" type="datetime-local" required defaultValue={`${e.data}T14:00`} />
+                  <Campo rotulo="Chegada" nome="chegada" type="datetime-local" required defaultValue={`${e.data}T18:00`} />
+                </Formulario>
+              </details>
+            )}
+          </section>
+
+          {e.financeiro && (
+            <section className="painel" aria-label="Financeiro do show">
+              <h2 className="text-lg font-bold">Financeiro do show</h2>
+              {e.cacheCentavos == null ? (
+                <p className="ajuda mt-1">Sem cachê informado.</p>
+              ) : (
+                <dl className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-sm text-texto-suave">Cachê</dt>
+                    <dd className="font-semibold"><Valor centavos={e.cacheCentavos} /></dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-texto-suave">Comissão do escritório ({porcentagem(e.comissaoBp)})</dt>
+                    <dd className="font-semibold"><Valor centavos={e.financeiro.comissaoCentavos} sinal="-" /></dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-texto-suave">Esperado no repasse</dt>
+                    <dd className="font-semibold"><Valor centavos={e.financeiro.esperadoCentavos} /></dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-texto-suave">Quarta do repasse</dt>
+                    <dd className="font-semibold">{dataBR(e.financeiro.quartaRepasse)}</dd>
+                  </div>
+                </dl>
+              )}
+              {e.status === 'amarelo' && <p className="ajuda mt-2">Reserva não gera receita: o cachê entra no financeiro quando o show for confirmado.</p>}
+
+              {margem && (
+                <div className="mt-5 rounded-xl border border-borda p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-base font-bold">Margem do show</h3>
+                    <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-sm font-bold ${CLASSE[margem.classe].cor}`}>
+                      {porcentagem(margem.margemBp)} · {CLASSE[margem.classe].texto}
+                    </span>
+                  </div>
+                  <dl className="mt-3 grid gap-1 text-sm">
+                    {(
+                      [
+                        ['Cachê', margem.cacheCentavos, undefined],
+                        ['Comissão', margem.comissaoCentavos, '-'],
+                        ['Custos do show', margem.custosCentavos, '-'],
+                        [`Rateio do custo fixo (${margem.showsNoMes} ${margem.showsNoMes === 1 ? 'show' : 'shows'} no mês)`, margem.rateioCentavos ?? 0, '-'],
+                      ] as [string, number, '-' | undefined][]
+                    ).map(([r, v, s]) => (
+                      <div key={r} className="flex justify-between gap-3">
+                        <dt className="text-texto-suave">{r}</dt>
+                        <dd><Valor centavos={v} sinal={s} /></dd>
+                      </div>
+                    ))}
+                    <div className="flex justify-between gap-3 border-t border-borda pt-1 font-bold">
+                      <dt>Resultado</dt>
+                      <dd><Valor centavos={margem.resultadoCentavos} /></dd>
+                    </div>
+                  </dl>
+                  {margem.rateioIncompleto && (
+                    <p className="mt-2 text-sm font-semibold text-amarelo">
+                      Há despesa fixa sem valor neste mês: o rateio está menor do que o real.
+                    </p>
+                  )}
+                  <p className="ajuda mt-2">Custo fixo do mês: <Valor centavos={margem.custoFixoCentavos} />. Imposto não é calculado.</p>
+                </div>
+              )}
+
+              <h3 className="mt-5 text-base font-bold">Lançamentos ligados</h3>
+              {e.financeiro.lancamentos.length === 0 ? (
+                <p className="ajuda mt-1">Nenhum lançamento ligado a este show.</p>
+              ) : (
+                <ul className="mt-2 divide-y divide-borda">
+                  {e.financeiro.lancamentos.map((l) => (
+                    <li key={l.id}>
+                      <Link href={`/financeiro/lancamentos/${l.id}`} className="flex flex-wrap items-center justify-between gap-2 py-2 hover:underline">
+                        <span className="min-w-0">{l.descricao}</span>
+                        <span className="flex items-center gap-2">
+                          <Valor centavos={l.valorCentavos} sinal={l.tipo === 'despesa' ? '-' : undefined} className="font-semibold" />
+                          <SeloStatus status={statusExibido(l, hoje)} />
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {tem(acesso, 'financeiro', 'editar') && aberto && (
+                <Link href={`/financeiro/novo?evento=${e.id}&repeticao=por_evento`} className="botao-secundario mt-3 w-full sm:w-auto">
+                  Lançar custo deste show
+                </Link>
+              )}
+            </section>
+          )}
+        </div>
+
+        {editar && (
+          <aside className="grid content-start gap-4">
+            <details className="painel" open={false}>
+              <summary className="cursor-pointer text-lg font-bold">{aberto ? 'Corrigir dados' : 'Reativar show'}</summary>
+              <Formulario acao={editarEventoAcao} rotulo="Salvar alterações" limparAoSalvar={false} className="mt-3 grid gap-4">
+                <input type="hidden" name="id" value={e.id} />
+                <CamposEvento e={e} mostrarCache={verCache} vendedores={veTodosOsShows(acesso) ? pessoas : undefined} hoje={hoje} />
+              </Formulario>
+            </details>
+
+            {aberto && (
+              <details className="painel">
+                <summary className="cursor-pointer text-lg font-bold text-vermelho">Cancelar show</summary>
+                <p className="ajuda mt-2">
+                  O show fica cinza na agenda, com o motivo. Cachê e comissão previstos são cancelados no financeiro. Nada é apagado.
+                </p>
+                <Formulario acao={cancelarEventoAcao} rotulo="Cancelar show" variante="perigo" limparAoSalvar={false} className="mt-3 grid gap-4">
+                  <input type="hidden" name="id" value={e.id} />
+                  <Campo rotulo="Motivo" nome="motivo" required placeholder="Ex.: contratante desistiu" />
+                </Formulario>
+              </details>
+            )}
+          </aside>
+        )}
+      </div>
+    </>
+  );
+}

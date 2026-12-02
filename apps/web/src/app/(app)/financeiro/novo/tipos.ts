@@ -27,6 +27,8 @@ export interface PayloadLancamento {
   mesBalao: string;
   observacoes: string;
   etiquetas: string;
+  /** Show ligado (custo ou receita do show). Itens antigos da fila não têm. */
+  eventoId?: string;
   divisao: { integrante: string; tipo: 'percentual' | 'valor'; quantidade: string }[];
 }
 

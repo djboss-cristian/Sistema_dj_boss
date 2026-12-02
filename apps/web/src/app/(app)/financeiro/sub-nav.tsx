@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 const ABAS = [
   { href: '/financeiro', texto: 'Visão geral' },
   { href: '/financeiro/lancamentos', texto: 'Lançamentos' },
+  { href: '/financeiro/repasses', texto: 'Repasses' },
   { href: '/financeiro/cartoes', texto: 'Cartões e faturas' },
   { href: '/financeiro/despesas-fixas', texto: 'Despesas fixas' },
   { href: '/financeiro/fluxo', texto: 'Fluxo de caixa' },

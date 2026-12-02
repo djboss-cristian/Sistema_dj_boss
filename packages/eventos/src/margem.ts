@@ -1,0 +1,102 @@
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import type { Db } from '@djboss/db';
+import { configuracao, evento, lancamento } from '@djboss/db/schema';
+import { exigir, type Acesso } from '@djboss/core';
+import { mesDe, somarMeses } from '@djboss/financeiro';
+import { calcularMargem, classificarMargem, comissaoCentavos, ratear, type ClasseMargem } from './regras';
+
+/** Despesas que formam o custo fixo do mês (inclui o imóvel). */
+const TIPOS_FIXOS = ['fixa_mensal', 'fixa_prazo', 'parcelada', 'balao_anual'] as const;
+const MARCADOR_PADRAO = { boaBp: 6000, ressalvaBp: 5000 };
+
+/** Custo fixo do mês: despesas geradas por despesa fixa, com valor. As sem valor são contadas à parte. */
+export async function custoFixoDoMes(db: Db, a: Acesso, mes: string): Promise<{ totalCentavos: number; semValor: number }> {
+  exigir(a, 'financeiro', 'ver');
+  const [r] = await db
+    .select({
+      total: sql<string>`coalesce(sum(${lancamento.valorCentavos}), 0)`,
+      semValor: sql<string>`count(*) filter (where ${lancamento.valorCentavos} is null)`,
+    })
+    .from(lancamento)
+    .where(
+      and(
+        eq(lancamento.tipo, 'despesa'),
+        inArray(lancamento.tipoDespesa, [...TIPOS_FIXOS]),
+        eq(lancamento.competencia, mesDe(mes)),
+        ne(lancamento.status, 'cancelado'),
+      ),
+    );
+  return { totalCentavos: Number(r!.total), semValor: Number(r!.semValor) };
+}
+
+async function marcador(db: Db): Promise<{ boaBp: number; ressalvaBp: number }> {
+  const [c] = await db.select().from(configuracao).where(eq(configuracao.chave, 'marcador_simulador'));
+  const v = c?.valor as { boaBp?: number; ressalvaBp?: number } | null | undefined;
+  return v?.boaBp && v?.ressalvaBp ? { boaBp: v.boaBp, ressalvaBp: v.ressalvaBp } : MARCADOR_PADRAO;
+}
+
+export interface MargemDoEvento {
+  cacheCentavos: number;
+  comissaoCentavos: number;
+  custosCentavos: number;
+  custoFixoCentavos: number;
+  showsNoMes: number;
+  rateioCentavos: number | null;
+  liquidoCentavos: number;
+  resultadoCentavos: number;
+  margemBp: number;
+  classe: ClasseMargem;
+  /** Há despesa fixa sem valor no mês: o rateio está menor do que deveria. */
+  rateioIncompleto: boolean;
+  custos: { id: string; descricao: string; valorCentavos: number | null }[];
+}
+
+/** Margem do show. Sem cachê (reserva sem valor, cancelado sem cachê): null. */
+export async function margemDoEvento(db: Db, a: Acesso, eventoId: string): Promise<MargemDoEvento | null> {
+  exigir(a, 'financeiro', 'ver');
+  const [e] = await db.select().from(evento).where(eq(evento.id, eventoId));
+  if (!e) throw new Error('Show não encontrado.');
+  if (e.cacheCentavos == null) return null;
+
+  const custos = await db
+    .select({ id: lancamento.id, descricao: lancamento.descricao, valorCentavos: lancamento.valorCentavos })
+    .from(lancamento)
+    .where(
+      and(
+        eq(lancamento.eventoId, eventoId),
+        eq(lancamento.tipo, 'despesa'),
+        isNull(lancamento.origemEvento),
+        ne(lancamento.status, 'cancelado'),
+      ),
+    );
+  const custosCentavos = custos.reduce((s, c) => s + (c.valorCentavos ?? 0), 0);
+
+  const [comissaoGravada] = await db
+    .select({ v: lancamento.valorCentavos })
+    .from(lancamento)
+    .where(and(eq(lancamento.eventoId, eventoId), eq(lancamento.origemEvento, 'comissao'), ne(lancamento.status, 'cancelado')));
+  const comissao = comissaoGravada?.v ?? comissaoCentavos(e.cacheCentavos, e.comissaoBp);
+
+  const mes = mesDe(e.data);
+  const fixo = await custoFixoDoMes(db, a, mes);
+  const [shows] = await db
+    .select({ n: sql<string>`count(*)` })
+    .from(evento)
+    .where(and(ne(evento.status, 'cinza'), sql`${evento.data} >= ${mes} and ${evento.data} < ${somarMeses(mes, 1)}`));
+  const showsNoMes = Number(shows!.n);
+  const rateioCentavos = ratear(fixo.totalCentavos, showsNoMes);
+  const m = calcularMargem({ cacheCentavos: e.cacheCentavos, comissaoCentavos: comissao, custosCentavos, rateioCentavos });
+
+  return {
+    cacheCentavos: e.cacheCentavos,
+    comissaoCentavos: comissao,
+    custosCentavos,
+    custoFixoCentavos: fixo.totalCentavos,
+    showsNoMes,
+    rateioCentavos,
+    ...m,
+    classe: classificarMargem(m.margemBp, await marcador(db)),
+    rateioIncompleto: fixo.semValor > 0,
+    custos,
+  };
+}

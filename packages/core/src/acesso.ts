@@ -86,7 +86,8 @@ export async function carregarAcesso(db: Db, usuarioId: string): Promise<Acesso>
 export function itensDoMenu(acesso: Acesso): ItemMenu[] {
   const itens: ItemMenu[] = ['painel'];
   if (tem(acesso, 'financeiro', 'ver')) itens.push('financeiro');
-  if (tem(acesso, 'eventos', 'ver')) itens.push('eventos');
+  // Quem tem Financeiro vê todos os shows (para conferir repasses).
+  if (tem(acesso, 'eventos', 'ver') || tem(acesso, 'financeiro', 'ver')) itens.push('eventos');
   if (tem(acesso, 'crm', 'ver')) itens.push('crm');
   if (tem(acesso, 'producao', 'ver')) itens.push('producao');
   if (tem(acesso, 'financeiro', 'editar')) itens.push('configuracao');

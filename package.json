@@ -15,7 +15,7 @@
     "build": "npm run build -w @djboss/web",
     "db:generate": "npm run generate -w @djboss/db",
     "db:migrate": "npm run migrate -w @djboss/db",
-    "db:seed": "npm run seed -w @djboss/db && npm run seed -w @djboss/financeiro"
+    "db:seed": "npm run seed -w @djboss/db && npm run seed -w @djboss/financeiro && npm run seed -w @djboss/eventos"
   },
   "engines": {
     "node": ">=24"

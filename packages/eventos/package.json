@@ -1,0 +1,19 @@
+{
+  "name": "@djboss/eventos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "seed": "tsx --env-file-if-exists=../../apps/web/.env.local src/seed.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@djboss/core": "*",
+    "@djboss/db": "*",
+    "@djboss/financeiro": "*",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^4.6.7"
+  }
+}

@@ -2,11 +2,13 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { aparelhosRecentes, dataHora, tem } from '@djboss/core';
-import { hojeEmSaoPaulo, resumoDoPainel, type ItemAPagar } from '@djboss/financeiro';
+import { alertasDeRepasse, podeVerAgenda, resumoDeEventos } from '@djboss/eventos';
+import { formatarReais, hojeEmSaoPaulo, resumoDoPainel, type ItemAPagar } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
 import { diaMes } from '@/lib/formatar';
 import { obterAcesso } from '@/lib/sessao';
+import { LinhaShow } from './eventos/componentes';
 import { Valor } from './financeiro/componentes';
 
 export const metadata: Metadata = { title: 'Painel do dia' };
@@ -18,13 +20,17 @@ export default async function PainelDoDia() {
   const primeiroNome = acesso.nome.split(' ')[0];
   const verFinanceiro = tem(acesso, 'financeiro', 'ver');
   const hoje = hojeEmSaoPaulo();
-  const resumo = verFinanceiro ? await resumoDoPainel(db(), acesso, hoje) : null;
+  const [resumo, shows, alertasRepasse] = await Promise.all([
+    verFinanceiro ? resumoDoPainel(db(), acesso, hoje) : null,
+    podeVerAgenda(acesso) ? resumoDeEventos(db(), acesso, hoje) : null,
+    alertasDeRepasse(db(), acesso, hoje),
+  ]);
 
   return (
     <>
       <CabecalhoPagina
         titulo={`Olá, ${primeiroNome}`}
-        ajuda="O que precisa de atenção hoje: contas vencidas, o que vence nos próximos 7 dias e pendências."
+        ajuda="O que precisa de atenção hoje: contas, shows dos próximos 7 dias, reservas com prazo e repasses."
         acao={
           tem(acesso, 'financeiro', 'editar') && (
             <Link href="/financeiro/novo" className="botao-principal w-full sm:w-auto">
@@ -89,11 +95,60 @@ export default async function PainelDoDia() {
         </>
       )}
 
-      {tem(acesso, 'eventos', 'ver') && (
-        <section className="painel mt-4">
-          <h2 className="text-xl font-bold">Shows</h2>
-          <p className="mt-1 text-texto-suave">A agenda com status verde, amarelo e cinza chega na Fase 3.</p>
-        </section>
+      {shows && (
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <section className="painel" aria-label="Próximos shows">
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="text-xl font-bold">Próximos 7 dias</h2>
+              <Link href="/eventos" className="text-sm font-semibold text-texto-suave hover:underline">
+                Agenda ›
+              </Link>
+            </div>
+            {shows.proximos.length === 0 ? (
+              <p className="mt-2 text-texto-suave">Nenhum show nos próximos 7 dias.</p>
+            ) : (
+              <ul className="mt-2 grid gap-2">
+                {shows.proximos.map((e) => (
+                  <li key={e.id}>
+                    <LinhaShow e={e} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <div className="grid content-start gap-4">
+            {alertasRepasse.length > 0 && (
+              <Link href="/financeiro/repasses" className="rounded-2xl border-2 border-vermelho/60 bg-vermelho/10 p-4 hover:bg-vermelho/15">
+                <p className="font-semibold text-vermelho">Repasse de quarta sem correspondência</p>
+                <ul className="mt-1 text-sm text-texto-suave">
+                  {alertasRepasse.map((a) => (
+                    <li key={a.tipo + a.quarta}>
+                      {a.tipo === 'sem_repasse'
+                        ? `Quarta ${diaMes(a.quarta)}: ${formatarReais(a.esperadoCentavos)} esperados, sem repasse registrado.`
+                        : `Quarta ${diaMes(a.quarta)}: diferença de ${formatarReais(Math.abs(a.diferencaCentavos))} ${a.diferencaCentavos > 0 ? 'a mais' : 'a menos'}.`}
+                    </li>
+                  ))}
+                </ul>
+              </Link>
+            )}
+            <section className="painel" aria-label="Reservas com prazo">
+              <h2 className="text-xl font-bold">Reservas com prazo</h2>
+              {shows.reservasVencendo.length === 0 ? (
+                <p className="mt-2 text-texto-suave">Nenhuma reserva com prazo vencido ou vencendo nos próximos 3 dias.</p>
+              ) : (
+                <ul className="mt-2 grid gap-2">
+                  {shows.reservasVencendo.map((e) => (
+                    <li key={e.id}>
+                      <LinhaShow e={e} />
+                      {e.prazoReserva! < hoje && <p className="mt-1 text-sm font-semibold text-vermelho">Prazo vencido em {diaMes(e.prazoReserva!)}: confirme ou cancele.</p>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        </div>
       )}
     </>
   );

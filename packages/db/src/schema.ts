@@ -50,6 +50,11 @@ export const tipoDespesaEnum = pgEnum('tipo_despesa', [
   'eventual',
 ]);
 
+/** Verde: confirmado. Amarelo: reserva com prazo. Cinza: cancelado. Só o verde conta como confirmado. */
+export const statusEventoEnum = pgEnum('status_evento', ['verde', 'amarelo', 'cinza']);
+/** Lançamentos que o evento gera sozinho: o cachê (receita) e a comissão do escritório (despesa). */
+export const origemEventoEnum = pgEnum('origem_evento', ['cache', 'comissao']);
+
 /** Dinheiro sempre em centavos inteiros (bigint). Nunca float. */
 const centavos = (coluna: string) => bigint(coluna, { mode: 'number' });
 
@@ -318,6 +323,12 @@ export const lancamento = pgTable(
     /** Receita: contratante. */
     clienteId: uuid('cliente_id').references(() => cliente.id),
     despesaModeloId: uuid('despesa_modelo_id').references(() => despesaModelo.id),
+    /** Show ligado (cachê, comissão ou custo do show). */
+    eventoId: uuid('evento_id').references(() => evento.id),
+    /** Preenchido só nos lançamentos que o evento gera sozinho. */
+    origemEvento: origemEventoEnum('origem_evento'),
+    /** Repasse de quarta que pagou este cachê/comissão. */
+    repasseId: uuid('repasse_id').references(() => repasse.id),
     parcelaNumero: integer('parcela_numero'),
     parcelaTotal: integer('parcela_total'),
     /** Gerada no aparelho: o reenvio do mesmo lançamento offline não duplica. */
@@ -367,6 +378,12 @@ export const lancamento = pgTable(
     uniqueIndex('lancamento_modelo_competencia')
       .on(t.despesaModeloId, t.competencia)
       .where(sql`${t.despesaModeloId} is not null`),
+    check('lancamento_origem_evento', sql`${t.origemEvento} is null or ${t.eventoId} is not null`),
+    /** Cada show gera no máximo um cachê e uma comissão ativos. */
+    uniqueIndex('lancamento_evento_origem')
+      .on(t.eventoId, t.origemEvento)
+      .where(sql`${t.origemEvento} is not null and ${t.status} <> 'cancelado'`),
+    index('lancamento_evento').on(t.eventoId),
     index('lancamento_vencimento').on(t.vencimento),
     index('lancamento_competencia').on(t.competencia),
     index('lancamento_fatura').on(t.faturaId),
@@ -429,4 +446,119 @@ export const lancamentoEtiqueta = pgTable(
     etiquetaId: uuid('etiqueta_id').notNull().references(() => etiqueta.id),
   },
   (t) => [primaryKey({ columns: [t.lancamentoId, t.etiquetaId] })],
+);
+
+// ---------------------------------------------------------------------------
+// Eventos e agenda (Fase 3)
+// ---------------------------------------------------------------------------
+
+/** Horário "HH:MM" (hora local de São Paulo). */
+const horario = (coluna: string) => varchar(coluna, { length: 5 });
+
+export const evento = pgTable(
+  'evento',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nome: text('nome').notNull(),
+    data: date('data', { mode: 'string' }).notNull(),
+    inicio: horario('inicio'),
+    fim: horario('fim'),
+    cidade: text('cidade').notNull(),
+    uf: varchar('uf', { length: 2 }),
+    local: text('local'),
+    clienteId: uuid('cliente_id').references(() => cliente.id),
+    /** Contratante sem cadastro no CRM. */
+    contratante: text('contratante'),
+    cacheCentavos: centavos('cache_centavos'),
+    /** Comissão do escritório gravada no evento (2000 = 20%). */
+    comissaoBp: integer('comissao_bp').notNull().default(2000),
+    status: statusEventoEnum('status').notNull(),
+    prazoReserva: date('prazo_reserva', { mode: 'string' }),
+    vendedorId: uuid('vendedor_id').references(() => usuario.id),
+    origem: text('origem').notNull().default('manual'),
+    observacoes: text('observacoes'),
+    motivoCancelamento: text('motivo_cancelamento'),
+    canceladoEm: timestamp('cancelado_em', { withTimezone: true }),
+    canceladoPor: uuid('cancelado_por').references(() => usuario.id),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+    atualizadoPor: uuid('atualizado_por').references(() => usuario.id),
+    atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
+  },
+  (t) => [
+    check('evento_cache_positivo', sql`${t.cacheCentavos} is null or ${t.cacheCentavos} > 0`),
+    check('evento_verde_com_cache', sql`${t.status} <> 'verde' or ${t.cacheCentavos} is not null`),
+    check('evento_amarelo_com_prazo', sql`${t.status} <> 'amarelo' or ${t.prazoReserva} is not null`),
+    check('evento_cinza_com_motivo', sql`${t.status} <> 'cinza' or length(trim(coalesce(${t.motivoCancelamento}, ''))) > 0`),
+    check('evento_comissao', sql`${t.comissaoBp} between 0 and 10000`),
+    check('evento_inicio', sql`${t.inicio} is null or ${t.inicio} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
+    check('evento_fim', sql`${t.fim} is null or ${t.fim} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
+    check('evento_origem', sql`${t.origem} in ('manual', 'crm', 'importacao')`),
+    index('evento_data').on(t.data),
+  ],
+);
+
+/** Equipe escalada: usuário do sistema (vê o show na Produção) ou nome livre. */
+export const eventoEquipe = pgTable(
+  'evento_equipe',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventoId: uuid('evento_id').notNull().references(() => evento.id),
+    usuarioId: uuid('usuario_id').references(() => usuario.id),
+    nome: text('nome'),
+    funcao: text('funcao').notNull(),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('evento_equipe_pessoa', sql`(${t.usuarioId} is null) <> (${t.nome} is null)`),
+    uniqueIndex('evento_equipe_usuario').on(t.eventoId, t.usuarioId).where(sql`${t.usuarioId} is not null`),
+    index('evento_equipe_evento').on(t.eventoId),
+  ],
+);
+
+/** Deslocamento do show. Saída e chegada em hora local de São Paulo. */
+export const deslocamento = pgTable(
+  'deslocamento',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventoId: uuid('evento_id').notNull().references(() => evento.id),
+    tipo: text('tipo').notNull(),
+    origem: text('origem').notNull(),
+    destino: text('destino').notNull(),
+    saida: timestamp('saida', { mode: 'string' }).notNull(),
+    chegada: timestamp('chegada', { mode: 'string' }).notNull(),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('deslocamento_tipo', sql`${t.tipo} in ('carro', 'van', 'aviao', 'onibus', 'outro')`),
+    check('deslocamento_horarios', sql`${t.chegada} > ${t.saida}`),
+    index('deslocamento_evento').on(t.eventoId),
+  ],
+);
+
+/** Repasse de quarta: o que a agência depositou. Os cachês e comissões pagos apontam para ele. */
+export const repasse = pgTable(
+  'repasse',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    quarta: date('quarta', { mode: 'string' }).notNull(),
+    dataRecebimento: date('data_recebimento', { mode: 'string' }).notNull(),
+    valorRecebidoCentavos: centavos('valor_recebido_centavos').notNull(),
+    valorEsperadoCentavos: centavos('valor_esperado_centavos').notNull(),
+    caixaId: uuid('caixa_id').notNull().references(() => caixa.id),
+    contaId: uuid('conta_id').references(() => conta.id),
+    observacoes: text('observacoes'),
+    cancelado: boolean('cancelado').notNull().default(false),
+    motivoCancelamento: text('motivo_cancelamento'),
+    canceladoEm: timestamp('cancelado_em', { withTimezone: true }),
+    canceladoPor: uuid('cancelado_por').references(() => usuario.id),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('repasse_valores', sql`${t.valorRecebidoCentavos} > 0 and ${t.valorEsperadoCentavos} > 0`),
+    check('repasse_quarta', sql`extract(isodow from ${t.quarta}) = 3`),
+    check('repasse_cancelado_com_motivo', sql`not ${t.cancelado} or length(trim(coalesce(${t.motivoCancelamento}, ''))) > 0`),
+    index('repasse_quarta_idx').on(t.quarta),
+  ],
 );

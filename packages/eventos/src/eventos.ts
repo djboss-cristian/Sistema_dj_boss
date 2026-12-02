@@ -1,0 +1,594 @@
+import { and, asc, eq, exists, gte, ilike, inArray, isNotNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Db } from '@djboss/db';
+import { caixa, categoria, deslocamento, evento, eventoEquipe, lancamento, subcategoria, usuario } from '@djboss/db/schema';
+import { AcessoNegado, ehAdministrador, executarComo, exigir, tem, type Acesso } from '@djboss/core';
+import { mesDe, somarDias, validar } from '@djboss/financeiro';
+import {
+  alertasDoDia,
+  comissaoCentavos,
+  esperadoDoRepasse,
+  quartaDoRepasse,
+  rotuloEvento,
+  type AlertaAgenda,
+  type StatusEvento,
+} from './regras';
+
+export type Evento = typeof evento.$inferSelect;
+
+export const TIPOS_DESLOCAMENTO = ['carro', 'van', 'aviao', 'onibus', 'outro'] as const;
+export const NOMES_DESLOCAMENTO: Record<(typeof TIPOS_DESLOCAMENTO)[number], string> = {
+  carro: 'Carro',
+  van: 'Van',
+  aviao: 'Avião',
+  onibus: 'Ônibus',
+  outro: 'Outro',
+};
+
+const JA_REPASSADO = 'Este show já foi repassado. Cancele o repasse antes de mudar cachê, data ou status.';
+
+// ---------------------------------------------------------------------------
+// Quem vê o quê
+// ---------------------------------------------------------------------------
+
+/** Administrador e quem tem Financeiro (ver) enxergam todos os shows, com cachê. */
+export function veTodosOsShows(a: Acesso): boolean {
+  return ehAdministrador(a) || tem(a, 'financeiro', 'ver');
+}
+
+/** Comissão, repasse e margem: só com Financeiro (ver). */
+export function veFinanceiroDoShow(a: Acesso): boolean {
+  return tem(a, 'financeiro', 'ver');
+}
+
+export function podeVerAgenda(a: Acesso): boolean {
+  return veTodosOsShows(a) || tem(a, 'eventos', 'ver');
+}
+
+function exigirAgenda(a: Acesso) {
+  if (!podeVerAgenda(a)) throw new AcessoNegado();
+}
+
+/** Demais pessoas: os shows que fecharam (vendedor) ou em que foram escaladas. */
+function filtroVisivel(a: Acesso): SQL | undefined {
+  if (veTodosOsShows(a)) return undefined;
+  return or(
+    eq(evento.vendedorId, a.usuarioId),
+    exists(
+      sql`(select 1 from ${eventoEquipe} where ${eventoEquipe.eventoId} = ${evento.id} and ${eventoEquipe.usuarioId} = ${a.usuarioId})`,
+    ),
+  );
+}
+
+/** Cachê: quem vê todos e o vendedor do show. A produção não vê. */
+const veCache = (a: Acesso, e: Pick<Evento, 'vendedorId'>) => veTodosOsShows(a) || e.vendedorId === a.usuarioId;
+
+async function carregarVisivel(db: Db, a: Acesso, id: string): Promise<Evento> {
+  const [e] = await db
+    .select()
+    .from(evento)
+    .where(and(eq(evento.id, id), filtroVisivel(a)));
+  if (!e) throw new Error('Show não encontrado.');
+  return e;
+}
+
+/** Editar exige Eventos (editar) e que o show esteja entre os que a pessoa vê. */
+async function exigirEdicao(db: Db, a: Acesso, id: string): Promise<Evento> {
+  exigir(a, 'eventos', 'editar');
+  return carregarVisivel(db, a, id);
+}
+
+// ---------------------------------------------------------------------------
+// Validação
+// ---------------------------------------------------------------------------
+
+const vazioParaNulo = <T extends z.ZodType>(t: T) => t.nullish().or(z.literal('').transform(() => null));
+const data = (mensagem: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, mensagem);
+const hora = vazioParaNulo(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Horário inválido. Use HH:MM.'));
+const texto = vazioParaNulo(z.string().trim());
+
+const campos = {
+  nome: z.string().trim().min(1, 'Informe o nome do show.'),
+  data: data('Informe a data do show.'),
+  inicio: hora,
+  fim: hora,
+  cidade: z.string().trim().min(1, 'Informe a cidade.'),
+  uf: vazioParaNulo(z.string().trim().length(2, 'UF com 2 letras.').transform((s) => s.toUpperCase())),
+  local: texto,
+  clienteId: vazioParaNulo(z.uuid()),
+  contratante: texto,
+  cacheCentavos: z.number().int().positive('Informe um cachê maior que zero.').nullish(),
+  status: z.enum(['verde', 'amarelo', 'cinza'], 'Escolha o status do show.'),
+  prazoReserva: vazioParaNulo(data('Prazo da reserva inválido.')),
+  vendedorId: vazioParaNulo(z.uuid()),
+  observacoes: texto,
+  motivoCancelamento: texto,
+};
+export const esquemaEvento = z.object(campos);
+export type NovoEvento = z.input<typeof esquemaEvento>;
+const esquemaEdicao = z.object(campos).partial();
+export type EdicaoEvento = z.input<typeof esquemaEdicao>;
+
+/** As mesmas regras que o banco garante, com mensagens claras. */
+function conferir(e: { status: StatusEvento; cacheCentavos?: number | null; prazoReserva?: string | null; motivoCancelamento?: string | null }) {
+  if (e.status === 'verde' && e.cacheCentavos == null) throw new Error('Show confirmado (verde) precisa do cachê.');
+  if (e.status === 'amarelo' && !e.prazoReserva) throw new Error('Reserva (amarelo) precisa do prazo.');
+  if (e.status === 'cinza' && !e.motivoCancelamento?.trim()) throw new Error('Informe o motivo do cancelamento.');
+}
+
+// ---------------------------------------------------------------------------
+// Ligação com o financeiro
+// ---------------------------------------------------------------------------
+
+/** Caixa PJ e categorias do cachê e da comissão (as categorias são criadas se faltarem). */
+async function referenciasFinanceiras(tx: Db) {
+  const [pj] = await tx
+    .select()
+    .from(caixa)
+    .where(and(eq(caixa.tipo, 'operacional_pj'), eq(caixa.ativo, true)));
+  if (!pj) throw new Error('Cadastre o caixa Operacional PJ no Financeiro antes de confirmar shows.');
+  const garantir = async (nome: string, tipo: 'receita' | 'despesa') => {
+    await tx.insert(categoria).values({ nome, tipo }).onConflictDoNothing();
+    const [c] = await tx.select().from(categoria).where(and(eq(categoria.nome, nome), eq(categoria.tipo, tipo)));
+    return c!.id;
+  };
+  const shows = await garantir('Shows', 'receita');
+  await tx.insert(subcategoria).values({ categoriaId: shows, nome: 'Cachê' }).onConflictDoNothing();
+  const [subCache] = await tx
+    .select()
+    .from(subcategoria)
+    .where(and(eq(subcategoria.categoriaId, shows), eq(subcategoria.nome, 'Cachê')));
+  const comissao = await garantir('Comissão do escritório', 'despesa');
+  return { caixaId: pj.id, shows, subCache: subCache!.id, comissao };
+}
+
+/**
+ * Mantém o cachê (receita) e a comissão (despesa) de acordo com o show.
+ * Verde com cachê: cria ou atualiza. Amarelo ou cinza: cancela com motivo.
+ * O que já foi repassado não muda.
+ */
+async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Promise<void> {
+  const atuais = await tx
+    .select()
+    .from(lancamento)
+    .where(and(eq(lancamento.eventoId, e.id), isNotNull(lancamento.origemEvento), ne(lancamento.status, 'cancelado')));
+
+  if (e.status !== 'verde' || e.cacheCentavos == null) {
+    if (atuais.some((l) => l.status === 'pago')) throw new Error(JA_REPASSADO);
+    const motivo =
+      e.status === 'cinza' ? `Show cancelado: ${e.motivoCancelamento}` : 'O show voltou a ser reserva (amarelo).';
+    for (const l of atuais) {
+      await tx
+        .update(lancamento)
+        .set({ status: 'cancelado', motivoCancelamento: motivo, canceladoEm: new Date(), canceladoPor: ator.usuarioId })
+        .where(eq(lancamento.id, l.id));
+    }
+    return;
+  }
+
+  const ref = await referenciasFinanceiras(tx);
+  const competencia = mesDe(e.data);
+  const vencimento = quartaDoRepasse(e.data);
+  const desejados = [
+    {
+      origem: 'cache' as const,
+      tipo: 'receita' as const,
+      valor: e.cacheCentavos,
+      descricao: `Cachê: ${rotuloEvento(e)}`,
+      categoriaId: ref.shows,
+      subcategoriaId: ref.subCache,
+    },
+    {
+      origem: 'comissao' as const,
+      tipo: 'despesa' as const,
+      valor: comissaoCentavos(e.cacheCentavos, e.comissaoBp),
+      descricao: `Comissão do escritório: ${rotuloEvento(e)}`,
+      categoriaId: ref.comissao,
+      subcategoriaId: null,
+    },
+  ];
+
+  for (const d of desejados) {
+    const l = atuais.find((x) => x.origemEvento === d.origem);
+    if (!l) {
+      if (d.valor <= 0) continue;
+      await tx.insert(lancamento).values({
+        tipo: d.tipo,
+        tipoDespesa: d.tipo === 'despesa' ? 'por_evento' : null,
+        categoriaId: d.categoriaId,
+        subcategoriaId: d.subcategoriaId,
+        descricao: d.descricao,
+        valorCentavos: d.valor,
+        competencia,
+        vencimento,
+        caixaId: ref.caixaId,
+        formaPagamento: 'transferencia_bancaria',
+        clienteId: d.tipo === 'receita' ? e.clienteId : null,
+        eventoId: e.id,
+        origemEvento: d.origem,
+        criadoPor: ator.usuarioId,
+      });
+      continue;
+    }
+    const mudouValorOuData = l.valorCentavos !== d.valor || l.vencimento !== vencimento || l.competencia !== competencia;
+    if (l.status === 'pago' && mudouValorOuData) throw new Error(JA_REPASSADO);
+    if (mudouValorOuData || l.descricao !== d.descricao) {
+      await tx
+        .update(lancamento)
+        .set({
+          descricao: d.descricao,
+          ...(l.status !== 'pago' && { valorCentavos: d.valor, competencia, vencimento }),
+          atualizadoPor: ator.usuarioId,
+          atualizadoEm: new Date(),
+        })
+        .where(eq(lancamento.id, l.id));
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Criar, editar, cancelar
+// ---------------------------------------------------------------------------
+
+export async function criarEvento(db: Db, a: Acesso, dados: NovoEvento): Promise<string> {
+  exigir(a, 'eventos', 'editar');
+  const d = validar(esquemaEvento, dados);
+  conferir(d);
+  // Quem não vê todos os shows fica como vendedor do show que cria (senão ele some da agenda dele).
+  const vendedorId = veTodosOsShows(a) ? (d.vendedorId ?? null) : a.usuarioId;
+  return executarComo(db, a.usuarioId, async (tx) => {
+    const [e] = await tx
+      .insert(evento)
+      .values({
+        ...d,
+        cacheCentavos: d.cacheCentavos ?? null,
+        prazoReserva: d.status === 'amarelo' ? d.prazoReserva : null,
+        vendedorId,
+        motivoCancelamento: d.status === 'cinza' ? d.motivoCancelamento : null,
+        canceladoEm: d.status === 'cinza' ? new Date() : null,
+        canceladoPor: d.status === 'cinza' ? a.usuarioId : null,
+        criadoPor: a.usuarioId,
+      })
+      .returning();
+    await sincronizarFinanceiro(tx, a, e!);
+    return e!.id;
+  });
+}
+
+export async function editarEvento(db: Db, a: Acesso, id: string, dados: EdicaoEvento): Promise<void> {
+  const atual = await exigirEdicao(db, a, id);
+  const d = validar(esquemaEdicao, dados);
+  // Quem não vê o cachê não pode mudá-lo; quem não vê todos não troca o vendedor.
+  if (!veCache(a, atual) && d.cacheCentavos !== undefined) throw new AcessoNegado();
+  if (!veTodosOsShows(a)) delete d.vendedorId;
+  const status = d.status ?? atual.status;
+  const novo = {
+    ...atual,
+    ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)),
+    status,
+  } as Evento;
+  conferir(novo);
+  const virouCinza = status === 'cinza' && atual.status !== 'cinza';
+  const saiuDoCinza = status !== 'cinza';
+  await executarComo(db, a.usuarioId, async (tx) => {
+    const [e] = await tx
+      .update(evento)
+      .set({
+        nome: novo.nome,
+        data: novo.data,
+        inicio: novo.inicio,
+        fim: novo.fim,
+        cidade: novo.cidade,
+        uf: novo.uf,
+        local: novo.local,
+        clienteId: novo.clienteId,
+        contratante: novo.contratante,
+        cacheCentavos: novo.cacheCentavos,
+        status,
+        prazoReserva: status === 'amarelo' ? novo.prazoReserva : null,
+        vendedorId: novo.vendedorId,
+        observacoes: novo.observacoes,
+        motivoCancelamento: saiuDoCinza ? null : novo.motivoCancelamento,
+        canceladoEm: saiuDoCinza ? null : virouCinza ? new Date() : atual.canceladoEm,
+        canceladoPor: saiuDoCinza ? null : virouCinza ? a.usuarioId : atual.canceladoPor,
+        atualizadoPor: a.usuarioId,
+        atualizadoEm: new Date(),
+      })
+      .where(eq(evento.id, id))
+      .returning();
+    await sincronizarFinanceiro(tx, a, e!);
+  });
+}
+
+/** Cancelar = status cinza, sempre com motivo. Nada é apagado. */
+export async function cancelarEvento(db: Db, a: Acesso, id: string, motivo: string): Promise<void> {
+  if (!motivo?.trim()) throw new Error('Informe o motivo do cancelamento.');
+  await editarEvento(db, a, id, { status: 'cinza', motivoCancelamento: motivo.trim() });
+}
+
+// ---------------------------------------------------------------------------
+// Equipe e deslocamentos
+// ---------------------------------------------------------------------------
+
+const esquemaEquipe = z.object({
+  usuarioId: vazioParaNulo(z.uuid()),
+  nome: texto,
+  funcao: z.string().trim().min(1, 'Informe a função.'),
+});
+
+export async function adicionarEquipe(db: Db, a: Acesso, eventoId: string, dados: z.input<typeof esquemaEquipe>): Promise<string> {
+  await exigirEdicao(db, a, eventoId);
+  const d = validar(esquemaEquipe, dados);
+  if (!d.usuarioId === !d.nome) throw new Error('Escolha uma pessoa do sistema ou digite um nome (um dos dois).');
+  if (d.usuarioId) {
+    const [u] = await db.select().from(usuario).where(and(eq(usuario.id, d.usuarioId), eq(usuario.ativo, true)));
+    if (!u) throw new Error('Pessoa não encontrada ou desligada.');
+    const [ja] = await db
+      .select()
+      .from(eventoEquipe)
+      .where(and(eq(eventoEquipe.eventoId, eventoId), eq(eventoEquipe.usuarioId, d.usuarioId)));
+    if (ja) throw new Error('Essa pessoa já está escalada neste show.');
+  }
+  return executarComo(db, a.usuarioId, async (tx) => {
+    const [l] = await tx
+      .insert(eventoEquipe)
+      .values({ eventoId, usuarioId: d.usuarioId ?? null, nome: d.usuarioId ? null : d.nome, funcao: d.funcao })
+      .returning({ id: eventoEquipe.id });
+    return l!.id;
+  });
+}
+
+export async function removerEquipe(db: Db, a: Acesso, equipeId: string): Promise<void> {
+  const [l] = await db.select().from(eventoEquipe).where(eq(eventoEquipe.id, equipeId));
+  if (!l) throw new Error('Pessoa da equipe não encontrada.');
+  await exigirEdicao(db, a, l.eventoId);
+  await executarComo(db, a.usuarioId, (tx) => tx.delete(eventoEquipe).where(eq(eventoEquipe.id, equipeId)));
+}
+
+const horarioCompleto = (mensagem: string) =>
+  z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/, mensagem)
+    .transform((s) => `${s.slice(0, 10)} ${s.slice(11, 16)}:00`);
+
+const esquemaDeslocamento = z.object({
+  tipo: z.enum(TIPOS_DESLOCAMENTO, 'Escolha o tipo de deslocamento.'),
+  origem: z.string().trim().min(1, 'Informe a origem.'),
+  destino: z.string().trim().min(1, 'Informe o destino.'),
+  saida: horarioCompleto('Informe dia e hora da saída.'),
+  chegada: horarioCompleto('Informe dia e hora da chegada.'),
+});
+
+export async function adicionarDeslocamento(
+  db: Db,
+  a: Acesso,
+  eventoId: string,
+  dados: z.input<typeof esquemaDeslocamento>,
+): Promise<string> {
+  await exigirEdicao(db, a, eventoId);
+  const d = validar(esquemaDeslocamento, dados);
+  if (d.chegada <= d.saida) throw new Error('A chegada precisa ser depois da saída.');
+  return executarComo(db, a.usuarioId, async (tx) => {
+    const [l] = await tx.insert(deslocamento).values({ eventoId, ...d }).returning({ id: deslocamento.id });
+    return l!.id;
+  });
+}
+
+export async function removerDeslocamento(db: Db, a: Acesso, deslocamentoId: string): Promise<void> {
+  const [l] = await db.select().from(deslocamento).where(eq(deslocamento.id, deslocamentoId));
+  if (!l) throw new Error('Deslocamento não encontrado.');
+  await exigirEdicao(db, a, l.eventoId);
+  await executarComo(db, a.usuarioId, (tx) => tx.delete(deslocamento).where(eq(deslocamento.id, deslocamentoId)));
+}
+
+// ---------------------------------------------------------------------------
+// Agenda
+// ---------------------------------------------------------------------------
+
+export interface FiltrosAgenda {
+  de: string;
+  ate: string;
+  status?: StatusEvento;
+  /** Parte do nome da cidade. */
+  cidade?: string;
+  /** Pessoa da equipe (usuário do sistema). */
+  pessoaId?: string;
+}
+
+export interface EventoNaAgenda {
+  id: string;
+  nome: string;
+  rotulo: string;
+  data: string;
+  inicio: string | null;
+  fim: string | null;
+  cidade: string;
+  uf: string | null;
+  local: string | null;
+  contratante: string | null;
+  status: StatusEvento;
+  prazoReserva: string | null;
+  vendedorId: string | null;
+  /** Nulo para quem não pode ver o cachê. */
+  cacheCentavos: number | null;
+  /** Dois ou mais shows (não cancelados) no mesmo dia. Não é alerta. */
+  dobra: boolean;
+  alertas: AlertaAgenda[];
+}
+
+export async function listarEventos(db: Db, a: Acesso, f: FiltrosAgenda): Promise<EventoNaAgenda[]> {
+  exigirAgenda(a);
+  const condicoes: (SQL | undefined)[] = [gte(evento.data, f.de), lte(evento.data, f.ate), filtroVisivel(a)];
+  if (f.status) condicoes.push(eq(evento.status, f.status));
+  if (f.cidade?.trim()) condicoes.push(ilike(evento.cidade, `%${f.cidade.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`));
+  if (f.pessoaId) {
+    condicoes.push(
+      exists(
+        sql`(select 1 from ${eventoEquipe} where ${eventoEquipe.eventoId} = ${evento.id} and ${eventoEquipe.usuarioId} = ${f.pessoaId})`,
+      ),
+    );
+  }
+  const linhas = await db
+    .select()
+    .from(evento)
+    .where(and(...condicoes))
+    .orderBy(asc(evento.data), sql`${evento.inicio} asc nulls last`, asc(evento.nome));
+
+  const ativos = linhas.filter((e) => e.status !== 'cinza');
+  const desl = ativos.length
+    ? await db
+        .select()
+        .from(deslocamento)
+        .where(inArray(deslocamento.eventoId, ativos.map((e) => e.id)))
+    : [];
+  const porDia = new Map<string, Evento[]>();
+  for (const e of ativos) porDia.set(e.data, [...(porDia.get(e.data) ?? []), e]);
+  const alertasPorEvento = new Map<string, AlertaAgenda[]>();
+  for (const doDia of porDia.values()) {
+    if (doDia.length === 0) continue;
+    const alertas = alertasDoDia(
+      doDia.map((e) => ({
+        id: e.id,
+        data: e.data,
+        inicio: e.inicio,
+        fim: e.fim,
+        deslocamentos: desl.filter((d) => d.eventoId === e.id),
+      })),
+    );
+    for (const al of alertas) for (const id of al.eventoIds) alertasPorEvento.set(id, [...(alertasPorEvento.get(id) ?? []), al]);
+  }
+
+  return linhas.map((e) => ({
+    id: e.id,
+    nome: e.nome,
+    rotulo: rotuloEvento(e),
+    data: e.data,
+    inicio: e.inicio,
+    fim: e.fim,
+    cidade: e.cidade,
+    uf: e.uf,
+    local: e.local,
+    contratante: e.contratante,
+    status: e.status,
+    prazoReserva: e.prazoReserva,
+    vendedorId: e.vendedorId,
+    cacheCentavos: veCache(a, e) ? e.cacheCentavos : null,
+    dobra: e.status !== 'cinza' && (porDia.get(e.data)?.length ?? 0) > 1,
+    alertas: alertasPorEvento.get(e.id) ?? [],
+  }));
+}
+
+export interface EventoDetalhado extends EventoNaAgenda {
+  clienteId: string | null;
+  comissaoBp: number;
+  observacoes: string | null;
+  motivoCancelamento: string | null;
+  podeEditar: boolean;
+  equipe: { id: string; usuarioId: string | null; nome: string; funcao: string }[];
+  deslocamentos: { id: string; tipo: string; origem: string; destino: string; saida: string; chegada: string }[];
+  /** Só para quem tem Financeiro (ver). */
+  financeiro: {
+    comissaoCentavos: number | null;
+    esperadoCentavos: number | null;
+    quartaRepasse: string;
+    lancamentos: {
+      id: string;
+      tipo: string;
+      descricao: string;
+      valorCentavos: number | null;
+      status: 'previsto' | 'pago' | 'cancelado';
+      origemEvento: 'cache' | 'comissao' | null;
+      repasseId: string | null;
+      vencimento: string;
+    }[];
+  } | null;
+}
+
+export async function obterEvento(db: Db, a: Acesso, id: string): Promise<EventoDetalhado> {
+  exigirAgenda(a);
+  const e = await carregarVisivel(db, a, id);
+  const [naAgenda] = (await listarEventos(db, a, { de: e.data, ate: e.data })).filter((x) => x.id === id);
+  const equipe = await db
+    .select({ id: eventoEquipe.id, usuarioId: eventoEquipe.usuarioId, nomeLivre: eventoEquipe.nome, nomeUsuario: usuario.nome, funcao: eventoEquipe.funcao })
+    .from(eventoEquipe)
+    .leftJoin(usuario, eq(usuario.id, eventoEquipe.usuarioId))
+    .where(eq(eventoEquipe.eventoId, id))
+    .orderBy(asc(eventoEquipe.criadoEm));
+  const desl = await db.select().from(deslocamento).where(eq(deslocamento.eventoId, id)).orderBy(asc(deslocamento.saida));
+
+  let financeiro: EventoDetalhado['financeiro'] = null;
+  if (veFinanceiroDoShow(a)) {
+    const ls = await db
+      .select()
+      .from(lancamento)
+      .where(eq(lancamento.eventoId, id))
+      .orderBy(asc(lancamento.criadoEm));
+    financeiro = {
+      comissaoCentavos: e.cacheCentavos == null ? null : comissaoCentavos(e.cacheCentavos, e.comissaoBp),
+      esperadoCentavos: e.cacheCentavos == null ? null : esperadoDoRepasse(e.cacheCentavos, e.comissaoBp),
+      quartaRepasse: quartaDoRepasse(e.data),
+      lancamentos: ls.map((l) => ({
+        id: l.id,
+        tipo: l.tipo,
+        descricao: l.descricao,
+        valorCentavos: l.valorCentavos,
+        status: l.status,
+        origemEvento: l.origemEvento,
+        repasseId: l.repasseId,
+        vencimento: l.vencimento,
+      })),
+    };
+  }
+
+  return {
+    ...naAgenda!,
+    clienteId: e.clienteId,
+    comissaoBp: e.comissaoBp,
+    observacoes: e.observacoes,
+    motivoCancelamento: e.motivoCancelamento,
+    podeEditar: tem(a, 'eventos', 'editar'),
+    equipe: equipe.map((p) => ({ id: p.id, usuarioId: p.usuarioId, nome: p.nomeUsuario ?? p.nomeLivre ?? '', funcao: p.funcao })),
+    deslocamentos: desl.map((d) => ({ id: d.id, tipo: d.tipo, origem: d.origem, destino: d.destino, saida: d.saida, chegada: d.chegada })),
+    financeiro,
+  };
+}
+
+/** Pessoas ativas que podem ser escaladas (e usadas no filtro da agenda). */
+export async function pessoasDoSistema(db: Db, a: Acesso): Promise<{ id: string; nome: string }[]> {
+  exigirAgenda(a);
+  return db
+    .select({ id: usuario.id, nome: usuario.nome })
+    .from(usuario)
+    .where(eq(usuario.ativo, true))
+    .orderBy(asc(usuario.nome));
+}
+
+/** Shows que podem receber custos no Novo lançamento: os não cancelados, do mais recente ao mais antigo. */
+export async function showsParaLancamento(db: Db, a: Acesso, hoje: string): Promise<{ id: string; rotulo: string }[]> {
+  exigir(a, 'financeiro', 'editar');
+  const linhas = await db
+    .select()
+    .from(evento)
+    .where(and(ne(evento.status, 'cinza'), gte(evento.data, somarDias(hoje, -120)), lte(evento.data, somarDias(hoje, 180))))
+    .orderBy(asc(evento.data));
+  return linhas.map((e) => ({ id: e.id, rotulo: rotuloEvento(e) }));
+}
+
+// ---------------------------------------------------------------------------
+// Painel do dia
+// ---------------------------------------------------------------------------
+
+export interface ResumoEventos {
+  proximos: EventoNaAgenda[];
+  /** Reservas com prazo vencido ou vencendo em até 3 dias. */
+  reservasVencendo: EventoNaAgenda[];
+}
+
+export async function resumoDeEventos(db: Db, a: Acesso, hoje: string): Promise<ResumoEventos> {
+  if (!podeVerAgenda(a)) return { proximos: [], reservasVencendo: [] };
+  const proximos = (await listarEventos(db, a, { de: hoje, ate: somarDias(hoje, 7) })).filter((e) => e.status !== 'cinza');
+  const futuras = await listarEventos(db, a, { de: hoje, ate: somarDias(hoje, 730), status: 'amarelo' });
+  const limite = somarDias(hoje, 3);
+  return { proximos, reservasVencendo: futuras.filter((e) => e.prazoReserva != null && e.prazoReserva <= limite) };
+}

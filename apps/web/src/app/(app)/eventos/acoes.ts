@@ -1,0 +1,108 @@
+'use server';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import {
+  adicionarDeslocamento,
+  adicionarEquipe,
+  cancelarEvento,
+  criarEvento,
+  editarEvento,
+  removerDeslocamento,
+  removerEquipe,
+  TIPOS_DESLOCAMENTO,
+  type EdicaoEvento,
+} from '@djboss/eventos';
+import { paraCentavos } from '@djboss/financeiro';
+import { db } from '@/lib/db';
+import { rodar, texto, type Resultado } from '@/lib/acao';
+import { obterAcesso } from '@/lib/sessao';
+
+const revalidar = () => revalidatePath('/', 'layout');
+
+/** Campos do formulário do show. Cachê e vendedor só vão quando o campo existe na tela. */
+function dadosDoEvento(f: FormData): EdicaoEvento {
+  const cache = texto(f, 'cache');
+  return {
+    nome: texto(f, 'nome'),
+    data: texto(f, 'data'),
+    inicio: texto(f, 'inicio'),
+    fim: texto(f, 'fim'),
+    cidade: texto(f, 'cidade'),
+    uf: texto(f, 'uf'),
+    local: texto(f, 'local'),
+    contratante: texto(f, 'contratante'),
+    status: texto(f, 'status') as 'verde' | 'amarelo',
+    prazoReserva: texto(f, 'prazoReserva'),
+    observacoes: texto(f, 'observacoes'),
+    ...(f.has('cache') && { cacheCentavos: cache ? paraCentavos(cache) : null }),
+    ...(f.has('vendedorId') && { vendedorId: texto(f, 'vendedorId') }),
+  };
+}
+
+export async function criarEventoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  let id = '';
+  const r = await rodar(async () => {
+    id = await criarEvento(db(), await obterAcesso(), dadosDoEvento(f) as Parameters<typeof criarEvento>[2]);
+    revalidar();
+  });
+  if (r.erro) return r;
+  redirect(`/eventos/${id}`);
+}
+
+export async function editarEventoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await editarEvento(db(), await obterAcesso(), texto(f, 'id'), dadosDoEvento(f));
+    revalidar();
+    return 'Show atualizado.';
+  });
+}
+
+export async function cancelarEventoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await cancelarEvento(db(), await obterAcesso(), texto(f, 'id'), texto(f, 'motivo'));
+    revalidar();
+    return 'Show cancelado. Cachê e comissão previstos foram cancelados no financeiro.';
+  });
+}
+
+export async function adicionarEquipeAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await adicionarEquipe(db(), await obterAcesso(), texto(f, 'eventoId'), {
+      usuarioId: texto(f, 'usuarioId'),
+      nome: texto(f, 'usuarioId') ? '' : texto(f, 'nome'),
+      funcao: texto(f, 'funcao'),
+    });
+    revalidar();
+    return 'Pessoa escalada.';
+  });
+}
+
+export async function removerEquipeAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await removerEquipe(db(), await obterAcesso(), texto(f, 'id'));
+    revalidar();
+    return 'Removido da equipe.';
+  });
+}
+
+export async function adicionarDeslocamentoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await adicionarDeslocamento(db(), await obterAcesso(), texto(f, 'eventoId'), {
+      tipo: texto(f, 'tipo') as (typeof TIPOS_DESLOCAMENTO)[number],
+      origem: texto(f, 'origem'),
+      destino: texto(f, 'destino'),
+      saida: texto(f, 'saida'),
+      chegada: texto(f, 'chegada'),
+    });
+    revalidar();
+    return 'Deslocamento registrado.';
+  });
+}
+
+export async function removerDeslocamentoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await removerDeslocamento(db(), await obterAcesso(), texto(f, 'id'));
+    revalidar();
+    return 'Deslocamento removido.';
+  });
+}

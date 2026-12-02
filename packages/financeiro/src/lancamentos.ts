@@ -8,6 +8,7 @@ import {
   categoria,
   conta,
   etiqueta,
+  evento,
   fatura,
   lancamento,
   lancamentoDivisao,
@@ -83,6 +84,8 @@ export const esquemaLancamento = z.object({
   parcelas: z.number().int().min(1, 'Parcelas: de 1 a 48.').max(48, 'Parcelas: de 1 a 48.').optional(),
   formaPagamento: forma,
   clienteId: uuidOpcional,
+  /** Show ligado (custo do show ou receita do show). */
+  eventoId: uuidOpcional,
   tipoDespesa: z.enum(['eventual', 'por_evento']).optional(),
   observacoes: z.string().trim().optional(),
   etiquetas: z.array(z.string()).optional(),
@@ -176,6 +179,10 @@ export async function criarLancamento(
         const [ct] = await tx.select().from(conta).where(eq(conta.id, d.contaId));
         if (!ct || ct.caixaId !== d.caixaId) throw new Error('A conta escolhida é de outro caixa.');
       }
+      if (d.eventoId) {
+        const [ev] = await tx.select({ id: evento.id }).from(evento).where(eq(evento.id, d.eventoId));
+        if (!ev) throw new Error('Show não encontrado.');
+      }
 
       const comum = {
         tipo: d.tipo,
@@ -185,6 +192,7 @@ export async function criarLancamento(
         descricao: d.descricao,
         caixaId: d.caixaId,
         clienteId: d.clienteId ?? null,
+        eventoId: d.eventoId ?? null,
         observacoes: d.observacoes || null,
         criadoPor: acesso.usuarioId,
       };

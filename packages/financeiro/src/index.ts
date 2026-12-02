@@ -5,3 +5,4 @@ export * from './recorrentes';
 export * from './lancamentos';
 export * from './regras';
 export * from './visoes';
+export * from './validar';

@@ -2,9 +2,9 @@
 
 
 
-1\. Imóvel de R$ 13.500: entra no custo fixo mensal da PJ? (Hoje entra no rateio.)
+1\. ~~Imóvel de R$ 13.500: entra no custo fixo mensal da PJ?~~ **Respondida em 02/12/2026:** entra no custo fixo do rateio.
 
-2\. Número médio de shows por mês. Define o rateio.
+2\. Número médio de shows por mês. Define o rateio. (Parcial em 02/12/2026: a margem de cada show usa os shows verdes e amarelos do próprio mês. A média ainda vale para o simulador da Fase 5.)
 
 3\. Regime tributário: MEI, Simples Nacional ou Lucro Presumido. Verificar com contador o teto do MEI.
 

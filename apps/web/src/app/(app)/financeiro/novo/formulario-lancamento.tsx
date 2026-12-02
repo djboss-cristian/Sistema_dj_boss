@@ -16,6 +16,9 @@ export interface DadosFormulario {
   cartoes: { id: string; apelido: string; caixaId: string; diaFechamento: number }[];
   categorias: { id: string; nome: string; tipo: 'receita' | 'despesa'; subcategorias: { id: string; nome: string }[] }[];
   formas: Opcao[];
+  /** Shows que podem receber o lançamento (custo ou receita do show). */
+  shows: { id: string; rotulo: string }[];
+  eventoInicial?: string;
 }
 
 const REPETICOES: { valor: Repeticao; texto: string; ajuda: string }[] = [
@@ -87,6 +90,7 @@ export function FormularioLancamento(d: DadosFormulario) {
       mesBalao: '',
       observacoes: t('observacoes'),
       etiquetas: t('etiquetas'),
+      eventoId: modo !== 'transferencia' && !recorrente ? t('eventoId') : '',
       divisao: modo === 'despesa' && !recorrente ? divisao : [],
     };
   }
@@ -208,6 +212,21 @@ export function FormularioLancamento(d: DadosFormulario) {
             </label>
           )}
         </div>
+      )}
+
+      {modo !== 'transferencia' && !recorrente && d.shows.length > 0 && (
+        <label className="block">
+          <span className="rotulo">Show</span>
+          <select name="eventoId" defaultValue={d.eventoInicial ?? ''} className="campo">
+            <option value="">Nenhum</option>
+            {d.shows.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.rotulo}
+              </option>
+            ))}
+          </select>
+          <span className="ajuda mt-1 block">Ligue o custo ao show para ele entrar na margem do show.</span>
+        </label>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2">

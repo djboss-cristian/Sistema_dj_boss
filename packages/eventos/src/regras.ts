@@ -1,0 +1,165 @@
+/**
+ * Regras puras de eventos: repasse de quarta, comissão, margem e conflitos de agenda.
+ * Datas 'AAAA-MM-DD' e horários 'HH:MM' em hora local de São Paulo; dinheiro em centavos inteiros.
+ */
+import { somarDias } from '@djboss/financeiro';
+
+export type StatusEvento = 'verde' | 'amarelo' | 'cinza';
+export type ClasseMargem = 'vale' | 'ressalva' | 'nao_vale';
+
+export const NOMES_STATUS: Record<StatusEvento, string> = {
+  verde: 'Confirmado',
+  amarelo: 'Reserva',
+  cinza: 'Cancelado',
+};
+
+/** Comissão padrão do escritório: 20%. */
+export const COMISSAO_PADRAO_BP = 2000;
+/** Show sem horário de fim: 2 horas para a verificação de sobreposição. */
+export const DURACAO_PADRAO_MIN = 120;
+
+// ---------------------------------------------------------------------------
+// Repasse de quarta
+// ---------------------------------------------------------------------------
+
+/** Quarta-feira seguinte ao show. Show numa quarta vai para a quarta da semana seguinte. */
+export function quartaDoRepasse(data: string): string {
+  const [a, m, d] = data.split('-').map(Number);
+  const diaSemana = new Date(Date.UTC(a!, m! - 1, d!)).getUTCDay(); // 0 = domingo, 3 = quarta
+  const dias = ((3 - diaSemana + 7) % 7) || 7;
+  return somarDias(data, dias);
+}
+
+/** Comissão em centavos, arredondada para o centavo mais próximo. */
+export function comissaoCentavos(cacheCentavos: number, comissaoBp: number): number {
+  return Math.floor((cacheCentavos * comissaoBp + 5000) / 10000);
+}
+
+/** O que a agência deposita: cachê − comissão. */
+export function esperadoDoRepasse(cacheCentavos: number, comissaoBp: number): number {
+  return cacheCentavos - comissaoCentavos(cacheCentavos, comissaoBp);
+}
+
+// ---------------------------------------------------------------------------
+// Margem
+// ---------------------------------------------------------------------------
+
+/** Custo fixo do mês dividido pelos shows (verdes e amarelos) do mês. Sem shows: null. */
+export function ratear(custoFixoCentavos: number, shows: number): number | null {
+  if (shows <= 0) return null;
+  return Math.round(custoFixoCentavos / shows);
+}
+
+export interface Margem {
+  liquidoCentavos: number;
+  resultadoCentavos: number;
+  /** Pontos-base: 6000 = 60%. */
+  margemBp: number;
+}
+
+export function calcularMargem(p: {
+  cacheCentavos: number;
+  comissaoCentavos: number;
+  custosCentavos: number;
+  rateioCentavos: number | null;
+}): Margem {
+  const liquidoCentavos = p.cacheCentavos - p.comissaoCentavos - p.custosCentavos;
+  const resultadoCentavos = liquidoCentavos - (p.rateioCentavos ?? 0);
+  return { liquidoCentavos, resultadoCentavos, margemBp: Math.round((resultadoCentavos * 10000) / p.cacheCentavos) };
+}
+
+export function classificarMargem(margemBp: number, marcador: { boaBp: number; ressalvaBp: number }): ClasseMargem {
+  if (margemBp >= marcador.boaBp) return 'vale';
+  if (margemBp >= marcador.ressalvaBp) return 'ressalva';
+  return 'nao_vale';
+}
+
+// ---------------------------------------------------------------------------
+// Agenda: dobras, sobreposição e deslocamento impossível
+// ---------------------------------------------------------------------------
+
+export interface ShowDoDia {
+  id: string;
+  data: string;
+  inicio: string | null;
+  fim: string | null;
+  deslocamentos: { saida: string; chegada: string }[];
+}
+
+export interface AlertaAgenda {
+  tipo: 'sobreposicao' | 'deslocamento';
+  eventoIds: string[];
+  mensagem: string;
+}
+
+/** Minutos desde 1970 de uma data e hora local (sem fuso: tudo é hora de São Paulo). */
+function minutos(data: string, hora: string): number {
+  const [a, m, d] = data.split('-').map(Number);
+  const [h, min] = hora.split(':').map(Number);
+  return Date.UTC(a!, m! - 1, d!, h!, min!) / 60000;
+}
+
+/** Timestamp 'AAAA-MM-DD HH:MM[:SS]' (ou com 'T') em minutos. */
+const minutosDe = (ts: string) => minutos(ts.slice(0, 10), ts.slice(11, 16));
+
+/** Início antes das 06:00 é a madrugada da noite do show (depois da meia-noite). */
+export const FIM_DA_MADRUGADA = '06:00';
+
+/** Intervalo do show. Fim antes do início = termina depois da meia-noite. */
+function intervalo(s: ShowDoDia): { ini: number; fim: number } | null {
+  if (!s.inicio) return null;
+  const ini = minutos(s.data, s.inicio) + (s.inicio < FIM_DA_MADRUGADA ? 24 * 60 : 0);
+  if (!s.fim) return { ini, fim: ini + DURACAO_PADRAO_MIN };
+  let fim = minutos(s.data, s.fim);
+  while (fim <= ini) fim += 24 * 60;
+  return { ini, fim };
+}
+
+/**
+ * Alertas de um dia. Dobra (vários shows no dia) não é alerta.
+ * Alerta só com sobreposição real de horário ou deslocamento impossível.
+ */
+export function alertasDoDia(shows: ShowDoDia[]): AlertaAgenda[] {
+  const comHorario = shows
+    .map((s) => ({ s, i: intervalo(s) }))
+    .filter((x): x is { s: ShowDoDia; i: { ini: number; fim: number } } => x.i !== null)
+    .sort((a, b) => a.i.ini - b.i.ini);
+  const alertas: AlertaAgenda[] = [];
+
+  // Deslocamento de ida que chega depois do início do próprio show.
+  for (const { s, i } of comHorario) {
+    const atrasado = s.deslocamentos.some((d) => minutosDe(d.saida) < i.ini && minutosDe(d.chegada) > i.ini);
+    if (atrasado) {
+      alertas.push({ tipo: 'deslocamento', eventoIds: [s.id], mensagem: 'O deslocamento chega depois do início do show.' });
+    }
+  }
+
+  for (let x = 0; x < comHorario.length; x++) {
+    for (let y = x + 1; y < comHorario.length; y++) {
+      const a = comHorario[x]!;
+      const b = comHorario[y]!;
+      if (b.i.ini < a.i.fim) {
+        alertas.push({ tipo: 'sobreposicao', eventoIds: [a.s.id, b.s.id], mensagem: 'Os horários dos shows se sobrepõem.' });
+        continue;
+      }
+      // Ida para o show seguinte acontecendo durante o show anterior.
+      const conflito = b.s.deslocamentos.some((d) => {
+        const saida = minutosDe(d.saida);
+        return saida < b.i.ini && saida < a.i.fim && minutosDe(d.chegada) > a.i.ini;
+      });
+      if (conflito) {
+        alertas.push({
+          tipo: 'deslocamento',
+          eventoIds: [a.s.id, b.s.id],
+          mensagem: 'O deslocamento para o show seguinte sai antes de o anterior terminar.',
+        });
+      }
+    }
+  }
+  return alertas;
+}
+
+/** Formato padrão das listas: 05/12 - Nome do show */
+export function rotuloEvento(e: { data: string; nome: string }): string {
+  return `${e.data.slice(8, 10)}/${e.data.slice(5, 7)} - ${e.nome}`;
+}

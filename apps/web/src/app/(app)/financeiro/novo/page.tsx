@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { FORMAS_PAGAMENTO, hojeEmSaoPaulo, listarCaixas, listarCartoes, listarCategorias, listarContas, NOMES_FORMA } from '@djboss/financeiro';
+import { showsParaLancamento } from '@djboss/eventos';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
 import { exigirModulo } from '@/lib/sessao';
@@ -16,12 +17,15 @@ export default async function PaginaNovo({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const pedida = String(sp.repeticao ?? '') as Repeticao;
   const modo = (['despesa', 'receita', 'transferencia'] as Modo[]).includes(sp.tipo as Modo) ? (sp.tipo as Modo) : 'despesa';
-  const [caixas, contas, cartoes, categorias] = await Promise.all([
+  const hoje = hojeEmSaoPaulo();
+  const [caixas, contas, cartoes, categorias, shows] = await Promise.all([
     listarCaixas(db(), acesso),
     listarContas(db(), acesso),
     listarCartoes(db(), acesso),
     listarCategorias(db(), acesso),
+    showsParaLancamento(db(), acesso, hoje),
   ]);
+  const evento = typeof sp.evento === 'string' && shows.some((s) => s.id === sp.evento) ? sp.evento : undefined;
 
   return (
     <>
@@ -36,7 +40,7 @@ export default async function PaginaNovo({ searchParams }: { searchParams: Promi
         ) : (
           <FormularioLancamento
             usuarioId={acesso.usuarioId}
-            hoje={hojeEmSaoPaulo()}
+            hoje={hoje}
             modoInicial={modo}
             repeticaoInicial={REPETICOES.includes(pedida) ? pedida : 'unica'}
             caixas={caixas.map((c) => ({ id: c.id, nome: c.nome }))}
@@ -44,6 +48,8 @@ export default async function PaginaNovo({ searchParams }: { searchParams: Promi
             cartoes={cartoes.map((c) => ({ id: c.id, apelido: c.apelido, caixaId: c.caixaId, diaFechamento: c.diaFechamento }))}
             categorias={categorias}
             formas={FORMAS_PAGAMENTO.map((f) => ({ valor: f, texto: NOMES_FORMA[f] }))}
+            shows={shows}
+            eventoInicial={evento}
           />
         )}
       </div>

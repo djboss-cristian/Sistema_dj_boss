@@ -1,6 +1,6 @@
 # Fase 2: Financeiro (resumo)
 
-Status: **concluída, aguardando aprovação do dono** (02/12/2026). Plano: `plano-fase-2.md`.
+Status: **concluída e aprovada pelo dono** (02/12/2026). Plano: `plano-fase-2.md`.
 
 ## O que foi feito
 
