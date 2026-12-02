@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Db } from '@djboss/db';
 import { caixa, cartao, conta } from '@djboss/db/schema';
 import { executarComo, exigir, type Acesso } from '@djboss/core';
+import { validar } from './validar';
 
 export type Caixa = typeof caixa.$inferSelect;
 export type Conta = typeof conta.$inferSelect;
@@ -39,12 +40,6 @@ export const esquemaCartao = z.object({
   diaVencimento: dia('Dia de vencimento'),
 });
 
-/** Converte erro de validação em mensagem simples, em português. */
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new Error(r.error.issues.map((i) => i.message).join(' '));
-  return r.data;
-}
 
 const soAtivos = (coluna: AnyPgColumn, incluirInativos?: boolean): SQL | undefined =>
   incluirInativos ? undefined : eq(coluna, true);

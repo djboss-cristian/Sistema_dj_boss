@@ -1,0 +1,317 @@
+import { eq, sql, type SQL } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Db } from '@djboss/db';
+import { categoria, orcamento } from '@djboss/db/schema';
+import { executarComo, exigir, type Acesso } from '@djboss/core';
+import { mesDe, somarDias, somarMeses } from './regras';
+import { validar } from './validar';
+
+/** db.execute devolve linhas em formatos diferentes no PGlite e no postgres-js. */
+async function linhas<T>(db: Db, consulta: SQL): Promise<T[]> {
+  const r = (await db.execute(consulta)) as unknown as T[] | { rows: T[] };
+  return Array.isArray(r) ? r : r.rows;
+}
+
+/**
+ * Efeito de cada lançamento no caixa. Regra da fatura: compra no cartão não mexe no caixa;
+ * quem tira o dinheiro é o pagamento da fatura. Pendente de valor e cancelado não contam.
+ */
+const MOVIMENTOS = sql`
+  select caixa_id, status, data_pagamento, vencimento,
+    case
+      when tipo = 'receita' then valor_centavos
+      when tipo = 'despesa' and cartao_id is null then -valor_centavos
+      when tipo in ('pagamento_fatura', 'transferencia') then -valor_centavos
+      else 0
+    end as valor
+  from lancamento
+  where status <> 'cancelado' and valor_centavos is not null
+  union all
+  select caixa_destino_id, status, data_pagamento, vencimento, valor_centavos
+  from lancamento
+  where tipo = 'transferencia' and status <> 'cancelado'
+`;
+
+export interface SaldoCaixa {
+  caixaId: string;
+  nome: string;
+  tipo: 'operacional_pj' | 'pessoal_pf' | 'reserva';
+  saldoCentavos: number;
+}
+
+/** Saldo realizado de cada caixa: só o que foi pago ou recebido. */
+export async function saldosPorCaixa(db: Db, acesso: Acesso): Promise<SaldoCaixa[]> {
+  exigir(acesso, 'financeiro', 'ver');
+  const r = await linhas<{ id: string; nome: string; tipo: SaldoCaixa['tipo']; saldo: string | number }>(
+    db,
+    sql`select c.id, c.nome, c.tipo, coalesce(sum(m.valor) filter (where m.status = 'pago'), 0) as saldo
+        from caixa c left join (${MOVIMENTOS}) m on m.caixa_id = c.id
+        where c.ativo
+        group by c.id, c.nome, c.tipo, c.criado_em
+        order by c.criado_em`,
+  );
+  return r.map((x) => ({ caixaId: x.id, nome: x.nome, tipo: x.tipo, saldoCentavos: Number(x.saldo) }));
+}
+
+export interface CustoMensal {
+  mes: string;
+  totalCentavos: number;
+  pendentesDeValor: number;
+  porCategoria: { categoriaId: string; nome: string; totalCentavos: number; pendentes: number }[];
+}
+
+/**
+ * Custo do mês por competência: todas as despesas, inclusive as compras no cartão.
+ * Pagamento de fatura e transferência nunca são despesa. Pendente de valor só é contado à parte.
+ */
+export async function custoMensal(db: Db, acesso: Acesso, mes: string): Promise<CustoMensal> {
+  exigir(acesso, 'financeiro', 'ver');
+  const m = mesDe(mes);
+  const r = await linhas<{ categoria_id: string; nome: string; total: string | number; pendentes: string | number }>(
+    db,
+    sql`select l.categoria_id, c.nome,
+          coalesce(sum(l.valor_centavos), 0) as total,
+          count(*) filter (where l.valor_centavos is null) as pendentes
+        from lancamento l join categoria c on c.id = l.categoria_id
+        where l.tipo = 'despesa' and l.status <> 'cancelado' and l.competencia = ${m}
+        group by l.categoria_id, c.nome
+        order by total desc, c.nome`,
+  );
+  const porCategoria = r.map((x) => ({
+    categoriaId: x.categoria_id,
+    nome: x.nome,
+    totalCentavos: Number(x.total),
+    pendentes: Number(x.pendentes),
+  }));
+  return {
+    mes: m,
+    totalCentavos: porCategoria.reduce((s, c) => s + c.totalCentavos, 0),
+    pendentesDeValor: porCategoria.reduce((s, c) => s + c.pendentes, 0),
+    porCategoria,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Fluxo de caixa
+// ---------------------------------------------------------------------------
+
+/** Faturas de cartão ainda sem pagamento: o total delas sai do caixa no vencimento. */
+const FATURAS_ABERTAS = sql`
+  select f.id, k.caixa_id, k.apelido, f.mes_referencia, f.vencimento, sum(l.valor_centavos) as total
+  from fatura f
+  join cartao k on k.id = f.cartao_id
+  join lancamento l on l.fatura_id = f.id and l.status <> 'cancelado'
+  where not exists (
+    select 1 from lancamento p where p.fatura_paga_id = f.id and p.status <> 'cancelado'
+  )
+  group by f.id, k.caixa_id, k.apelido, f.mes_referencia, f.vencimento
+`;
+
+export interface MesFluxo {
+  mes: string;
+  entradasRealizadas: number;
+  saidasRealizadas: number;
+  entradasPrevistas: number;
+  saidasPrevistas: number;
+  saldoFinal: number;
+}
+
+export interface FluxoDeCaixa {
+  caixaId: string;
+  saldoInicialCentavos: number;
+  meses: MesFluxo[];
+}
+
+/**
+ * Fluxo de caixa mês a mês: realizado (pela data de pagamento) e projetado (pelo vencimento).
+ * O que está atrasado entra na projeção do mês atual. Pendente de valor não entra.
+ */
+export async function fluxoDeCaixa(
+  db: Db,
+  acesso: Acesso,
+  opcoes: { caixaId: string; de: string; ate: string; hoje: string },
+): Promise<FluxoDeCaixa> {
+  exigir(acesso, 'financeiro', 'ver');
+  const de = mesDe(opcoes.de);
+  const ate = mesDe(opcoes.ate);
+  const mesAtual = mesDe(opcoes.hoje);
+
+  const movimentos = await linhas<{ status: string; data_pagamento: string | null; vencimento: string; valor: string | number }>(
+    db,
+    sql`select status, data_pagamento::text, vencimento::text, valor from (${MOVIMENTOS}) m
+        where m.caixa_id = ${opcoes.caixaId} and m.valor <> 0`,
+  );
+  const faturas = await linhas<{ vencimento: string; total: string | number }>(
+    db,
+    sql`select vencimento::text, total from (${FATURAS_ABERTAS}) f where f.caixa_id = ${opcoes.caixaId}`,
+  );
+
+  const realizados = movimentos
+    .filter((m) => m.status === 'pago' && m.data_pagamento)
+    .map((m) => ({ mes: mesDe(m.data_pagamento!), valor: Number(m.valor) }));
+  const mesEfetivo = (vencimento: string) => (mesDe(vencimento) < mesAtual ? mesAtual : mesDe(vencimento));
+  const previstos = [
+    ...movimentos.filter((m) => m.status === 'previsto').map((m) => ({ mes: mesEfetivo(m.vencimento), valor: Number(m.valor) })),
+    ...faturas.map((f) => ({ mes: mesEfetivo(f.vencimento), valor: -Number(f.total) })),
+  ];
+
+  const soma = (lista: { mes: string; valor: number }[], filtro: (m: string) => boolean, sinal: 1 | -1) =>
+    lista.filter((x) => filtro(x.mes) && Math.sign(x.valor) === sinal).reduce((s, x) => s + Math.abs(x.valor), 0);
+
+  const saldoInicialCentavos =
+    realizados.filter((x) => x.mes < de).reduce((s, x) => s + x.valor, 0) +
+    previstos.filter((x) => x.mes < de).reduce((s, x) => s + x.valor, 0);
+
+  const meses: MesFluxo[] = [];
+  let saldo = saldoInicialCentavos;
+  for (let m = de; m <= ate; m = somarMeses(m, 1)) {
+    const noMes = (x: string) => x === m;
+    const linha = {
+      mes: m,
+      entradasRealizadas: soma(realizados, noMes, 1),
+      saidasRealizadas: soma(realizados, noMes, -1),
+      entradasPrevistas: soma(previstos, noMes, 1),
+      saidasPrevistas: soma(previstos, noMes, -1),
+    };
+    saldo += linha.entradasRealizadas - linha.saidasRealizadas + linha.entradasPrevistas - linha.saidasPrevistas;
+    meses.push({ ...linha, saldoFinal: saldo });
+  }
+  return { caixaId: opcoes.caixaId, saldoInicialCentavos, meses };
+}
+
+// ---------------------------------------------------------------------------
+// Orçamento
+// ---------------------------------------------------------------------------
+
+/** Define o limite mensal da categoria. Sem valor, a categoria fica sem orçamento. */
+export async function definirOrcamento(db: Db, acesso: Acesso, categoriaId: string, limiteCentavos: number | null): Promise<void> {
+  exigir(acesso, 'financeiro', 'editar');
+  const limite = validar(z.number().int().positive('Informe um limite maior que zero.').nullable(), limiteCentavos);
+  await executarComo(db, acesso.usuarioId, async (tx) => {
+    const [cat] = await tx.select().from(categoria).where(eq(categoria.id, categoriaId));
+    if (!cat || cat.tipo !== 'despesa') throw new Error('Orçamento só vale para categoria de despesa.');
+    if (limite == null) {
+      await tx.delete(orcamento).where(eq(orcamento.categoriaId, categoriaId));
+      return;
+    }
+    await tx
+      .insert(orcamento)
+      .values({ categoriaId, limiteMensalCentavos: limite, atualizadoPor: acesso.usuarioId })
+      .onConflictDoUpdate({
+        target: orcamento.categoriaId,
+        set: { limiteMensalCentavos: limite, atualizadoPor: acesso.usuarioId, atualizadoEm: new Date() },
+      });
+  });
+}
+
+export interface AlertaOrcamento {
+  categoriaId: string;
+  nome: string;
+  limiteCentavos: number;
+  gastoCentavos: number;
+  /** Percentual inteiro do limite já gasto. */
+  percentual: number;
+  atingido: boolean;
+}
+
+/** Gasto do mês de cada categoria com orçamento. Atingido quando o gasto chega ao limite. */
+export async function alertasDeOrcamento(db: Db, acesso: Acesso, mes: string): Promise<AlertaOrcamento[]> {
+  exigir(acesso, 'financeiro', 'ver');
+  const m = mesDe(mes);
+  const r = await linhas<{ categoria_id: string; nome: string; limite: string | number; gasto: string | number }>(
+    db,
+    sql`select o.categoria_id, c.nome, o.limite_mensal_centavos as limite,
+          coalesce((select sum(l.valor_centavos) from lancamento l
+                    where l.categoria_id = o.categoria_id and l.tipo = 'despesa'
+                      and l.status <> 'cancelado' and l.competencia = ${m}), 0) as gasto
+        from orcamento o join categoria c on c.id = o.categoria_id`,
+  );
+  return r
+    .map((x) => {
+      const limiteCentavos = Number(x.limite);
+      const gastoCentavos = Number(x.gasto);
+      return {
+        categoriaId: x.categoria_id,
+        nome: x.nome,
+        limiteCentavos,
+        gastoCentavos,
+        percentual: Math.floor((gastoCentavos * 100) / limiteCentavos),
+        atingido: gastoCentavos >= limiteCentavos,
+      };
+    })
+    .sort((a, b) => b.percentual - a.percentual || a.nome.localeCompare(b.nome));
+}
+
+// ---------------------------------------------------------------------------
+// Painel do dia
+// ---------------------------------------------------------------------------
+
+export interface ItemAPagar {
+  id: string;
+  tipo: 'lancamento' | 'fatura';
+  descricao: string;
+  vencimento: string;
+  valorCentavos: number;
+}
+
+export interface ResumoPainel {
+  pagarAtrasadas: ItemAPagar[];
+  pagarProximas: ItemAPagar[];
+  receberAtrasadas: ItemAPagar[];
+  receberProximas: ItemAPagar[];
+  itensSemValor: number;
+  orcamentosAtingidos: AlertaOrcamento[];
+}
+
+const ordenar = (a: ItemAPagar, b: ItemAPagar) => a.vencimento.localeCompare(b.vencimento) || a.descricao.localeCompare(b.descricao);
+
+/** O que o painel do dia mostra: contas atrasadas e dos próximos 7 dias, itens sem valor e orçamento. */
+export async function resumoDoPainel(db: Db, acesso: Acesso, hoje: string): Promise<ResumoPainel> {
+  exigir(acesso, 'financeiro', 'ver');
+  const limite = somarDias(hoje, 7);
+  const abertos = await linhas<{ id: string; tipo: string; descricao: string; vencimento: string; valor: string | number }>(
+    db,
+    sql`select id, tipo, descricao, vencimento::text, valor_centavos as valor from lancamento
+        where status = 'previsto' and valor_centavos is not null and cartao_id is null
+          and tipo in ('receita', 'despesa') and vencimento <= ${limite}`,
+  );
+  const faturas = await linhas<{ id: string; apelido: string; mes_referencia: string; vencimento: string; total: string | number }>(
+    db,
+    sql`select id, apelido, mes_referencia::text, vencimento::text, total from (${FATURAS_ABERTAS}) f where f.vencimento <= ${limite}`,
+  );
+  const [semValor] = await linhas<{ n: string | number }>(
+    db,
+    sql`select count(*) as n from lancamento
+        where tipo = 'despesa' and status <> 'cancelado' and valor_centavos is null and competencia <= ${mesDe(hoje)}`,
+  );
+
+  const itens: (ItemAPagar & { receber: boolean })[] = [
+    ...abertos.map((l) => ({
+      id: l.id,
+      tipo: 'lancamento' as const,
+      descricao: l.descricao,
+      vencimento: l.vencimento,
+      valorCentavos: Number(l.valor),
+      receber: l.tipo === 'receita',
+    })),
+    ...faturas.map((f) => ({
+      id: f.id,
+      tipo: 'fatura' as const,
+      descricao: `Fatura ${f.apelido} ${f.mes_referencia.slice(5, 7)}/${f.mes_referencia.slice(0, 4)}`,
+      vencimento: f.vencimento,
+      valorCentavos: Number(f.total),
+      receber: false,
+    })),
+  ];
+  const sem = ({ receber: _r, ...i }: ItemAPagar & { receber: boolean }): ItemAPagar => i;
+  const atrasado = (i: ItemAPagar) => i.vencimento < hoje;
+
+  return {
+    pagarAtrasadas: itens.filter((i) => !i.receber && atrasado(i)).map(sem).sort(ordenar),
+    pagarProximas: itens.filter((i) => !i.receber && !atrasado(i)).map(sem).sort(ordenar),
+    receberAtrasadas: itens.filter((i) => i.receber && atrasado(i)).map(sem).sort(ordenar),
+    receberProximas: itens.filter((i) => i.receber && !atrasado(i)).map(sem).sort(ordenar),
+    itensSemValor: Number(semValor?.n ?? 0),
+    orcamentosAtingidos: (await alertasDeOrcamento(db, acesso, hoje)).filter((a) => a.atingido),
+  };
+}

@@ -1,0 +1,196 @@
+import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Db } from '@djboss/db';
+import { caixa, categoria, configuracao, despesaModelo, subcategoria } from '@djboss/db/schema';
+import { executarComo, exigir, type Acesso } from '@djboss/core';
+import { atualizarValorRecorrente, criarDespesaRecorrente } from './recorrentes';
+import { hojeEmSaoPaulo, mesDe } from './regras';
+import { validar } from './validar';
+
+/** Dia de vencimento usado enquanto o dono não informa o real. */
+export const DIA_PADRAO = 10;
+
+type ItemBase = { chave: string; rotulo: string; ajuda?: string };
+export type DefinicaoItem =
+  | (ItemBase & { tipo: 'escolha'; opcoes: { valor: string; texto: string }[]; aPreencher?: string[] })
+  | (ItemBase & { tipo: 'texto'; padrao?: string })
+  | (ItemBase & { tipo: 'valor_mensal'; descricao: string; categoria: string; subcategoria?: string; referencia?: string })
+  | (ItemBase & { tipo: 'marcador'; padrao: { boaBp: number; ressalvaBp: number } });
+
+/** Itens da tela de Configuração (financeiro.md). */
+export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
+  {
+    chave: 'regime_tributario',
+    rotulo: 'Regime tributário',
+    tipo: 'escolha',
+    opcoes: [
+      { valor: 'mei', texto: 'MEI' },
+      { valor: 'simples_nacional', texto: 'Simples Nacional' },
+      { valor: 'lucro_presumido', texto: 'Lucro Presumido' },
+      { valor: 'nao_definido', texto: 'Ainda não definido' },
+    ],
+    aPreencher: ['nao_definido'],
+    ajuda: 'O teto anual do MEI deve ser verificado com o contador. O sistema não calcula imposto: o imposto é um lançamento com o valor informado pelo contador.',
+  },
+  { chave: 'contador', rotulo: 'Contador', tipo: 'valor_mensal', descricao: 'Contador', categoria: 'Administrativo', subcategoria: 'Contador' },
+  { chave: 'internet', rotulo: 'Internet', tipo: 'valor_mensal', descricao: 'Internet', categoria: 'Administrativo', subcategoria: 'Internet' },
+  { chave: 'starlink', rotulo: 'Starlink', tipo: 'valor_mensal', descricao: 'Starlink', categoria: 'Administrativo', subcategoria: 'Starlink' },
+  { chave: 'operadora', rotulo: 'Operadora', tipo: 'valor_mensal', descricao: 'Operadora', categoria: 'Administrativo', subcategoria: 'Operadora' },
+  {
+    chave: 'ajuda_aluguel',
+    rotulo: 'Ajuda de aluguel',
+    tipo: 'valor_mensal',
+    descricao: 'Ajuda de aluguel',
+    categoria: 'Administrativo',
+    subcategoria: 'Ajuda de aluguel',
+    referencia: 'Referência: R$ 500 por mês.',
+  },
+  { chave: 'pro_labore', rotulo: 'Pró-labore', tipo: 'valor_mensal', descricao: 'Pró-labore', categoria: 'Pró-labore', ajuda: 'Valor a definir.' },
+  {
+    chave: 'reserva_empresarial',
+    rotulo: 'Reserva empresarial: onde fica',
+    tipo: 'escolha',
+    opcoes: [
+      { valor: 'aplicacao_cnpj', texto: 'Aplicação dentro do CNPJ' },
+      { valor: 'conta_pj_separada', texto: 'Conta PJ separada' },
+    ],
+  },
+  {
+    chave: 'marcador_simulador',
+    rotulo: 'Limites do marcador do simulador',
+    tipo: 'marcador',
+    padrao: { boaBp: 6000, ressalvaBp: 5000 },
+    ajuda: 'Margem a partir do primeiro limite: vale a pena. Entre os dois: com ressalva. Abaixo do segundo: não vale.',
+  },
+  { chave: 'nome_documentos', rotulo: 'Nome para documentos', tipo: 'texto', padrao: 'Christian André' },
+  { chave: 'nome_exibicao', rotulo: 'Nome de exibição', tipo: 'texto', padrao: 'DJ Boss' },
+];
+
+export interface ItemConfiguracao {
+  chave: string;
+  rotulo: string;
+  tipo: DefinicaoItem['tipo'];
+  definicao: DefinicaoItem;
+  valor: unknown;
+  status: 'a_preencher' | 'preenchido';
+  atualizadoEm: Date | null;
+}
+
+const definicao = (chave: string) => {
+  const d = ITENS_CONFIGURACAO.find((i) => i.chave === chave);
+  if (!d) throw new Error('Item de configuração desconhecido.');
+  return d;
+};
+
+export async function itensDeConfiguracao(db: Db, acesso: Acesso): Promise<ItemConfiguracao[]> {
+  exigir(acesso, 'financeiro', 'ver');
+  const gravados = await db.select().from(configuracao);
+  return ITENS_CONFIGURACAO.map((d) => {
+    const g = gravados.find((x) => x.chave === d.chave);
+    const padrao = d.tipo === 'texto' ? d.padrao : d.tipo === 'marcador' ? d.padrao : undefined;
+    return {
+      chave: d.chave,
+      rotulo: d.rotulo,
+      tipo: d.tipo,
+      definicao: d,
+      valor: g ? g.valor : (padrao ?? null),
+      status: g ? g.status : padrao !== undefined ? 'preenchido' : 'a_preencher',
+      atualizadoEm: g?.atualizadoEm ?? null,
+    };
+  });
+}
+
+async function idsDaCategoria(tx: Db, nome: string, sub?: string) {
+  const [cat] = await tx.select().from(categoria).where(and(eq(categoria.nome, nome), eq(categoria.tipo, 'despesa')));
+  if (!cat) throw new Error(`Categoria ${nome} não encontrada. Crie as categorias padrão antes.`);
+  const [s] = sub
+    ? await tx.select().from(subcategoria).where(and(eq(subcategoria.categoriaId, cat.id), eq(subcategoria.nome, sub)))
+    : [];
+  return { categoriaId: cat.id, subcategoriaId: s?.id ?? null };
+}
+
+/**
+ * Cria, uma vez, as despesas fixas que a Configuração alimenta (contador, internet...), sem valor:
+ * elas aparecem como "pendente de valor" até o dono preencher.
+ */
+export async function garantirConfiguracaoInicial(db: Db, acesso: Acesso, opcoes: { hoje?: string } = {}): Promise<void> {
+  exigir(acesso, 'financeiro', 'editar');
+  const hoje = opcoes.hoje ?? hojeEmSaoPaulo();
+  const [pj] = await db.select().from(caixa).where(and(eq(caixa.tipo, 'operacional_pj'), eq(caixa.ativo, true)));
+  if (!pj) throw new Error('Crie o caixa Operacional PJ antes.');
+  for (const d of ITENS_CONFIGURACAO) {
+    if (d.tipo !== 'valor_mensal') continue;
+    const [existe] = await db.select().from(despesaModelo).where(eq(despesaModelo.chaveConfiguracao, d.chave));
+    if (existe) continue;
+    const ids = await idsDaCategoria(db, d.categoria, d.subcategoria);
+    await criarDespesaRecorrente(
+      db,
+      acesso,
+      {
+        tipo: 'fixa_mensal',
+        descricao: d.descricao,
+        ...ids,
+        caixaId: pj.id,
+        formaPagamento: 'boleto',
+        valorCentavos: null,
+        diaVencimento: DIA_PADRAO,
+        inicio: mesDe(hoje),
+        chaveConfiguracao: d.chave,
+      },
+      { hoje },
+    );
+  }
+}
+
+const esquemas = {
+  valor_mensal: z.object({
+    valorCentavos: z.number().int().positive('Informe um valor maior que zero.').nullable(),
+    dia: z.number().int().min(1, 'Dia de vencimento: de 1 a 31.').max(31, 'Dia de vencimento: de 1 a 31.'),
+  }),
+  marcador: z
+    .object({ boaBp: z.number().int().min(1).max(10000), ressalvaBp: z.number().int().min(1).max(10000) })
+    .refine((v) => v.boaBp > v.ressalvaBp, 'O limite de "vale a pena" precisa ser maior que o de "com ressalva".'),
+  texto: z.string().trim().min(1, 'Preencha o campo.'),
+};
+
+/** Salva um item da Configuração. Valor mensal também atualiza a despesa fixa e seus pendentes. */
+export async function salvarConfiguracao(
+  db: Db,
+  acesso: Acesso,
+  chave: string,
+  valor: unknown,
+  opcoes: { hoje?: string } = {},
+): Promise<void> {
+  exigir(acesso, 'financeiro', 'editar');
+  const d = definicao(chave);
+  let gravar: unknown;
+  let status: 'a_preencher' | 'preenchido' = 'preenchido';
+
+  if (d.tipo === 'escolha') {
+    const v = validar(z.enum(d.opcoes.map((o) => o.valor) as [string, ...string[]], 'Escolha uma das opções.'), valor);
+    gravar = v;
+    if (d.aPreencher?.includes(v)) status = 'a_preencher';
+  } else if (d.tipo === 'valor_mensal') {
+    const v = validar(esquemas.valor_mensal, valor);
+    gravar = v;
+    if (v.valorCentavos == null) status = 'a_preencher';
+    const [modelo] = await db.select().from(despesaModelo).where(eq(despesaModelo.chaveConfiguracao, chave));
+    if (!modelo) await garantirConfiguracaoInicial(db, acesso, opcoes);
+    const [m] = await db.select().from(despesaModelo).where(eq(despesaModelo.chaveConfiguracao, chave));
+    await atualizarValorRecorrente(db, acesso, m!.id, v.valorCentavos, { hoje: opcoes.hoje, dia: v.dia });
+  } else if (d.tipo === 'marcador') {
+    gravar = validar(esquemas.marcador, valor);
+  } else {
+    gravar = validar(esquemas.texto, valor);
+  }
+
+  await executarComo(db, acesso.usuarioId, async (tx) => {
+    await tx
+      .insert(configuracao)
+      .values({ chave, valor: gravar, status, atualizadoPor: acesso.usuarioId })
+      .onConflictDoUpdate({
+        target: configuracao.chave,
+        set: { valor: gravar, status, atualizadoPor: acesso.usuarioId, atualizadoEm: new Date() },
+      });
+  });
+}

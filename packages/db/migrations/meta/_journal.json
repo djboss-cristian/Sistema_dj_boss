@@ -22,6 +22,20 @@
       "when": 1796221477609,
       "tag": "0002_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796233121272,
+      "tag": "0003_financeiro",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796233123898,
+      "tag": "0004_financeiro_regras",
+      "breakpoints": true
     }
   ]
 }

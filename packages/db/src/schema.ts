@@ -1,9 +1,13 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   bigserial,
   boolean,
   check,
+  date,
+  index,
   integer,
+  uniqueIndex,
   jsonb,
   pgEnum,
   pgTable,
@@ -24,6 +28,30 @@ export const moduloEnum = pgEnum('modulo', ['financeiro', 'crm', 'eventos', 'pro
 export const nivelEnum = pgEnum('nivel', ['nenhum', 'ver', 'editar']);
 export const tipoCaixaEnum = pgEnum('tipo_caixa', ['operacional_pj', 'pessoal_pf', 'reserva']);
 export const statusConfigEnum = pgEnum('status_config', ['a_preencher', 'preenchido']);
+export const tipoLancamentoEnum = pgEnum('tipo_lancamento', ['receita', 'despesa', 'transferencia', 'pagamento_fatura']);
+/** Atrasado e pendente de valor não são gravados: são calculados (vencimento passado; valor vazio). */
+export const statusLancamentoEnum = pgEnum('status_lancamento', ['previsto', 'pago', 'cancelado']);
+export const formaPagamentoEnum = pgEnum('forma_pagamento', [
+  'pix',
+  'boleto',
+  'transferencia_bancaria',
+  'dinheiro',
+  'cartao_debito',
+  'cartao_credito',
+  'debito_automatico',
+]);
+export const tipoCategoriaEnum = pgEnum('tipo_categoria', ['receita', 'despesa']);
+export const tipoDespesaEnum = pgEnum('tipo_despesa', [
+  'fixa_mensal',
+  'fixa_prazo',
+  'parcelada',
+  'balao_anual',
+  'por_evento',
+  'eventual',
+]);
+
+/** Dinheiro sempre em centavos inteiros (bigint). Nunca float. */
+const centavos = (coluna: string) => bigint(coluna, { mode: 'number' });
 
 const criadoEm = (coluna = 'criado_em') => timestamp(coluna, { withTimezone: true }).notNull().defaultNow();
 
@@ -171,3 +199,234 @@ export const transferenciaCarteira = pgTable('transferencia_carteira', {
   motivo: text('motivo').notNull(),
   criadoEm: criadoEm(),
 });
+
+// ---------------------------------------------------------------------------
+// Financeiro (Fase 2): categorias, despesas recorrentes, faturas e lançamentos
+// ---------------------------------------------------------------------------
+
+export const categoria = pgTable(
+  'categoria',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nome: text('nome').notNull(),
+    tipo: tipoCategoriaEnum('tipo').notNull(),
+    ativo: boolean('ativo').notNull().default(true),
+    criadoEm: criadoEm(),
+  },
+  (t) => [unique().on(t.nome, t.tipo)],
+);
+
+export const subcategoria = pgTable(
+  'subcategoria',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    categoriaId: uuid('categoria_id').notNull().references(() => categoria.id),
+    nome: text('nome').notNull(),
+    ativo: boolean('ativo').notNull().default(true),
+    criadoEm: criadoEm(),
+  },
+  (t) => [unique().on(t.categoriaId, t.nome)],
+);
+
+/**
+ * Despesa recorrente ou parcelada: o modelo gera os lançamentos de cada mês.
+ * Valor vazio = pendente de valor (os lançamentos gerados ficam fora dos totais).
+ */
+export const despesaModelo = pgTable(
+  'despesa_modelo',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tipo: tipoDespesaEnum('tipo').notNull(),
+    descricao: text('descricao').notNull(),
+    categoriaId: uuid('categoria_id').notNull().references(() => categoria.id),
+    subcategoriaId: uuid('subcategoria_id').references(() => subcategoria.id),
+    caixaId: uuid('caixa_id').notNull().references(() => caixa.id),
+    contaId: uuid('conta_id').references(() => conta.id),
+    cartaoId: uuid('cartao_id').references(() => cartao.id),
+    formaPagamento: formaPagamentoEnum('forma_pagamento').notNull(),
+    /** Fixa e balão: valor de cada vencimento (balão: total do ano). Parcelada: valor total. */
+    valorCentavos: centavos('valor_centavos'),
+    diaVencimento: integer('dia_vencimento').notNull(),
+    /** Balão anual: mês do primeiro vencimento do ano (1 a 12). */
+    mesVencimento: integer('mes_vencimento'),
+    /** Primeiro mês de competência (sempre dia 1). */
+    inicio: date('inicio', { mode: 'string' }).notNull(),
+    /** Último mês (fixa com prazo). */
+    termino: date('termino', { mode: 'string' }),
+    /** Parcelada: número de parcelas. Balão: em quantas vezes o balão é pago. */
+    numeroParcelas: integer('numero_parcelas'),
+    /** Item da tela de Configuração que alimenta este valor (contador, internet...). */
+    chaveConfiguracao: text('chave_configuracao').unique(),
+    ativo: boolean('ativo').notNull().default(true),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('despesa_modelo_valor', sql`${t.valorCentavos} is null or ${t.valorCentavos} > 0`),
+    check('despesa_modelo_dia', sql`${t.diaVencimento} between 1 and 31`),
+    check('despesa_modelo_mes', sql`${t.mesVencimento} is null or ${t.mesVencimento} between 1 and 12`),
+    check('despesa_modelo_parcelas', sql`${t.numeroParcelas} is null or ${t.numeroParcelas} between 1 and 120`),
+    check('despesa_modelo_conta_ou_cartao', sql`${t.contaId} is null or ${t.cartaoId} is null`),
+  ],
+);
+
+/** Fatura de um cartão em um mês. Só existe para agrupar compras e receber um único pagamento. */
+export const fatura = pgTable(
+  'fatura',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    cartaoId: uuid('cartao_id').notNull().references(() => cartao.id),
+    /** Mês em que a fatura fecha (sempre dia 1). */
+    mesReferencia: date('mes_referencia', { mode: 'string' }).notNull(),
+    fechamento: date('fechamento', { mode: 'string' }).notNull(),
+    vencimento: date('vencimento', { mode: 'string' }).notNull(),
+    criadoEm: criadoEm(),
+  },
+  (t) => [unique().on(t.cartaoId, t.mesReferencia)],
+);
+
+export const lancamento = pgTable(
+  'lancamento',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tipo: tipoLancamentoEnum('tipo').notNull(),
+    status: statusLancamentoEnum('status').notNull().default('previsto'),
+    tipoDespesa: tipoDespesaEnum('tipo_despesa'),
+    categoriaId: uuid('categoria_id').references(() => categoria.id),
+    subcategoriaId: uuid('subcategoria_id').references(() => subcategoria.id),
+    descricao: text('descricao').notNull(),
+    /** Vazio = pendente de valor: não entra em totais, saldos nem projeções. */
+    valorCentavos: centavos('valor_centavos'),
+    competencia: date('competencia', { mode: 'string' }).notNull(),
+    vencimento: date('vencimento', { mode: 'string' }).notNull(),
+    dataPagamento: date('data_pagamento', { mode: 'string' }),
+    caixaId: uuid('caixa_id').notNull().references(() => caixa.id),
+    contaId: uuid('conta_id').references(() => conta.id),
+    /** Transferência: caixa e conta que recebem. */
+    caixaDestinoId: uuid('caixa_destino_id').references(() => caixa.id),
+    contaDestinoId: uuid('conta_destino_id').references(() => conta.id),
+    /**
+     * Compra no cartão: o cartão e a fatura (uma compra pertence a uma só fatura).
+     * O vencimento da compra é o da fatura; ela vira "paga" quando a fatura é paga.
+     */
+    cartaoId: uuid('cartao_id').references(() => cartao.id),
+    dataCompra: date('data_compra', { mode: 'string' }),
+    faturaId: uuid('fatura_id').references(() => fatura.id),
+    /** Pagamento de fatura: qual fatura ele quita. */
+    faturaPagaId: uuid('fatura_paga_id').references(() => fatura.id),
+    formaPagamento: formaPagamentoEnum('forma_pagamento').notNull(),
+    /** Receita: contratante. */
+    clienteId: uuid('cliente_id').references(() => cliente.id),
+    despesaModeloId: uuid('despesa_modelo_id').references(() => despesaModelo.id),
+    parcelaNumero: integer('parcela_numero'),
+    parcelaTotal: integer('parcela_total'),
+    /** Gerada no aparelho: o reenvio do mesmo lançamento offline não duplica. */
+    chaveOffline: text('chave_offline').unique(),
+    observacoes: text('observacoes'),
+    motivoCancelamento: text('motivo_cancelamento'),
+    canceladoEm: timestamp('cancelado_em', { withTimezone: true }),
+    canceladoPor: uuid('cancelado_por').references(() => usuario.id),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+    atualizadoPor: uuid('atualizado_por').references(() => usuario.id),
+    atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
+  },
+  (t) => [
+    check('lancamento_valor_positivo', sql`${t.valorCentavos} is null or ${t.valorCentavos} > 0`),
+    check(
+      'lancamento_pendente_so_despesa',
+      sql`${t.valorCentavos} is not null or (${t.tipo} = 'despesa' and ${t.cartaoId} is null)`,
+    ),
+    check(
+      'lancamento_pago_completo',
+      sql`${t.status} <> 'pago' or (${t.valorCentavos} is not null and ${t.dataPagamento} is not null)`,
+    ),
+    check(
+      'lancamento_cancelado_com_motivo',
+      sql`${t.status} <> 'cancelado' or length(trim(coalesce(${t.motivoCancelamento}, ''))) > 0`,
+    ),
+    check(
+      'lancamento_transferencia',
+      sql`(${t.tipo} = 'transferencia') = (${t.caixaDestinoId} is not null) and (${t.caixaDestinoId} is null or ${t.caixaDestinoId} <> ${t.caixaId})`,
+    ),
+    check('lancamento_pagamento_fatura', sql`(${t.tipo} = 'pagamento_fatura') = (${t.faturaPagaId} is not null)`),
+    check(
+      'lancamento_compra_cartao',
+      sql`(${t.cartaoId} is null) = (${t.faturaId} is null) and (${t.cartaoId} is null) = (${t.dataCompra} is null) and (${t.cartaoId} is null or (${t.tipo} = 'despesa' and ${t.formaPagamento} = 'cartao_credito'))`,
+    ),
+    check('lancamento_conta_ou_cartao', sql`${t.contaId} is null or ${t.cartaoId} is null`),
+    check(
+      'lancamento_categoria',
+      sql`${t.tipo} in ('transferencia', 'pagamento_fatura') or ${t.categoriaId} is not null`,
+    ),
+    /** Regra da fatura: no máximo um pagamento ativo por fatura. */
+    uniqueIndex('lancamento_um_pagamento_por_fatura')
+      .on(t.faturaPagaId)
+      .where(sql`${t.faturaPagaId} is not null and ${t.status} <> 'cancelado'`),
+    /** O modelo nunca gera duas vezes o mesmo mês. */
+    uniqueIndex('lancamento_modelo_competencia')
+      .on(t.despesaModeloId, t.competencia)
+      .where(sql`${t.despesaModeloId} is not null`),
+    index('lancamento_vencimento').on(t.vencimento),
+    index('lancamento_competencia').on(t.competencia),
+    index('lancamento_fatura').on(t.faturaId),
+  ],
+);
+
+/** Divisão de uma despesa entre integrantes da equipe, por percentual ou valor fixo. */
+export const lancamentoDivisao = pgTable(
+  'lancamento_divisao',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    lancamentoId: uuid('lancamento_id').notNull().references(() => lancamento.id),
+    integrante: text('integrante').notNull(),
+    /** Percentual em pontos-base: 10000 = 100%. */
+    percentualBp: integer('percentual_bp'),
+    valorCentavos: centavos('valor_centavos'),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('divisao_um_criterio', sql`(${t.percentualBp} is null) <> (${t.valorCentavos} is null)`),
+    check('divisao_percentual', sql`${t.percentualBp} is null or ${t.percentualBp} between 1 and 10000`),
+    check('divisao_valor', sql`${t.valorCentavos} is null or ${t.valorCentavos} > 0`),
+  ],
+);
+
+/** Limite mensal de gastos por categoria. */
+export const orcamento = pgTable(
+  'orcamento',
+  {
+    categoriaId: uuid('categoria_id').primaryKey().references(() => categoria.id),
+    limiteMensalCentavos: centavos('limite_mensal_centavos').notNull(),
+    atualizadoPor: uuid('atualizado_por').references(() => usuario.id),
+    atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('orcamento_limite', sql`${t.limiteMensalCentavos} > 0`)],
+);
+
+/** Comprovante: o arquivo fica no armazenamento privado; aqui só o endereço interno. */
+export const anexo = pgTable('anexo', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  lancamentoId: uuid('lancamento_id').notNull().references(() => lancamento.id),
+  caminho: text('caminho').notNull().unique(),
+  nomeArquivo: text('nome_arquivo').notNull(),
+  tipoMime: text('tipo_mime').notNull(),
+  tamanhoBytes: integer('tamanho_bytes').notNull(),
+  criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+  criadoEm: criadoEm(),
+});
+
+export const etiqueta = pgTable('etiqueta', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  nome: text('nome').notNull().unique(),
+  criadoEm: criadoEm(),
+});
+
+export const lancamentoEtiqueta = pgTable(
+  'lancamento_etiqueta',
+  {
+    lancamentoId: uuid('lancamento_id').notNull().references(() => lancamento.id),
+    etiquetaId: uuid('etiqueta_id').notNull().references(() => etiqueta.id),
+  },
+  (t) => [primaryKey({ columns: [t.lancamentoId, t.etiquetaId] })],
+);

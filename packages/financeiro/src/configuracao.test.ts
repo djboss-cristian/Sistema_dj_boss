@@ -1,0 +1,60 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AcessoNegado } from '@djboss/core';
+import { montarCenario } from './teste-apoio';
+import { custoMensal, garantirConfiguracaoInicial, itensDeConfiguracao, listarLancamentos, salvarConfiguracao } from './index';
+
+let c: Awaited<ReturnType<typeof montarCenario>>;
+const hoje = '2026-12-02';
+beforeAll(async () => {
+  c = await montarCenario();
+  await garantirConfiguracaoInicial(c.db, c.dono, { hoje });
+});
+afterAll(() => c.fechar());
+
+const item = async (chave: string) => (await itensDeConfiguracao(c.db, c.leitor)).find((i) => i.chave === chave)!;
+
+describe('configuração', () => {
+  it('lista cada item com status; limites e nomes já vêm preenchidos', async () => {
+    expect(await item('contador')).toMatchObject({ status: 'a_preencher', tipo: 'valor_mensal' });
+    expect(await item('regime_tributario')).toMatchObject({ status: 'a_preencher' });
+    expect(await item('marcador_simulador')).toMatchObject({ status: 'preenchido', valor: { boaBp: 6000, ressalvaBp: 5000 } });
+    expect(await item('nome_documentos')).toMatchObject({ status: 'preenchido', valor: 'Christian André' });
+    expect(await item('nome_exibicao')).toMatchObject({ status: 'preenchido', valor: 'DJ Boss' });
+  });
+
+  it('itens sem valor viram lançamentos pendentes de valor (uma vez só)', async () => {
+    await garantirConfiguracaoInicial(c.db, c.dono, { hoje });
+    const dezembro = await listarLancamentos(c.db, c.dono, { mes: '2026-12-01', hoje });
+    const pendentes = dezembro.filter((l) => l.statusExibido === 'pendente_valor').map((l) => l.descricao).sort();
+    expect(pendentes).toEqual(['Ajuda de aluguel', 'Contador', 'Internet', 'Operadora', 'Pró-labore', 'Starlink']);
+  });
+
+  it('preencher o valor mensal atualiza os pendentes e o status', async () => {
+    const antes = await custoMensal(c.db, c.dono, '2027-01-01');
+    await salvarConfiguracao(c.db, c.financeiro, 'contador', { valorCentavos: 70000, dia: 15 }, { hoje });
+    expect(await item('contador')).toMatchObject({ status: 'preenchido', valor: { valorCentavos: 70000, dia: 15 } });
+    const janeiro = await listarLancamentos(c.db, c.dono, { mes: '2027-01-01', hoje });
+    expect(janeiro.find((l) => l.descricao === 'Contador')).toMatchObject({ valorCentavos: 70000, vencimento: '2027-01-15' });
+    expect((await custoMensal(c.db, c.dono, '2027-01-01')).totalCentavos).toBe(antes.totalCentavos + 70000);
+  });
+
+  it('regime "ainda não definido" continua a preencher; os outros ficam preenchidos', async () => {
+    await salvarConfiguracao(c.db, c.financeiro, 'regime_tributario', 'nao_definido', { hoje });
+    expect((await item('regime_tributario')).status).toBe('a_preencher');
+    await salvarConfiguracao(c.db, c.financeiro, 'regime_tributario', 'simples_nacional', { hoje });
+    expect(await item('regime_tributario')).toMatchObject({ status: 'preenchido', valor: 'simples_nacional' });
+  });
+
+  it('recusa valores inválidos', async () => {
+    await expect(salvarConfiguracao(c.db, c.financeiro, 'regime_tributario', 'outro', { hoje })).rejects.toThrow();
+    await expect(
+      salvarConfiguracao(c.db, c.financeiro, 'marcador_simulador', { boaBp: 4000, ressalvaBp: 5000 }, { hoje }),
+    ).rejects.toThrow(/maior/);
+    await expect(salvarConfiguracao(c.db, c.financeiro, 'chave_inexistente', 'x', { hoje })).rejects.toThrow();
+  });
+
+  it('só quem edita o financeiro altera', async () => {
+    await expect(salvarConfiguracao(c.db, c.leitor, 'contador', { valorCentavos: 1, dia: 1 }, { hoje })).rejects.toThrow(AcessoNegado);
+    await expect(itensDeConfiguracao(c.db, c.vendedor)).rejects.toThrow(AcessoNegado);
+  });
+});
