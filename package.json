@@ -1,0 +1,30 @@
+{
+  "name": "dj-boss",
+  "private": true,
+  "type": "module",
+  "description": "Sistema de gestão da operação artística de DJ Boss",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -b",
+    "dev": "npm run dev -w @djboss/web",
+    "build": "npm run build -w @djboss/web",
+    "db:generate": "npm run generate -w @djboss/db",
+    "db:migrate": "npm run migrate -w @djboss/db",
+    "db:seed": "npm run seed -w @djboss/db"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
