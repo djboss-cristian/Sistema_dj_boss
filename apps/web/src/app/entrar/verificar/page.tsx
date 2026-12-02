@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Campo } from '@/components/formulario';
 import { supabaseNavegador } from '@/lib/supabase/navegador';
 import { registrarAparelhoAtual } from '../acoes';
@@ -7,6 +7,15 @@ import { registrarAparelhoAtual } from '../acoes';
 export default function PaginaVerificar() {
   const [erro, setErro] = useState('');
   const [enviando, setEnviando] = useState(false);
+
+  useEffect(() => {
+    // Sem app autenticador cadastrado não há código a pedir: vai para o QR.
+    supabaseNavegador()
+      .auth.mfa.listFactors()
+      .then(({ data }) => {
+        if (!data?.totp?.length) window.location.replace('/entrar/configurar-2fa');
+      });
+  }, []);
 
   async function verificar(dados: FormData) {
     setErro('');

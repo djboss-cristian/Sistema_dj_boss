@@ -17,16 +17,19 @@ export function FormularioEntrar({ sairAntes }: { sairAntes: boolean }) {
   async function entrar(dados: FormData) {
     setErro('');
     setEnviando(true);
-    const { error } = await supabaseNavegador().auth.signInWithPassword({
+    const supabase = supabaseNavegador();
+    const { error } = await supabase.auth.signInWithPassword({
       email: String(dados.get('email') ?? '').trim(),
       password: String(dados.get('senha') ?? ''),
     });
-    setEnviando(false);
     if (error) {
+      setEnviando(false);
       setErro('E-mail ou senha incorretos.');
       return;
     }
-    router.replace('/entrar/verificar');
+    // Já tem app autenticador cadastrado: pede o código. Senão, mostra o QR.
+    const { data: nivel } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    router.replace(nivel?.nextLevel === 'aal2' ? '/entrar/verificar' : '/entrar/configurar-2fa');
   }
 
   return (

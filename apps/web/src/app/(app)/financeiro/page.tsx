@@ -79,7 +79,7 @@ export default async function PaginaFinanceiro() {
               <Escolha rotulo="Caixa" nome="caixaId" opcoes={opcoesCaixa} />
               <Campo rotulo="Banco" nome="banco" required />
               <Campo rotulo="Nome da conta" nome="apelido" placeholder="Ex.: Conta PJ principal" required />
-              <Campo rotulo="4 últimos dígitos" nome="ultimosDigitos" inputMode="numeric" maxLength={4} pattern="[0-9]{4}" required ajuda="Nunca digite o número completo." />
+              <Campo rotulo="4 últimos dígitos" nome="ultimosDigitos" inputMode="numeric" pattern="[0-9]{4}" title="Só os 4 últimos dígitos" required ajuda="Nunca digite o número completo." />
             </Formulario>
           </section>
           <section className="painel">
@@ -89,7 +89,7 @@ export default async function PaginaFinanceiro() {
               <Escolha rotulo="Caixa" nome="caixaId" opcoes={opcoesCaixa} />
               <Campo rotulo="Nome do cartão" nome="apelido" placeholder="Ex.: Cartão PJ" required />
               <Campo rotulo="Bandeira" nome="bandeira" required />
-              <Campo rotulo="4 últimos dígitos" nome="ultimosDigitos" inputMode="numeric" maxLength={4} pattern="[0-9]{4}" required ajuda="Nunca digite o número completo." />
+              <Campo rotulo="4 últimos dígitos" nome="ultimosDigitos" inputMode="numeric" pattern="[0-9]{4}" title="Só os 4 últimos dígitos" required ajuda="Nunca digite o número completo." />
               <div className="grid grid-cols-2 gap-3">
                 <Campo rotulo="Dia de fechamento" nome="diaFechamento" type="number" min={1} max={31} required />
                 <Campo rotulo="Dia de vencimento" nome="diaVencimento" type="number" min={1} max={31} required />

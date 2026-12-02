@@ -1,6 +1,5 @@
 'use client';
-import { useActionState, useEffect, useRef } from 'react';
-import { useFormStatus } from 'react-dom';
+import { startTransition, useActionState, useEffect, useRef } from 'react';
 
 type Resultado = { erro?: string; ok?: string };
 type Acao = (anterior: Resultado, dados: FormData) => Promise<Resultado>;
@@ -23,18 +22,26 @@ export function Formulario({
   limparAoSalvar?: boolean;
   className?: string;
 }) {
-  const [estado, enviar] = useActionState(acao, {});
+  const [estado, enviar, enviando] = useActionState(acao, {});
   const ref = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     if (estado.ok && limparAoSalvar) ref.current?.reset();
   }, [estado, limparAoSalvar]);
 
+  // Envio por onSubmit (e não por action) para o React não limpar os campos
+  // quando o servidor recusa: a pessoa corrige só o que estava errado.
+  function aoEnviar(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const dados = new FormData(e.currentTarget);
+    startTransition(() => enviar(dados));
+  }
+
   return (
-    <form ref={ref} action={enviar} className={className ?? 'grid gap-4'}>
+    <form ref={ref} onSubmit={aoEnviar} className={className ?? 'grid gap-4'}>
       {children}
       <div className="grid gap-2">
-        <Enviar rotulo={rotulo} rotuloEnviando={rotuloEnviando} variante={variante} />
+        <Enviar rotulo={rotulo} rotuloEnviando={rotuloEnviando} variante={variante} enviando={enviando} />
         <p aria-live="polite" className="min-h-5 text-sm">
           {estado.erro && <span className="font-semibold text-vermelho">{estado.erro}</span>}
           {estado.ok && !estado.erro && <span className="font-semibold text-pasto">{estado.ok}</span>}
@@ -44,8 +51,17 @@ export function Formulario({
   );
 }
 
-function Enviar({ rotulo, rotuloEnviando, variante }: { rotulo: string; rotuloEnviando: string; variante: string }) {
-  const { pending } = useFormStatus();
+function Enviar({
+  rotulo,
+  rotuloEnviando,
+  variante,
+  enviando: pending,
+}: {
+  rotulo: string;
+  rotuloEnviando: string;
+  variante: string;
+  enviando: boolean;
+}) {
   const classe = variante === 'perigo' ? 'botao-perigo' : variante === 'secundario' ? 'botao-secundario' : 'botao-principal';
   return (
     <button type="submit" disabled={pending} className={`${classe} w-full sm:w-auto`}>
