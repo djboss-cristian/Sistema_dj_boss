@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#7a3f22"/>
+  <rect x="28" y="28" width="456" height="456" rx="90" fill="none" stroke="#c59a2b" stroke-width="8" stroke-dasharray="22 14"/>
+  <text x="256" y="312" text-anchor="middle" font-family="Georgia, serif" font-weight="700" font-size="200" fill="#fbf4e6">DB</text>
+</svg>

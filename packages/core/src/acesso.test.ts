@@ -11,6 +11,7 @@ import {
   desligarUsuario,
   exigir,
   itensDoMenu,
+  listarUsuarios,
   type Acesso,
 } from './index';
 
@@ -147,6 +148,19 @@ describe('delegação', () => {
     const desta = registros.filter((r) => (r.depois as { usuario_id?: string } | null)?.usuario_id === vend.usuarioId);
     expect(desta.length).toBeGreaterThan(0);
     expect(desta.every((r) => r.usuarioId === dono.usuarioId)).toBe(true);
+  });
+
+  it('o administrador lista as pessoas com as permissões de cada uma', async () => {
+    const vend = await novo('vendedor', 'lista@exemplo.test');
+    const lista = await listarUsuarios(db, dono);
+    const daLista = lista.find((u) => u.id === vend.usuarioId)!;
+    expect(daLista).toMatchObject({ email: 'lista@exemplo.test', papel: 'vendedor', ativo: true });
+    expect(daLista.niveis).toEqual(vend.niveis);
+  });
+
+  it('quem não é administrador não lista pessoas', async () => {
+    const fin = await novo('financeiro', 'lista2@exemplo.test');
+    await expect(listarUsuarios(db, fin)).rejects.toThrow(AcessoNegado);
   });
 
   it('só o dono cria usuários', async () => {

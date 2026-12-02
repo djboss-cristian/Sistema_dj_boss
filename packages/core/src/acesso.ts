@@ -163,6 +163,27 @@ async function gravarPermissao(
   await tx.insert(delegacao).values({ usuarioId, modulo, nivelAnterior: anterior, nivelNovo: nivel, concedidoPor });
 }
 
+export interface PessoaComPermissoes {
+  id: string;
+  nome: string;
+  email: string;
+  papel: Papel;
+  ativo: boolean;
+  niveis: Record<Modulo, Nivel>;
+}
+
+/** Lista de pessoas para a tela Usuários e permissões (só administrador). */
+export async function listarUsuarios(db: Db, ator: Acesso): Promise<PessoaComPermissoes[]> {
+  exigirAdministrador(ator);
+  const pessoas = await db.select().from(usuario).orderBy(usuario.nome);
+  return Promise.all(
+    pessoas.map(async (p) => {
+      const a = await carregarAcesso(db, p.id);
+      return { id: p.id, nome: p.nome, email: p.email, papel: p.papel, ativo: p.ativo, niveis: a.niveis };
+    }),
+  );
+}
+
 /** Desligamento imediato: a pessoa perde todo o acesso na próxima requisição. */
 export async function desligarUsuario(db: Db, ator: Acesso, usuarioId: string): Promise<void> {
   exigirAdministrador(ator);

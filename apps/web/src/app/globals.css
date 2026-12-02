@@ -1,26 +1,140 @@
 @import "tailwindcss";
 
+/*
+  DJ Boss: sistema de design único.
+  Couro (ação principal), pasto (confirmação), dourado (destaque), palha (fundo).
+  Status fixos: verde confirmado, amarelo reserva, vermelho pendência, cinza cancelado.
+*/
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --fundo: #f2f3ea;
+  --superficie: #fbfbf6;
+  --superficie-2: #e8eadc;
+  --texto: #2b2520;
+  --texto-suave: #675d53;
+  --borda: #d6d5c3;
+  --couro: #7a3f22;
+  --couro-forte: #5f2f18;
+  --sobre-couro: #fbf4e6;
+  --pasto: #3e6b3a;
+  --dourado: #c59a2b;
+  --status-verde: #2f7d4a;
+  --status-amarelo: #c9940f;
+  --status-vermelho: #b23a2e;
+  --status-cinza: #8a8580;
+  --foco: #c59a2b;
+  color-scheme: light;
+}
+
+:root[data-tema="escuro"] {
+  --fundo: #1f1a16;
+  --superficie: #2a231e;
+  --superficie-2: #342b24;
+  --texto: #efe7da;
+  --texto-suave: #b8ab9a;
+  --borda: #4a3e34;
+  --couro: #c27a4f;
+  --couro-forte: #d68f63;
+  --sobre-couro: #1f1a16;
+  --pasto: #7fb276;
+  --dourado: #e0b84a;
+  --status-verde: #5fae78;
+  --status-amarelo: #e5b53a;
+  --status-vermelho: #e07a6d;
+  --status-cinza: #a29c95;
+  color-scheme: dark;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-fundo: var(--fundo);
+  --color-superficie: var(--superficie);
+  --color-superficie-2: var(--superficie-2);
+  --color-texto: var(--texto);
+  --color-texto-suave: var(--texto-suave);
+  --color-borda: var(--borda);
+  --color-couro: var(--couro);
+  --color-couro-forte: var(--couro-forte);
+  --color-sobre-couro: var(--sobre-couro);
+  --color-pasto: var(--pasto);
+  --color-dourado: var(--dourado);
+  --color-verde: var(--status-verde);
+  --color-amarelo: var(--status-amarelo);
+  --color-vermelho: var(--status-vermelho);
+  --color-cinza: var(--status-cinza);
+  --font-titulo: var(--fonte-titulo);
+  --font-sans: var(--fonte-texto);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  background: var(--fundo);
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--fundo);
+  color: var(--texto);
+  font-family: var(--fonte-texto), system-ui, sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+
+h1, h2, h3 {
+  font-family: var(--fonte-titulo), Georgia, serif;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+:focus-visible {
+  outline: 3px solid var(--foco);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* A assinatura visual: pesponto de couro, em dourado. Usado só no cabeçalho e no botão principal. */
+@utility costura {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 5px;
+    border: 1.5px dashed color-mix(in srgb, var(--dourado) 75%, transparent);
+    border-radius: inherit;
+    pointer-events: none;
+  }
+}
+
+@utility botao {
+  @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60;
+}
+
+@layer components {
+  .botao-principal {
+    @apply botao costura bg-couro text-sobre-couro hover:bg-couro-forte;
+  }
+  .botao-secundario {
+    @apply botao border border-borda bg-superficie text-texto hover:bg-superficie-2;
+  }
+  .botao-perigo {
+    @apply botao border border-vermelho/40 bg-transparent text-vermelho hover:bg-vermelho/10;
+  }
+  .campo {
+    @apply block w-full min-h-12 rounded-lg border border-borda bg-superficie px-3 text-base text-texto placeholder:text-texto-suave/70;
+  }
+  .rotulo {
+    @apply mb-1 block text-sm font-semibold text-texto;
+  }
+  .ajuda {
+    @apply text-sm text-texto-suave;
+  }
+  .painel {
+    @apply rounded-2xl border border-borda bg-superficie p-4 sm:p-5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

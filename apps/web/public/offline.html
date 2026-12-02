@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sem conexão · DJ Boss</title>
+  <style>
+    :root { --fundo:#f2f3ea; --texto:#2b2520; --suave:#675d53; --couro:#7a3f22; --sobre:#fbf4e6; }
+    @media (prefers-color-scheme: dark) { :root { --fundo:#1f1a16; --texto:#efe7da; --suave:#b8ab9a; --couro:#c27a4f; --sobre:#1f1a16; } }
+    body { margin:0; min-height:100dvh; display:grid; place-items:center; background:var(--fundo); color:var(--texto); font:17px/1.55 system-ui, sans-serif; padding:24px; box-sizing:border-box; }
+    main { max-width:28rem; }
+    h1 { font-family: Georgia, serif; font-size:1.75rem; margin:0 0 .5rem; }
+    p { color:var(--suave); margin:0 0 1.25rem; }
+    button { min-height:48px; padding:0 20px; border:0; border-radius:12px; background:var(--couro); color:var(--sobre); font:600 1rem system-ui, sans-serif; cursor:pointer; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Sem conexão</h1>
+    <p>O DJ Boss precisa de internet para abrir esta tela. Assim que a conexão voltar, toque em Tentar de novo.</p>
+    <button type="button" onclick="location.reload()">Tentar de novo</button>
+  </main>
+</body>
+</html>
