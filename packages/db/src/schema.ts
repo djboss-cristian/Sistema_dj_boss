@@ -25,7 +25,7 @@ export const nivelEnum = pgEnum('nivel', ['nenhum', 'ver', 'editar']);
 export const tipoCaixaEnum = pgEnum('tipo_caixa', ['operacional_pj', 'pessoal_pf', 'reserva']);
 export const statusConfigEnum = pgEnum('status_config', ['a_preencher', 'preenchido']);
 
-const criadoEm = () => timestamp('criado_em', { withTimezone: true }).notNull().defaultNow();
+const criadoEm = (coluna = 'criado_em') => timestamp(coluna, { withTimezone: true }).notNull().defaultNow();
 
 // ---------------------------------------------------------------------------
 // Acesso
@@ -50,7 +50,7 @@ export const permissaoModulo = pgTable(
     modulo: moduloEnum('modulo').notNull(),
     nivel: nivelEnum('nivel').notNull(),
     concedidoPor: uuid('concedido_por').references(() => usuario.id),
-    concedidoEm: criadoEm(),
+    concedidoEm: criadoEm('concedido_em'),
   },
   (t) => [primaryKey({ columns: [t.usuarioId, t.modulo] })],
 );
@@ -73,7 +73,7 @@ export const dispositivo = pgTable(
     usuarioId: uuid('usuario_id').notNull().references(() => usuario.id),
     identificador: text('identificador').notNull(),
     descricao: text('descricao'),
-    primeiroAcesso: criadoEm(),
+    primeiroAcesso: criadoEm('primeiro_acesso'),
     ultimoAcesso: timestamp('ultimo_acesso', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique().on(t.usuarioId, t.identificador)],

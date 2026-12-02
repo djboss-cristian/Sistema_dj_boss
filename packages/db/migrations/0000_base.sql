@@ -82,7 +82,7 @@ CREATE TABLE "dispositivo" (
 	"usuario_id" uuid NOT NULL,
 	"identificador" text NOT NULL,
 	"descricao" text,
-	"criado_em" timestamp with time zone DEFAULT now() NOT NULL,
+	"primeiro_acesso" timestamp with time zone DEFAULT now() NOT NULL,
 	"ultimo_acesso" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "dispositivo_usuario_id_identificador_unique" UNIQUE("usuario_id","identificador")
 );
@@ -92,7 +92,7 @@ CREATE TABLE "permissao_modulo" (
 	"modulo" "modulo" NOT NULL,
 	"nivel" "nivel" NOT NULL,
 	"concedido_por" uuid,
-	"criado_em" timestamp with time zone DEFAULT now() NOT NULL,
+	"concedido_em" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "permissao_modulo_usuario_id_modulo_pk" PRIMARY KEY("usuario_id","modulo")
 );
 --> statement-breakpoint

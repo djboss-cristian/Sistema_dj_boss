@@ -5,15 +5,22 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1796220935571,
+      "when": 1796221473531,
       "tag": "0000_base",
       "breakpoints": true
     },
     {
       "idx": 1,
       "version": "7",
-      "when": 1796220937631,
+      "when": 1796221475586,
       "tag": "0001_auditoria",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796221477609,
+      "tag": "0002_rls",
       "breakpoints": true
     }
   ]

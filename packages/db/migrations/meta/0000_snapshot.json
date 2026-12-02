@@ -1,5 +1,5 @@
 {
-  "id": "fd00a9b4-8bbb-4f9e-b0e5-b31332176ae9",
+  "id": "24ffb38d-46a0-4044-8d24-363d80230974",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -593,8 +593,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "criado_em": {
-          "name": "criado_em",
+        "primeiro_acesso": {
+          "name": "primeiro_acesso",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
@@ -669,8 +669,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "criado_em": {
-          "name": "criado_em",
+        "concedido_em": {
+          "name": "concedido_em",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
