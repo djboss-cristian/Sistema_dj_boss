@@ -1,0 +1,28 @@
+\# Pendências (perguntar ao dono, não decidir sozinho)
+
+
+
+1\. Imóvel de R$ 13.500: entra no custo fixo mensal da PJ? (Hoje entra no rateio.)
+
+2\. Número médio de shows por mês. Define o rateio.
+
+3\. Regime tributário: MEI, Simples Nacional ou Lucro Presumido. Verificar com contador o teto do MEI.
+
+4\. Faturamento real de 2026: os valores informados (R$ 200 mil a R$ 400 mil) não batem com a receita mensal informada (R$ 40 mil a R$ 60 mil). Não usar número algum até a conciliação com notas e extratos.
+
+5\. Valores de contador, internet, Starlink e operadora.
+
+6\. Pró-labore.
+
+7\. Reserva empresarial: aplicação no CNPJ ou conta PJ separada.
+
+8\. Agregador de Open Finance: comparar pelo menos dois antes de contratar.
+
+9\. Identificação do colaborador de R$ 2.500 e do responsável financeiro.
+
+10\. Modelo de contrato (.docx), quando o dono tiver.
+
+11\. Parecer jurídico sobre dados da agência (contatos de contratantes e casas) antes de qualquer importação.
+
+12\. Skills instaladas no Code (confirmar na Fase 0).
+

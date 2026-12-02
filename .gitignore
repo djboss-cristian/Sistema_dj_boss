@@ -1,0 +1,27 @@
+# Segredos: nunca versionar
+.env
+.env.*
+!.env.example
+
+# Dependências e builds
+node_modules/
+.next/
+dist/
+build/
+out/
+coverage/
+.turbo/
+.vercel/
+
+# Supabase local
+supabase/.temp/
+supabase/.branches/
+
+# Testes
+playwright-report/
+test-results/
+
+# Sistema
+.DS_Store
+Thumbs.db
+*.log
