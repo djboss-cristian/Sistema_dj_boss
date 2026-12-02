@@ -44,6 +44,17 @@
   color-scheme: dark;
 }
 
+/* Logo: versão preta no tema claro, branca no escuro. */
+.logo-tema-escuro {
+  display: none;
+}
+:root[data-tema="escuro"] .logo-tema-claro {
+  display: none;
+}
+:root[data-tema="escuro"] .logo-tema-escuro {
+  display: block;
+}
+
 @theme inline {
   --color-fundo: var(--fundo);
   --color-superficie: var(--superficie);

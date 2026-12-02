@@ -55,6 +55,9 @@ function textoDoPdf(bytes: Uint8Array): string {
   const partes: string[] = [];
   const re = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
   for (let m = re.exec(bruto); m; m = re.exec(bruto)) {
+    // Pixels do logo são binários, não texto: o dicionário logo antes do fluxo diz se é imagem.
+    const dicionario = bruto.slice(bruto.lastIndexOf('obj', m.index), m.index);
+    if (/\/Subtype \/Image/.test(dicionario)) continue;
     const dados = Buffer.from(m[1]!, 'latin1');
     try {
       partes.push(inflateSync(dados).toString('latin1'));
@@ -108,6 +111,12 @@ describe('PDF da versão do grupo', () => {
     expect(t).toContain('Chegar com 1 hora de anteced');
   });
 
+  it('tem o logo do DJ Boss no cabeçalho (imagem PNG)', async () => {
+    const bruto = Buffer.from(await gerarPdfGrupo(paraGrupo(fichaExemplo(null)))).toString('latin1');
+    expect(bruto).toMatch(/\/Subtype \/Image/);
+    expect(bruto).toMatch(/\/Width 1200/);
+  });
+
   it('nunca contém cachê nem valores, mesmo gerado por quem vê o cachê', async () => {
     const t = textoDoPdf(await gerarPdfGrupo(paraGrupo(fichaExemplo(1234567))));
     expect(t).not.toMatch(/cach|comiss|repasse|R\$|12\.345|1234567/i);
@@ -124,6 +133,12 @@ describe('.docx da ficha', () => {
     expect(xml).toContain('Confirmar reserva');
     expect(xml).toContain('rider-exemplo.pdf');
     expect(xml).not.toMatch(/Cachê/);
+  });
+
+  it('tem o logo do DJ Boss no cabeçalho', async () => {
+    const docx = await gerarDocx(fichaExemplo(null));
+    expect(arquivoDoDocx(docx, 'word/document.xml')).toContain('a:blip');
+    expect(Buffer.from(docx).toString('latin1')).toMatch(/word\/media\/[^"\s]+\.png/);
   });
 
   it('inclui o cachê só quando a ficha veio com ele (quem tem Financeiro)', async () => {

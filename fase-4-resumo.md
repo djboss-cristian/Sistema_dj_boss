@@ -7,7 +7,7 @@ Status: **aguardando aprovação do dono**. Plano e decisões: `plano-fase-4.md`
 ### Ficha do show
 - Uma ficha por show, criada na primeira vez que alguém a abre. Já nasce com nome, data, cidade, horário, casa e data de entrada vindos do show.
 - Seções, na ordem da especificação:
-  - cabeçalho (só o nome DJ Boss por enquanto, sem logo);
+  - cabeçalho com o logo do DJ Boss (sem logo de agência);
   - contatos de produção;
   - apresentação;
   - transporte;
@@ -78,9 +78,13 @@ Status: **aguardando aprovação do dono**. Plano e decisões: `plano-fase-4.md`
 - Corrigido durante a conferência: a moldura dos botões do PDF encostava no texto de cima; a mensagem da versão 1 falava em "link anterior" sem haver um.
 - Não conferido no navegador (coberto pelos testes): o acesso de vendedor e de Produção não escalada, porque exigiria entrar com outra conta.
 
+### Logo (enviado pelo dono em 02/12/2026)
+- Original guardado em `apps/web/public/marca/logo-original.webp`. Dele saíram duas versões recortadas, com fundo transparente: preta e branca, esta para o tema escuro.
+- O logo aparece no cabeçalho da ficha na tela, no PDF do grupo e no .docx. O nome "DJ Boss" passou para o rodapé do PDF.
+- Conferido: a ficha mostra o logo nos dois temas, e o PDF versão 3, baixado sem login, sai com o logo no cabeçalho. Testes: 214 de 214.
+
 ## Pendências
-1. **Logo do DJ Boss**: o cabeçalho da ficha e do PDF mostra só o nome. Quando o arquivo do logo chegar, ele entra no cabeçalho.
-2. Seguem abertas as pendências das fases anteriores (porta do banco, contratante ligado ao CRM na Fase 5, dados de teste no djboss-dev).
+1. Seguem abertas as pendências das fases anteriores (porta do banco, contratante ligado ao CRM na Fase 5, dados de teste no djboss-dev).
 
 ## Fica para outras fases
 - Ficha criada a partir do contrato do CRM (Fase 5).

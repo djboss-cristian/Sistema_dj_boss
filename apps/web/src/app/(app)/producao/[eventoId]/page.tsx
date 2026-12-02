@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { AcessoNegado, dataHora, tem } from '@djboss/core';
@@ -409,7 +410,10 @@ export default async function PaginaFicha({ params }: { params: Promise<{ evento
       {/* Cabeçalho da ficha */}
       <section className="painel mb-4 grid gap-4 md:grid-cols-[1fr_auto]" aria-label="Cabeçalho da ficha">
         <div>
-          <p className="text-2xl font-black tracking-tight text-couro">{f.nomeExibicao}</p>
+          <p className="mb-2">
+            <Image src="/marca/logo-preto.png" alt={f.nomeExibicao} width={1200} height={311} className="logo-tema-claro h-8 w-auto" priority />
+            <Image src="/marca/logo-branco.png" alt={f.nomeExibicao} width={1200} height={311} className="logo-tema-escuro h-8 w-auto" />
+          </p>
           <p className="text-lg font-bold">{f.show.nome}</p>
           <p className="text-texto-suave">
             {dataBR(f.show.data)}

@@ -4,10 +4,11 @@
  * - .docx editável: versão interna; leva o cachê só se a ficha veio com ele (quem tem Financeiro).
  */
 import { PDFDocument, PDFName, PDFString, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
-import { AlignmentType, Document, ExternalHyperlink, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
+import { AlignmentType, Document, ExternalHyperlink, HeadingLevel, ImageRun, Packer, Paragraph, TextRun } from 'docx';
 import { dataHora } from '@djboss/core';
 import { formatarReais } from '@djboss/financeiro';
 import type { FichaCompleta, FichaGrupo } from './ficha';
+import { LOGO_ALTURA, LOGO_LARGURA, LOGO_PNG_BASE64 } from './logo';
 import { dataBR, formatarTelefone, linkSite, linkWaze, linkWhatsApp, NOMES_STATUS_CAMPO } from './regras';
 
 type CampoDoc = FichaGrupo['secoes'][number]['campos'][number];
@@ -147,10 +148,12 @@ export async function gerarPdfGrupo(f: FichaGrupo): Promise<Uint8Array> {
   const fontes = { normal: await doc.embedFont(StandardFonts.Helvetica), negrito: await doc.embedFont(StandardFonts.HelveticaBold) };
   const p = new Pagina(doc, fontes);
 
-  // Cabeçalho: nome DJ Boss (sem logo de agência), show, data e cidade.
+  // Cabeçalho: logo do DJ Boss (sem logo de agência), show, data e cidade.
   p.page.drawRectangle({ x: 0, y: p.altura - 118, width: p.largura, height: 118, color: COR.faixa });
-  p.y = p.altura - 34;
-  p.escrever(f.nomeExibicao, { tamanho: 22, negrito: true, cor: COR.terra, espaco: 2 });
+  const logo = await doc.embedPng(Buffer.from(LOGO_PNG_BASE64, 'base64'));
+  const alturaLogo = 30;
+  p.page.drawImage(logo, { x: p.margem, y: p.altura - 26 - alturaLogo, width: (alturaLogo * LOGO_LARGURA) / LOGO_ALTURA, height: alturaLogo });
+  p.y = p.altura - 26 - alturaLogo - 8;
   p.escrever(f.show.nome, { tamanho: 15, negrito: true, espaco: 1 });
   const linhaShow = [dataBR(f.show.data), horarioDoShow(f.show), `${f.show.cidade}${f.show.uf ? `/${f.show.uf}` : ''}`, f.show.local]
     .filter(Boolean)
@@ -212,7 +215,7 @@ export async function gerarPdfGrupo(f: FichaGrupo): Promise<Uint8Array> {
   // Rodapé de cada página.
   const total = p.paginas.length;
   p.paginas.forEach((pg, i) => {
-    const t = seguro(`Versão do grupo, sem valores. Atualizada em ${dataHora(f.alteradoEm)}. Página ${i + 1} de ${total}.`);
+    const t = seguro(`${f.nomeExibicao}. Versão do grupo, sem valores. Atualizada em ${dataHora(f.alteradoEm)}. Página ${i + 1} de ${total}.`);
     pg.drawText(t, { x: p.margem, y: 22, size: 7.5, font: fontes.normal, color: COR.suave });
   });
   doc.catalog.set(PDFName.of('Lang'), PDFString.of('pt-BR'));
@@ -235,7 +238,16 @@ export async function gerarDocx(f: FichaCompleta): Promise<Uint8Array> {
     });
 
   const corpo: Paragraph[] = [
-    new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun({ text: f.nomeExibicao, bold: true })] }),
+    new Paragraph({
+      children: [
+        new ImageRun({
+          type: 'png',
+          data: Buffer.from(LOGO_PNG_BASE64, 'base64'),
+          transformation: { width: Math.round((40 * LOGO_LARGURA) / LOGO_ALTURA), height: 40 },
+          altText: { name: 'Logo', title: f.nomeExibicao, description: `Logo ${f.nomeExibicao}` },
+        }),
+      ],
+    }),
     new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun(f.show.nome)] }),
     p([dataBR(f.show.data), horarioDoShow(f.show), `${f.show.cidade}${f.show.uf ? `/${f.show.uf}` : ''}`, f.show.local].filter(Boolean).join('  •  ')),
   ];

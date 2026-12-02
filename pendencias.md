@@ -26,5 +26,5 @@
 
 12\. Skills instaladas no Code (confirmar na Fase 0).
 
-13\. Arquivo do logo do DJ Boss para o cabeçalho da ficha de produção e do PDF do grupo. (02/12/2026: por enquanto só o nome DJ Boss.)
+13\. ~~Arquivo do logo do DJ Boss para o cabeçalho da ficha de produção e do PDF do grupo.~~ **Respondida em 02/12/2026:** logo "BOSS" enviado pelo dono; está na ficha (tela), no PDF do grupo e no .docx.
 
