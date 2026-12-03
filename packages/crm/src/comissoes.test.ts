@@ -1,0 +1,157 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq, sql } from 'drizzle-orm';
+import { lancamento, permissaoModulo } from '@djboss/db/schema';
+import { AcessoNegado, carregarAcesso, definirPermissao, tem } from '@djboss/core';
+import { criarEvento, margemDoEvento } from '@djboss/eventos';
+import {
+  custoMensal,
+  dre,
+  faturasDoCartao,
+  fluxoDeCaixa,
+  listarCaixas,
+  listarCartoes,
+  listarContas,
+  listarLancamentos,
+  listarMetas,
+  resumoDoPainel,
+  saldosPorCaixa,
+  saudeDoCaixa,
+} from '@djboss/financeiro';
+import { mesAMes, previsaoDeCaixa, relatorioDoPeriodo } from '../../relatorios/src';
+import { montarCenario } from '../../eventos/src/teste-apoio';
+import { criarCliente } from './clientes';
+import { ajustarComissaoDaVenda, calcularComissao, definirComissaoPadrao, minhasVendas } from './comissoes';
+import { criarMetaVendedor, marcarMetaComemorada, minhasMetas } from './metas-vendedor';
+
+let c: Awaited<ReturnType<typeof montarCenario>>;
+let showMeu: string;
+let showOutro: string;
+const HOJE = '2027-03-20';
+
+beforeAll(async () => {
+  c = await montarCenario();
+  const casa = await criarCliente(c.db, c.vendedor, { nome: 'Casa Exemplo', cidade: 'Curitiba', uf: 'PR' });
+  const casaOutra = await criarCliente(c.db, c.vendedor2, { nome: 'Casa do Outro', cidade: 'Joinville', uf: 'SC' });
+  showMeu = await criarEvento(c.db, c.dono, { nome: 'Baile Exemplo', data: '2027-03-06', cidade: 'Curitiba', clienteId: casa, cacheCentavos: 1_000_000, status: 'verde' });
+  await criarEvento(c.db, c.dono, { nome: 'Festa Exemplo', data: '2027-01-15', cidade: 'Curitiba', clienteId: casa, cacheCentavos: 500_000, status: 'verde' });
+  await criarEvento(c.db, c.dono, { nome: 'Show Antigo Exemplo', data: '2026-06-10', cidade: 'Curitiba', clienteId: casa, cacheCentavos: 300_000, status: 'verde' });
+  showOutro = await criarEvento(c.db, c.dono, { nome: 'Show do Outro', data: '2027-03-07', cidade: 'Joinville', clienteId: casaOutra, cacheCentavos: 2_000_000, status: 'verde' });
+});
+afterAll(() => c.fechar());
+
+describe('cálculo da comissão', () => {
+  it('percentual: valor × %, arredondado ao centavo', () => {
+    expect(calcularComissao({ forma: 'percentual', valor: 1000 }, 1_000_000)).toBe(100_000); // 10% de R$ 10.000
+    expect(calcularComissao({ forma: 'percentual', valor: 750 }, 333_333)).toBe(25_000); // 7,5% de R$ 3.333,33
+  });
+
+  it('fixo: o mesmo valor por show, seja qual for o cachê', () => {
+    expect(calcularComissao({ forma: 'fixo', valor: 50_000 }, 1_000_000)).toBe(50_000);
+    expect(calcularComissao({ forma: 'fixo', valor: 50_000 }, 300_000)).toBe(50_000);
+  });
+});
+
+describe('minhas vendas', () => {
+  it('padrão do dono, ajuste por venda e totais do mês e do ano', async () => {
+    await definirComissaoPadrao(c.db, c.dono, c.vendedor.usuarioId, { forma: 'percentual', valor: 1000 });
+    await ajustarComissaoDaVenda(c.db, c.vendedor, showMeu, { forma: 'fixo', valor: 80_000 });
+
+    const r = await minhasVendas(c.db, c.vendedor, { periodo: 'tudo', hoje: HOJE });
+    expect(r.vendas.map((v) => [v.nome, v.valorCentavos, v.comissaoCentavos, v.ajustada])).toEqual([
+      ['Show Antigo Exemplo', 300_000, 30_000, false],
+      ['Festa Exemplo', 500_000, 50_000, false],
+      ['Baile Exemplo', 1_000_000, 80_000, true],
+    ]);
+    expect(r.totaisMes).toEqual({ shows: 1, vendidoCentavos: 1_000_000, comissaoCentavos: 80_000 });
+    expect(r.totaisAno).toEqual({ shows: 2, vendidoCentavos: 1_500_000, comissaoCentavos: 130_000 });
+  });
+
+  it('período de 3 meses deixa o histórico de fora', async () => {
+    const r = await minhasVendas(c.db, c.vendedor, { periodo: '3m', hoje: HOJE });
+    expect(r.vendas.map((v) => v.nome)).toEqual(['Festa Exemplo', 'Baile Exemplo']);
+  });
+
+  it('vendedor vê só a própria carteira e não ajusta venda de outro', async () => {
+    const meu = await minhasVendas(c.db, c.vendedor, { periodo: 'tudo', hoje: HOJE });
+    expect(meu.vendas.some((v) => v.eventoId === showOutro)).toBe(false);
+    const outro = await minhasVendas(c.db, c.vendedor2, { periodo: 'tudo', hoje: HOJE });
+    expect(outro.vendas.map((v) => v.eventoId)).toEqual([showOutro]);
+    await expect(ajustarComissaoDaVenda(c.db, c.vendedor, showOutro, { forma: 'fixo', valor: 1 })).rejects.toBeInstanceOf(AcessoNegado);
+  });
+
+  it('só o dono define a comissão padrão; percentual acima de 100% é recusado', async () => {
+    await expect(definirComissaoPadrao(c.db, c.vendedor, c.vendedor.usuarioId, { forma: 'percentual', valor: 5000 })).rejects.toBeInstanceOf(AcessoNegado);
+    await expect(ajustarComissaoDaVenda(c.db, c.vendedor, showMeu, { forma: 'percentual', valor: 10_001 })).rejects.toThrow(/100%/);
+  });
+
+  it('status das parcelas só aparece se o dono ligar', async () => {
+    const antes = await minhasVendas(c.db, c.vendedor, { periodo: 'tudo', hoje: HOJE });
+    expect(antes.vendas.every((v) => v.parcelas === null)).toBe(true);
+
+    await definirComissaoPadrao(c.db, c.dono, c.vendedor.usuarioId, { forma: 'percentual', valor: 1000, verPagamentos: true });
+    await c.db
+      .update(lancamento)
+      .set({ status: 'pago', dataPagamento: '2027-03-10' })
+      .where(and(eq(lancamento.eventoId, showMeu), eq(lancamento.origemEvento, 'cache')));
+    const depois = await minhasVendas(c.db, c.vendedor, { periodo: 'tudo', hoje: HOJE });
+    expect(depois.vendas.find((v) => v.eventoId === showMeu)!.parcelas).toEqual({ pagas: 1, total: 1 });
+  });
+});
+
+describe('metas do vendedor', () => {
+  it('o dono cria, o vendedor vê só as dele e a meta atingida vai para concluídas', async () => {
+    await expect(
+      criarMetaVendedor(c.db, c.vendedor, { vendedorId: c.vendedor.usuarioId, tipo: 'shows', alvo: 1, periodo: 'mensal', referencia: '2027-03' }),
+    ).rejects.toBeInstanceOf(AcessoNegado);
+    const feita = await criarMetaVendedor(c.db, c.dono, { vendedorId: c.vendedor.usuarioId, tipo: 'valor_vendido', alvo: 1_000_000, periodo: 'mensal', referencia: '2027-03-15' });
+    await criarMetaVendedor(c.db, c.dono, { vendedorId: c.vendedor.usuarioId, tipo: 'shows', alvo: 5, periodo: 'anual', referencia: '2027' });
+    await criarMetaVendedor(c.db, c.dono, { vendedorId: c.vendedor2.usuarioId, tipo: 'comissao', alvo: 100, periodo: 'mensal', referencia: '2027-03' });
+
+    const m = await minhasMetas(c.db, c.vendedor, HOJE);
+    expect(m.ativas.map((x) => [x.tipo, x.progresso, x.percentual])).toEqual([['shows', 2, 40]]);
+    expect(m.concluidas.map((x) => [x.id, x.comemorar])).toEqual([[feita, true]]);
+
+    await marcarMetaComemorada(c.db, c.vendedor, feita);
+    const depois = await minhasMetas(c.db, c.vendedor, HOJE);
+    expect(depois.concluidas[0]!.comemorar).toBe(false);
+  });
+});
+
+describe('vendedor nunca acessa o Financeiro do dono', () => {
+  const negado = (p: Promise<unknown>) => expect(p).rejects.toBeInstanceOf(AcessoNegado);
+
+  it('todas as funções financeiras respondem AcessoNegado', async () => {
+    const v = c.vendedor;
+    const caixa = c.caixas.pj;
+    await negado(saldosPorCaixa(c.db, v));
+    await negado(listarCaixas(c.db, v));
+    await negado(listarContas(c.db, v));
+    await negado(listarCartoes(c.db, v));
+    await negado(faturasDoCartao(c.db, v, c.cartaoPj));
+    await negado(listarLancamentos(c.db, v, {}));
+    await negado(fluxoDeCaixa(c.db, v, { caixaId: caixa, de: '2027-01-01', ate: '2027-03-01', hoje: HOJE }));
+    await negado(custoMensal(c.db, v, '2027-03-01'));
+    await negado(dre(c.db, v, { escopo: 'pj', de: null, ate: null }));
+    await negado(saudeDoCaixa(c.db, v, 'pj', HOJE));
+    await negado(resumoDoPainel(c.db, v, HOJE));
+    await negado(listarMetas(c.db, v));
+    await negado(margemDoEvento(c.db, v, showMeu));
+    await negado(relatorioDoPeriodo(c.db, v, { escopo: 'pj', granularidade: 'mes', referencia: HOJE }));
+    await negado(mesAMes(c.db, v, { escopo: 'pj', ate: HOJE }));
+    await negado(previsaoDeCaixa(c.db, v, { escopo: 'pj', hoje: HOJE }));
+  });
+
+  it('nem o dono consegue liberar: a permissão é recusada no servidor e no banco', async () => {
+    await expect(definirPermissao(c.db, c.dono, c.vendedor.usuarioId, 'financeiro', 'ver')).rejects.toBeInstanceOf(AcessoNegado);
+    await expect(
+      c.db.insert(permissaoModulo).values({ usuarioId: c.vendedor.usuarioId, modulo: 'financeiro', nivel: 'ver', concedidoPor: c.dono.usuarioId }),
+    ).rejects.toThrow();
+    const recarregado = await carregarAcesso(c.db, c.vendedor.usuarioId);
+    expect(recarregado.niveis.financeiro).toBe('nenhum');
+    expect(tem({ ...recarregado, niveis: { ...recarregado.niveis, financeiro: 'editar' } }, 'financeiro', 'ver')).toBe(false);
+  });
+
+  it('o banco também recusa transformar em vendedor quem tem Financeiro', async () => {
+    await expect(c.db.execute(sql`update usuario set papel = 'vendedor' where id = ${c.financeiro.usuarioId}`)).rejects.toThrow();
+  });
+});

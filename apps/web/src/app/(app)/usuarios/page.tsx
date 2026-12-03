@@ -2,9 +2,11 @@ import type { Metadata } from 'next';
 import { MODULOS, listarUsuarios, type Modulo } from '@djboss/core';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, CampoCodigo2FA, Escolha, Formulario } from '@/components/formulario';
+import { comissoesPadrao, metasDosVendedores, type ComissaoPadrao, type MetaCadastrada } from '@djboss/crm';
 import { db } from '@/lib/db';
+import { nomeDaMeta, quantiaDaMeta, valorDaRegraNoCampo } from '@/lib/comissao';
 import { exigirAdministradorOu404 } from '@/lib/sessao';
-import { adicionarPessoa, desligarPessoa, salvarPermissoes } from './acoes';
+import { adicionarPessoa, criarMetaDoVendedor, desligarPessoa, removerMetaDoVendedor, salvarComissaoPadrao, salvarPermissoes } from './acoes';
 
 export const metadata: Metadata = { title: 'Usuários e permissões' };
 
@@ -22,9 +24,99 @@ const NIVEIS = [
   { valor: 'editar', texto: 'Editar' },
 ];
 
+/** Comissão padrão, status de pagamento e metas de um vendedor. */
+function VendasDoVendedor({ usuarioId, padrao, metas }: { usuarioId: string; padrao: ComissaoPadrao; metas: MetaCadastrada[] }) {
+  return (
+    <details className="mt-4 border-t border-borda pt-3">
+      <summary className="cursor-pointer font-semibold">Comissão e metas</summary>
+      <div className="mt-3 grid gap-6 md:grid-cols-2">
+        <Formulario acao={salvarComissaoPadrao} rotulo="Salvar comissão" limparAoSalvar={false}>
+          <input type="hidden" name="usuarioId" value={usuarioId} />
+          <Escolha
+            rotulo="Forma da comissão"
+            nome="forma"
+            defaultValue={padrao.forma}
+            opcoes={[
+              { valor: 'percentual', texto: 'Percentual do valor vendido' },
+              { valor: 'fixo', texto: 'Valor fixo por show' },
+            ]}
+          />
+          <Campo
+            rotulo="Valor"
+            nome="valor"
+            inputMode="decimal"
+            required
+            defaultValue={valorDaRegraNoCampo(padrao)}
+            ajuda="Percentual: 10 ou 7,5. Fixo: em reais, por exemplo 500,00."
+          />
+          <label className="flex items-start gap-2">
+            <input type="checkbox" name="verPagamentos" value="sim" defaultChecked={padrao.verPagamentos} className="mt-1 h-5 w-5" />
+            <span>
+              Mostrar ao vendedor o status de pagamento das parcelas dos shows dele
+              <span className="ajuda block">Desligado, ele vê só valor vendido e comissão.</span>
+            </span>
+          </label>
+          <CampoCodigo2FA />
+        </Formulario>
+
+        <div>
+          <h3 className="font-bold">Metas</h3>
+          {metas.length === 0 ? (
+            <p className="ajuda mt-1">Nenhuma meta definida.</p>
+          ) : (
+            <ul className="mt-2 divide-y divide-borda">
+              {metas.map((m) => (
+                <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span className="text-sm">
+                    {nomeDaMeta(m)}: {quantiaDaMeta(m.tipo, m.alvo)}
+                    {m.concluida && <span className="font-semibold text-verde"> · atingida</span>}
+                  </span>
+                  <Formulario acao={removerMetaDoVendedor} rotulo="Remover" variante="secundario">
+                    <input type="hidden" name="metaId" value={m.id} />
+                  </Formulario>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="mt-3">
+            <Formulario acao={criarMetaDoVendedor} rotulo="Criar meta">
+              <input type="hidden" name="usuarioId" value={usuarioId} />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Escolha
+                  rotulo="Tipo"
+                  nome="tipo"
+                  opcoes={[
+                    { valor: 'valor_vendido', texto: 'Valor vendido' },
+                    { valor: 'comissao', texto: 'Comissão' },
+                    { valor: 'shows', texto: 'Número de shows' },
+                  ]}
+                />
+                <Campo rotulo="Alvo" nome="alvo" inputMode="decimal" required ajuda="Em reais, ou a quantidade de shows." />
+                <Escolha
+                  rotulo="Período"
+                  nome="periodo"
+                  opcoes={[
+                    { valor: 'mensal', texto: 'Mensal' },
+                    { valor: 'anual', texto: 'Anual' },
+                  ]}
+                />
+                <Campo rotulo="Mês de referência" nome="referencia" type="month" required ajuda="Na meta anual, vale o ano deste mês." />
+              </div>
+            </Formulario>
+          </div>
+        </div>
+      </div>
+    </details>
+  );
+}
+
 export default async function PaginaUsuarios() {
   const acesso = await exigirAdministradorOu404();
-  const pessoas = await listarUsuarios(db(), acesso);
+  const [pessoas, comissoes, metas] = await Promise.all([
+    listarUsuarios(db(), acesso),
+    comissoesPadrao(db(), acesso),
+    metasDosVendedores(db(), acesso),
+  ]);
 
   return (
     <>
@@ -69,9 +161,16 @@ export default async function PaginaUsuarios() {
                 <Formulario acao={salvarPermissoes} rotulo="Salvar permissões" limparAoSalvar={false}>
                   <input type="hidden" name="usuarioId" value={p.id} />
                   <div className="grid gap-3 sm:grid-cols-2">
-                    {MODULOS.map((m) => (
-                      <Escolha key={m} rotulo={NOME_MODULO[m]} nome={`nivel_${m}`} opcoes={NIVEIS} defaultValue={p.niveis[m]} />
-                    ))}
+                    {MODULOS.map((m) =>
+                      m === 'financeiro' && p.papel === 'vendedor' ? (
+                        <div key={m}>
+                          <span className="rotulo">{NOME_MODULO[m]}</span>
+                          <p className="text-sm">Sem acesso. Vendedor nunca acessa o Financeiro.</p>
+                        </div>
+                      ) : (
+                        <Escolha key={m} rotulo={NOME_MODULO[m]} nome={`nivel_${m}`} opcoes={NIVEIS} defaultValue={p.niveis[m]} />
+                      ),
+                    )}
                   </div>
                   <CampoCodigo2FA />
                 </Formulario>
@@ -87,6 +186,14 @@ export default async function PaginaUsuarios() {
                 </details>
               </div>
             ) : null}
+
+            {p.papel === 'vendedor' && p.ativo && (
+              <VendasDoVendedor
+                usuarioId={p.id}
+                padrao={comissoes[p.id] ?? { forma: 'percentual', valor: 0, verPagamentos: false }}
+                metas={metas.filter((m) => m.vendedorId === p.id)}
+              />
+            )}
           </li>
         ))}
       </ul>

@@ -9,7 +9,14 @@ const CORES = ['var(--dourado)', 'var(--couro)', 'var(--pasto)', 'var(--status-a
  * Comemoração da meta concluída: confete caindo sobre um selo de couro com pesponto dourado.
  * Aparece uma vez por meta. Com "reduzir movimento", mostra só o selo, sem animação.
  */
-export function Comemoracao({ metas }: { metas: { id: string; nome: string; icone: string; alvo: string }[] }) {
+export function Comemoracao({
+  metas,
+  aoFechar = metaComemoradaAcao,
+}: {
+  metas: { id: string; nome: string; icone: string; alvo: string }[];
+  /** Grava que a meta já foi comemorada. Padrão: metas do Financeiro. */
+  aoFechar?: (id: string) => Promise<unknown>;
+}) {
   const [fila, setFila] = useState(metas);
   const [, iniciar] = useTransition();
   const botao = useRef<HTMLButtonElement>(null);
@@ -40,7 +47,9 @@ export function Comemoracao({ metas }: { metas: { id: string; nome: string; icon
   function fechar() {
     const id = atual!.id;
     setFila((f) => f.slice(1));
-    iniciar(() => metaComemoradaAcao(id));
+    iniciar(async () => {
+      await aoFechar(id);
+    });
   }
 
   return (

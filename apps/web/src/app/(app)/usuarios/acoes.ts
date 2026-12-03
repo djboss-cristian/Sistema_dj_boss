@@ -2,7 +2,10 @@
 import { createClient } from '@supabase/supabase-js';
 import { revalidatePath } from 'next/cache';
 import { MODULOS, criarUsuario, definirPermissao, desligarUsuario, type Modulo, type Nivel } from '@djboss/core';
+import { criarMetaVendedor, definirComissaoPadrao, desativarMetaVendedor } from '@djboss/crm';
+import { paraCentavos } from '@djboss/financeiro';
 import { db } from '@/lib/db';
+import { regraDoFormulario } from '@/lib/comissao';
 import { env } from '@/lib/env';
 import { rodar, texto, type Resultado } from '@/lib/acao';
 import { confirmarCodigo2FA, obterAcesso } from '@/lib/sessao';
@@ -45,6 +48,42 @@ export async function salvarPermissoes(_: Resultado, f: FormData): Promise<Resul
     }
     revalidatePath('/usuarios');
     return 'Permissões salvas e registradas no histórico.';
+  });
+}
+
+export async function salvarComissaoPadrao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const acesso = await obterAcesso();
+    await confirmarCodigo2FA(texto(f, 'codigo'));
+    await definirComissaoPadrao(db(), acesso, texto(f, 'usuarioId'), { ...regraDoFormulario(f), verPagamentos: f.get('verPagamentos') === 'sim' });
+    revalidatePath('/usuarios');
+    return 'Comissão padrão salva.';
+  });
+}
+
+export async function criarMetaDoVendedor(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const tipo = texto(f, 'tipo');
+    const alvoTexto = texto(f, 'alvo');
+    const alvo = tipo === 'shows' ? Number(alvoTexto) : paraCentavos(alvoTexto);
+    if (!Number.isInteger(alvo) || alvo <= 0) throw new Error('Informe o alvo da meta.');
+    await criarMetaVendedor(db(), await obterAcesso(), {
+      vendedorId: texto(f, 'usuarioId'),
+      tipo: tipo as 'valor_vendido',
+      alvo,
+      periodo: texto(f, 'periodo') as 'mensal',
+      referencia: texto(f, 'referencia'),
+    });
+    revalidatePath('/usuarios');
+    return 'Meta criada. O vendedor já vê em CRM › Metas.';
+  });
+}
+
+export async function removerMetaDoVendedor(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await desativarMetaVendedor(db(), await obterAcesso(), texto(f, 'metaId'));
+    revalidatePath('/usuarios');
+    return 'Meta removida.';
   });
 }
 

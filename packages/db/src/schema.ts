@@ -1175,6 +1175,71 @@ export const eventoParcela = pgTable(
   ],
 );
 
+// ---------------------------------------------------------------------------
+// Vendas e comissões do vendedor
+// ---------------------------------------------------------------------------
+
+/** Percentual: pontos-base sobre o valor vendido (10% = 1000). Fixo: centavos por show. */
+export const formaComissaoEnum = pgEnum('forma_comissao', ['percentual', 'fixo']);
+export const tipoMetaVendedorEnum = pgEnum('tipo_meta_vendedor', ['valor_vendido', 'comissao', 'shows']);
+export const periodoMetaEnum = pgEnum('periodo_meta', ['mensal', 'anual']);
+
+/** Comissão padrão de cada vendedor e o que ele pode ver. Quem define é o dono, em Usuários. */
+export const comissaoVendedor = pgTable(
+  'comissao_vendedor',
+  {
+    usuarioId: uuid('usuario_id').primaryKey().references(() => usuario.id),
+    forma: formaComissaoEnum('forma').notNull().default('percentual'),
+    valor: bigint('valor', { mode: 'number' }).notNull().default(0),
+    /** Status de pagamento das parcelas dos shows dele. Desligado por padrão. */
+    verPagamentos: boolean('ver_pagamentos').notNull().default(false),
+    atualizadoPor: uuid('atualizado_por').notNull().references(() => usuario.id),
+    atualizadoEm: criadoEm('atualizado_em'),
+  },
+  (t) => [check('comissao_vendedor_valor', sql`${t.valor} >= 0 and (${t.forma} = 'fixo' or ${t.valor} <= 10000)`)],
+);
+
+/** Ajuste da comissão em uma venda (show) específica. Sem linha aqui, vale o padrão do vendedor. */
+export const comissaoVenda = pgTable(
+  'comissao_venda',
+  {
+    eventoId: uuid('evento_id').primaryKey().references(() => evento.id),
+    forma: formaComissaoEnum('forma').notNull(),
+    valor: bigint('valor', { mode: 'number' }).notNull(),
+    definidoPor: uuid('definido_por').notNull().references(() => usuario.id),
+    definidoEm: criadoEm('definido_em'),
+  },
+  (t) => [check('comissao_venda_valor', sql`${t.valor} >= 0 and (${t.forma} = 'fixo' or ${t.valor} <= 10000)`)],
+);
+
+/** Meta de um vendedor para um mês ou um ano. O dono cria; o vendedor vê só as dele. */
+export const metaVendedor = pgTable(
+  'meta_vendedor',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    vendedorId: uuid('vendedor_id').notNull().references(() => usuario.id),
+    tipo: tipoMetaVendedorEnum('tipo').notNull(),
+    /** Centavos (valor vendido, comissão) ou quantidade de shows. */
+    alvo: bigint('alvo', { mode: 'number' }).notNull(),
+    periodo: periodoMetaEnum('periodo').notNull(),
+    /** Primeiro dia do mês (mensal) ou do ano (anual). */
+    referencia: date('referencia', { mode: 'string' }).notNull(),
+    concluidaEm: timestamp('concluida_em', { withTimezone: true }),
+    comemoradaEm: timestamp('comemorada_em', { withTimezone: true }),
+    ativo: boolean('ativo').notNull().default(true),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    index('meta_vendedor_vendedor').on(t.vendedorId),
+    check('meta_vendedor_alvo', sql`${t.alvo} > 0`),
+    check(
+      'meta_vendedor_referencia',
+      sql`extract(day from ${t.referencia}) = 1 and (${t.periodo} = 'mensal' or extract(month from ${t.referencia}) = 1)`,
+    ),
+  ],
+);
+
 /** Pós-venda: retorno do contratante depois do show. Um por show. */
 export const posVenda = pgTable(
   'pos_venda',

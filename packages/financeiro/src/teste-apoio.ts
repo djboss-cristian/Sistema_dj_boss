@@ -18,7 +18,10 @@ export async function montarCenario() {
     db,
     await criarUsuario(db, dono, { nome: 'Vend Exemplo', email: 'vend@exemplo.test', papel: 'vendedor' }),
   );
-  const idLeitor = await criarUsuario(db, dono, { nome: 'Leitor Exemplo', email: 'leitor@exemplo.test', papel: 'vendedor' });
+  // Só Financeiro (ver). Vendedor nunca pode ter Financeiro, então o leitor parte do papel produção sem os módulos dela.
+  const idLeitor = await criarUsuario(db, dono, { nome: 'Leitor Exemplo', email: 'leitor@exemplo.test', papel: 'producao' });
+  await definirPermissao(db, dono, idLeitor, 'eventos', 'nenhum');
+  await definirPermissao(db, dono, idLeitor, 'producao', 'nenhum');
   await definirPermissao(db, dono, idLeitor, 'financeiro', 'ver');
   const leitor = await carregarAcesso(db, idLeitor);
 

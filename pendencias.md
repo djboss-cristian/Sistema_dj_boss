@@ -93,3 +93,14 @@
    (03/12/2026)
 
 33\. Relatórios: semana vai de segunda a domingo; "mesmo período do ano passado" no dia e na semana é 52 semanas antes (cai no mesmo dia da semana). O relatório de shows considera o vendedor/escala para quem não é do Financeiro, e "Comercial" conta o vendedor pelo dono da carteira do cliente (não por quem criou a negociação). (03/12/2026)
+
+34\. Minhas vendas e comissões, regras definidas por padrão até o dono decidir:
+   - a venda conta no mês e no ano da data do show (não da data em que a venda foi fechada); shows futuros já vendidos aparecem na lista;
+   - "3 meses" e "6 meses" contam do primeiro dia do mês (o atual e os 2 ou 5 anteriores) em diante;
+   - vendedor sem comissão cadastrada aparece com 0% até o dono definir em Usuários;
+   - o vendedor pode ajustar a comissão de qualquer venda da carteira dele, sem aprovação do dono (o ajuste fica registrado na auditoria);
+   - meta atingida continua concluída mesmo que um show seja cancelado depois;
+   - shows importados como histórico (sem financeiro) ficam fora.
+   (03/12/2026)
+
+35\. Vendedor nunca acessa o Financeiro: travado no servidor (permissão recusada mesmo se o dono tentar liberar) e no banco (gatilho que recusa Financeiro para vendedor e recusa virar vendedor quem tem Financeiro). Na Fase 8, a IA precisa usar as mesmas funções com checagem de permissão. Se um dia o dono quiser um vendedor com acesso ao Financeiro, a pessoa precisa mudar de papel. (03/12/2026)

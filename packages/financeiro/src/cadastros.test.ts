@@ -29,7 +29,10 @@ beforeAll(async () => {
   dono = await carregarAcesso(db, u!.id);
   financeiro = await carregarAcesso(db, await criarUsuario(db, dono, { nome: 'Fin', email: 'fin@exemplo.test', papel: 'financeiro' }));
   vendedor = await carregarAcesso(db, await criarUsuario(db, dono, { nome: 'Vend', email: 'vend@exemplo.test', papel: 'vendedor' }));
-  const idLeitura = await criarUsuario(db, dono, { nome: 'Leitor', email: 'leitor@exemplo.test', papel: 'vendedor' });
+  // Vendedor nunca pode ter Financeiro; o leitor parte do papel produção sem os módulos dela.
+  const idLeitura = await criarUsuario(db, dono, { nome: 'Leitor', email: 'leitor@exemplo.test', papel: 'producao' });
+  await definirPermissao(db, dono, idLeitura, 'eventos', 'nenhum');
+  await definirPermissao(db, dono, idLeitura, 'producao', 'nenhum');
   await definirPermissao(db, dono, idLeitura, 'financeiro', 'ver');
   soLeitura = await carregarAcesso(db, idLeitura);
   await criarCaixasPadrao(db, dono);

@@ -53,7 +53,15 @@ export function ehAdministrador(acesso: Acesso): boolean {
   return acesso.ativo && acesso.papel === 'dono';
 }
 
+/**
+ * Vendedor nunca acessa o Financeiro do dono (caixas, saldos, despesas, DRE, fluxo, cartões,
+ * dívidas, relatórios e exportações financeiras). Vale aqui, no carregamento do acesso, na
+ * gravação da permissão e no banco (gatilho permissao_vendedor_sem_financeiro).
+ */
+export const bloqueadoNoFinanceiro = (papel: Papel) => papel === 'vendedor';
+
 export function tem(acesso: Acesso, modulo: Modulo, nivel: Exclude<Nivel, 'nenhum'>): boolean {
+  if (modulo === 'financeiro' && bloqueadoNoFinanceiro(acesso.papel)) return false;
   return ORDEM[acesso.niveis[modulo]] >= ORDEM[nivel];
 }
 
@@ -79,6 +87,7 @@ export async function carregarAcesso(db: Db, usuarioId: string): Promise<Acesso>
   const linhas = await db.select().from(permissaoModulo).where(eq(permissaoModulo.usuarioId, u.id));
   const niveis = { ...SEM_ACESSO };
   for (const l of linhas) niveis[l.modulo] = l.nivel;
+  if (bloqueadoNoFinanceiro(u.papel)) niveis.financeiro = 'nenhum';
   return { ...base, niveis };
 }
 
@@ -137,6 +146,10 @@ export async function definirPermissao(
   nivel: Nivel,
 ): Promise<void> {
   exigirAdministrador(ator);
+  if (modulo === 'financeiro' && nivel !== 'nenhum') {
+    const [alvo] = await db.select({ papel: usuario.papel }).from(usuario).where(eq(usuario.id, usuarioId));
+    if (alvo && bloqueadoNoFinanceiro(alvo.papel)) throw new AcessoNegado('Vendedor não pode ter acesso ao Financeiro.');
+  }
   await executarComo(db, ator.usuarioId, (tx) => gravarPermissao(tx, ator.usuarioId, usuarioId, modulo, nivel));
 }
 
