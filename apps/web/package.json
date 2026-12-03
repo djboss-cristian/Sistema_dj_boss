@@ -15,6 +15,7 @@
     "@djboss/eventos": "*",
     "@djboss/financeiro": "*",
     "@djboss/producao": "*",
+    "@djboss/relatorios": "*",
     "@djboss/simulador": "*",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",

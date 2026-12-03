@@ -12,6 +12,9 @@ export function ProvedorSaldos({ children }: { children: React.ReactNode }) {
   return <Contexto.Provider value={{ visivel, alternar: () => setVisivel((v) => !v) }}>{children}</Contexto.Provider>;
 }
 
+/** Para gráficos e números que revelam saldo: só mostram com "Mostrar saldos" ligado. */
+export const useSaldosVisiveis = () => useContext(Contexto).visivel;
+
 const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 /** Um saldo: "R$ ••••" enquanto oculto. */

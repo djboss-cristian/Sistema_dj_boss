@@ -22,6 +22,9 @@
   --status-vermelho: #b23a2e;
   --status-cinza: #8a8580;
   --foco: #c59a2b;
+  /* Gráficos: entradas e saídas. Conferidas no validador (daltonismo e contraste) nos dois temas. */
+  --grafico-entrada: #3a7fb0;
+  --grafico-saida: #c26a3f;
   color-scheme: light;
 }
 
@@ -41,6 +44,8 @@
   --status-amarelo: #e5b53a;
   --status-vermelho: #e07a6d;
   --status-cinza: #a29c95;
+  --grafico-entrada: #4a95d0;
+  --grafico-saida: #d0743f;
   color-scheme: dark;
 }
 
@@ -76,6 +81,8 @@
   --color-amarelo: var(--status-amarelo);
   --color-vermelho: var(--status-vermelho);
   --color-cinza: var(--status-cinza);
+  --color-grafico-entrada: var(--grafico-entrada);
+  --color-grafico-saida: var(--grafico-saida);
   --font-titulo: var(--fonte-titulo);
   --font-sans: var(--fonte-texto);
 }

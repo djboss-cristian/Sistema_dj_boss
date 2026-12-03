@@ -81,3 +81,15 @@
 
 30\. Extrato em CSV: testado só com arquivo fictício. Com um extrato real de cada banco, conferir se as colunas são reconhecidas e se o formato do valor é lido certo. (03/12/2026)
 
+
+31\. Relatórios para vendedor e produção: por padrão só Financeiro (e o administrador) têm acesso a Relatórios. Para o vendedor ver o relatório Comercial (só a carteira dele) e o de Shows (só os shows dele, sem valores), o administrador precisa liberar "Relatórios: ver" em Usuários. (03/12/2026)
+
+32\. Regra da previsão de caixa, definida por padrão até o dono decidir:
+   - lançado = o que está no sistema e ainda não foi pago (atrasado conta no mês atual) + faturas de cartão em aberto; despesa sem valor não entra;
+   - histórico = média do mesmo mês nos anos anteriores (até 3); sem esse mês no histórico, média dos últimos 3 meses fechados que tiveram movimento; no mês atual, desconta o que já entrou ou saiu;
+   - provável = o maior entre lançado e histórico, separado para entradas e saídas;
+   - faixa = entradas 20% abaixo ou acima; saídas iguais;
+   - transferência entre caixas do mesmo escopo não conta; entre PJ e PF conta.
+   (03/12/2026)
+
+33\. Relatórios: semana vai de segunda a domingo; "mesmo período do ano passado" no dia e na semana é 52 semanas antes (cai no mesmo dia da semana). O relatório de shows considera o vendedor/escala para quem não é do Financeiro, e "Comercial" conta o vendedor pelo dono da carteira do cliente (não por quem criou a negociação). (03/12/2026)
