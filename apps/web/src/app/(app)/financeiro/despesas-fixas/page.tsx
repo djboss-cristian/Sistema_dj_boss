@@ -1,14 +1,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { tem } from '@djboss/core';
-import { hojeEmSaoPaulo, listarCaixas, listarDespesasRecorrentes, NOMES_FORMA, tiposDoEscopo } from '@djboss/financeiro';
+import { formatarReais, hojeEmSaoPaulo, listarCaixas, listarDespesasRecorrentes, NOMES_FORMA, tiposDoEscopo } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
-import { Campo, Formulario } from '@/components/formulario';
+import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
 import { escopoAtual } from '@/lib/escopo';
 import { mesPorExtenso, valorParaCampo } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
 import { alterarValorRecorrenteAcao, encerrarRecorrenteAcao } from '../acoes';
+import { aplicarCorrecaoBalaoAcao, lancarAtrasadasAcao, salvarCorrecaoBalaoAcao } from '../acoes-ajustes';
 import { NOMES_TIPO_DESPESA, Valor } from '../componentes';
 
 export const metadata: Metadata = { title: 'Despesas fixas' };
@@ -93,6 +94,60 @@ export default async function PaginaDespesasFixas() {
                       <p className="ajuda">Muda os meses ainda não pagos, de hoje em diante (e os que estavam sem valor). Os pagos não mudam.</p>
                     </Formulario>
                   </details>
+                  {m.tipo !== 'parcelada' && (
+                    <details>
+                      <summary className="cursor-pointer text-sm font-semibold underline">Lançar parcelas atrasadas</summary>
+                      <Formulario acao={lancarAtrasadasAcao} rotulo="Lançar atrasadas" limparAoSalvar={false} className="mt-3 grid gap-3">
+                        <input type="hidden" name="id" value={m.id} />
+                        <Campo rotulo="Primeiro mês atrasado" nome="de" type="month" max={hoje.slice(0, 7)} required />
+                        <Campo rotulo="Último mês atrasado" nome="ate" type="month" max={hoje.slice(0, 7)} defaultValue={hoje.slice(0, 7)} required />
+                        <p className="ajuda">
+                          Entram como despesas vencidas, sem valor (&quot;a levantar&quot;). Depois é só informar o valor de cada uma. Mês que já existe não muda.
+                        </p>
+                      </Formulario>
+                    </details>
+                  )}
+                  {m.tipo === 'balao_anual' && (
+                    <details>
+                      <summary className="cursor-pointer text-sm font-semibold underline">Correção anual do balão</summary>
+                      <p className="ajuda mt-2">
+                        {m.correcaoForma
+                          ? `Cadastrada: ${m.correcaoForma === 'percentual' ? `${(m.correcaoValor! / 100).toLocaleString('pt-BR')}% ao ano` : `mais ${formatarReais(m.correcaoValor!)} por ano`}.`
+                          : 'Nenhuma correção cadastrada.'}
+                        {m.correcaoCicloAplicado ? ` Última aplicada no ciclo ${m.correcaoCicloAplicado}.` : ''}
+                      </p>
+                      <Formulario acao={salvarCorrecaoBalaoAcao} rotulo="Salvar correção" limparAoSalvar={false} className="mt-3 grid gap-3">
+                        <input type="hidden" name="id" value={m.id} />
+                        <Escolha
+                          rotulo="Forma"
+                          nome="forma"
+                          defaultValue={m.correcaoForma ?? 'percentual'}
+                          opcoes={[
+                            { valor: 'percentual', texto: 'Percentual (%)' },
+                            { valor: 'valor', texto: 'Valor somado ao total do ano (R$)' },
+                          ]}
+                        />
+                        <Campo
+                          rotulo="Correção"
+                          nome="valor"
+                          inputMode="decimal"
+                          placeholder="Ex.: 10 ou 1.500,00"
+                          defaultValue={
+                            m.correcaoValor == null ? '' : m.correcaoForma === 'percentual' ? String(m.correcaoValor / 100).replace('.', ',') : valorParaCampo(m.correcaoValor)
+                          }
+                          ajuda="Vazio apaga a correção."
+                        />
+                      </Formulario>
+                      {m.correcaoForma && (
+                        <Formulario acao={aplicarCorrecaoBalaoAcao} rotulo="Aplicar no próximo ciclo" variante="secundario" limparAoSalvar={false} className="mt-3 grid gap-2">
+                          <input type="hidden" name="id" value={m.id} />
+                          <p className="ajuda">
+                            Gera as parcelas do próximo ciclo já corrigidas. As pagas e as do ciclo atual não mudam. Aplicar de novo no mesmo ciclo não muda nada.
+                          </p>
+                        </Formulario>
+                      )}
+                    </details>
+                  )}
                   <details>
                     <summary className="cursor-pointer text-sm font-semibold text-vermelho underline">Encerrar</summary>
                     <Formulario acao={encerrarRecorrenteAcao} rotulo="Encerrar despesa" variante="perigo" limparAoSalvar={false} className="mt-3 grid gap-3">

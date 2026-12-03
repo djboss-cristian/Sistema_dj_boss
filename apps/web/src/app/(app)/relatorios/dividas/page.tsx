@@ -21,7 +21,7 @@ export default async function PaginaDividas() {
     <>
       <CabecalhoPagina
         titulo="Dívidas"
-        ajuda="Tudo que é parcelado, fixo com prazo ou balão anual, lido das despesas recorrentes do Financeiro. O imóvel tem relatório à parte."
+        ajuda="Tudo que é parcelado, fixo com prazo ou balão anual, lido das despesas recorrentes do Financeiro (o imóvel entra como qualquer outra despesa)."
       />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">

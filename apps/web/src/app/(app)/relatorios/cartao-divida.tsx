@@ -11,7 +11,7 @@ const NOME_TIPO: Record<string, string> = {
   fixa_mensal: 'Fixa mensal',
 };
 
-/** Cartão de uma dívida. Também usado no relatório do imóvel. */
+/** Cartão de uma dívida no painel de dívidas. */
 export function CartaoDivida({ d, podeEditar }: { d: Divida; podeEditar: boolean }) {
   const progresso = d.totalParcelas ? Math.round((d.pagas / d.totalParcelas) * 100) : null;
   return (

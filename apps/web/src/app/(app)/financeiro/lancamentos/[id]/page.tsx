@@ -2,21 +2,30 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { tem } from '@djboss/core';
-import { formatarReais, hojeEmSaoPaulo, listarCategorias, NOMES_FORMA, obterLancamento } from '@djboss/financeiro';
+import { formatarReais, hojeEmSaoPaulo, listarCategorias, NOMES_AJUSTE, NOMES_FORMA, obterLancamento, TIPOS_AJUSTE } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
 import { dataBR, mesPorExtenso, valorParaCampo } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
 import { cancelarAcao, editarAcao, informarValorAcao, marcarComoPagoAcao } from '../../acoes';
+import { pagarComJurosAcao, registrarAjusteAcao } from '../../acoes-ajustes';
 import { NOMES_TIPO, NOMES_TIPO_DESPESA, SeloStatus, Valor } from '../../componentes';
 import { EnviarComprovante } from './enviar-comprovante';
 
 export const metadata: Metadata = { title: 'Lançamento' };
 
-export default async function PaginaLancamento({ params }: { params: Promise<{ id: string }> }) {
+export default async function PaginaLancamento({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ juros?: string }>;
+}) {
   const acesso = await exigirModulo('financeiro');
   const { id } = await params;
+  // Vindo do botão "Pagar com juros" da lista: já abre o formulário.
+  const aberturaJuros = (await searchParams).juros === '1';
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const hoje = hojeEmSaoPaulo();
   const l = await obterLancamento(db(), acesso, id, hoje).catch(() => notFound());
@@ -42,6 +51,16 @@ export default async function PaginaLancamento({ params }: { params: Promise<{ i
   if (l.etiquetas.length) dados.push(['Etiquetas', l.etiquetas.join(', ')]);
   if (l.observacoes) dados.push(['Observações', l.observacoes]);
   if (l.status === 'cancelado') dados.push(['Motivo do cancelamento', l.motivoCancelamento]);
+  if (l.ajusteDeId && l.tipoAjuste) {
+    dados.push([
+      'Ajuste da parcela',
+      <Link key="origem" href={`/financeiro/lancamentos/${l.ajusteDeId}`} className="underline">
+        {NOMES_AJUSTE[l.tipoAjuste]} · ver parcela de origem
+      </Link>,
+    ]);
+  }
+  // Parcela comum de despesa (não cartão, não ajuste): pode receber juros, multa e desconto.
+  const recebeAjuste = l.tipo === 'despesa' && !noCartao && !l.ajusteDeId && aberto;
 
   return (
     <>
@@ -76,6 +95,27 @@ export default async function PaginaLancamento({ params }: { params: Promise<{ i
               </div>
             ))}
           </dl>
+
+          {l.ajustes.length > 0 && (
+            <>
+              <h2 className="mt-6 text-lg font-bold">Ajustes e juros</h2>
+              <p className="ajuda mt-1">O valor da parcela não muda; os ajustes somam no total pago e aparecem à parte no DRE.</p>
+              <ul className="mt-2 divide-y divide-borda">
+                {l.ajustes.map((a) => (
+                  <li key={a.id} className="flex justify-between gap-3 py-2">
+                    <Link href={`/financeiro/lancamentos/${a.id}`} className="underline">
+                      {NOMES_AJUSTE[a.tipoAjuste!]} · {dataBR(a.dataPagamento)}
+                    </Link>
+                    <Valor centavos={a.valorCentavos} className="font-semibold" />
+                  </li>
+                ))}
+                <li className="flex justify-between gap-3 py-2 font-bold">
+                  <span>Total pago</span>
+                  <Valor centavos={l.totalPagoCentavos} />
+                </li>
+              </ul>
+            </>
+          )}
 
           {l.divisao.length > 0 && (
             <>
@@ -146,7 +186,36 @@ export default async function PaginaLancamento({ params }: { params: Promise<{ i
               </section>
             )}
 
-            {(l.tipo === 'receita' || l.tipo === 'despesa') && (
+            {recebeAjuste && l.status === 'previsto' && l.valorCentavos != null && (
+              <details id="pagar-com-juros" className="painel" open={aberturaJuros}>
+                <summary className="cursor-pointer text-lg font-bold">Pagar com juros</summary>
+                <p className="ajuda mt-2">
+                  Paga a parcela pelo valor de {formatarReais(l.valorCentavos)} e lança juros, multa ou desconto à parte (aba Ajustes e juros).
+                </p>
+                <Formulario acao={pagarComJurosAcao} rotulo="Pagar com juros" limparAoSalvar={false} className="mt-3 grid gap-4">
+                  <input type="hidden" name="id" value={l.id} />
+                  <Campo rotulo="Data do pagamento" nome="dataPagamento" type="date" defaultValue={hoje} required />
+                  <Campo rotulo="Juros (R$)" nome="juros" inputMode="decimal" placeholder="0,00" />
+                  <Campo rotulo="Multa (R$)" nome="multa" inputMode="decimal" placeholder="0,00" />
+                  <Campo rotulo="Desconto (R$)" nome="desconto" inputMode="decimal" placeholder="0,00" />
+                </Formulario>
+              </details>
+            )}
+
+            {recebeAjuste && l.status === 'pago' && (
+              <details id="pagar-com-juros" className="painel" open={aberturaJuros}>
+                <summary className="cursor-pointer text-lg font-bold">Lançar juros, multa ou desconto</summary>
+                <p className="ajuda mt-2">Se já houver um ajuste do mesmo tipo nesta parcela, ele é atualizado (não duplica).</p>
+                <Formulario acao={registrarAjusteAcao} rotulo="Salvar ajuste" limparAoSalvar={false} className="mt-3 grid gap-4">
+                  <input type="hidden" name="id" value={l.id} />
+                  <Escolha rotulo="Tipo" nome="tipo" opcoes={TIPOS_AJUSTE.map((t) => ({ valor: t, texto: NOMES_AJUSTE[t] }))} />
+                  <Campo rotulo="Valor (R$)" nome="valor" inputMode="decimal" placeholder="0,00" required />
+                  <Campo rotulo="Data" nome="data" type="date" defaultValue={l.dataPagamento ?? hoje} required />
+                </Formulario>
+              </details>
+            )}
+
+            {(l.tipo === 'receita' || l.tipo === 'despesa') && !l.ajusteDeId && (
               <details className="painel">
                 <summary className="cursor-pointer text-lg font-bold">Corrigir dados</summary>
                 <Formulario acao={editarAcao} rotulo="Salvar alterações" limparAoSalvar={false} className="mt-3 grid gap-4">

@@ -33,7 +33,7 @@ A Fase 7 junta tudo na aba Relatórios e acrescenta o que falta. Proposta: **tr�
 6. **Painel de dívidas** (Relatórios › Dívidas): tudo que é parcelado, balão anual ou fixo com prazo.
    - Para cada dívida: parcelas pagas e restantes, próximos vencimentos, quanto falta pagar e quanto foi pago no ano.
    - **Juros pagos**: com o valor financiado informado no cadastro da dívida, juros = total das parcelas menos o valor financiado. Ver a decisão 3.
-   - **Imóvel em relatório à parte** (financeiro.md): registrado no CPF e pago pela PJ, mostra as parcelas mensais, o balão e de qual caixa saiu cada pagamento.
+   - **Imóvel**: despesa fixa comum (categoria "Imóvel", caixa PJ), sem relatório à parte (decisão do dono, 03/12/2026). O balão aparece no painel como qualquer outra dívida.
 7. **Simulador de consórcio da van** (Relatórios › Consórcio):
    - você informa a carta de crédito, o prazo, a taxa de administração, o fundo de reserva, o seguro, o reajuste anual e o lance (se houver);
    - o simulador mostra a parcela, o custo total, quanto do caixa PJ ela ocupa e a folga que sobra;

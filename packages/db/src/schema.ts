@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   bigserial,
   boolean,
@@ -54,6 +55,10 @@ export const tipoDespesaEnum = pgEnum('tipo_despesa', [
   'por_evento',
   'eventual',
 ]);
+/** Ajuste de uma parcela: entra no total pago dela sem mudar o valor base. Desconto é negativo. */
+export const tipoAjusteEnum = pgEnum('tipo_ajuste', ['juros', 'multa', 'desconto', 'correcao']);
+/** Correção anual do balão: percentual (em centésimos de %) ou valor somado ao total do ano (centavos). */
+export const formaCorrecaoEnum = pgEnum('forma_correcao', ['percentual', 'valor']);
 
 /** Verde: confirmado. Amarelo: reserva com prazo. Cinza: cancelado. Só o verde conta como confirmado. */
 export const statusEventoEnum = pgEnum('status_evento', ['verde', 'amarelo', 'cinza']);
@@ -544,6 +549,11 @@ export const despesaModelo = pgTable(
     chaveConfiguracao: text('chave_configuracao').unique(),
     /** Dívida: quanto foi financiado (opcional). Com ele, o painel calcula os juros. */
     valorFinanciadoCentavos: centavos('valor_financiado_centavos'),
+    /** Balão: correção anual. Percentual em centésimos de % (1050 = 10,5%) ou valor em centavos. */
+    correcaoForma: formaCorrecaoEnum('correcao_forma'),
+    correcaoValor: integer('correcao_valor'),
+    /** Ano do último ciclo do balão que já recebeu a correção (impede aplicar duas vezes). */
+    correcaoCicloAplicado: integer('correcao_ciclo_aplicado'),
     ativo: boolean('ativo').notNull().default(true),
     criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
     criadoEm: criadoEm(),
@@ -555,6 +565,10 @@ export const despesaModelo = pgTable(
     check('despesa_modelo_mes', sql`${t.mesVencimento} is null or ${t.mesVencimento} between 1 and 12`),
     check('despesa_modelo_parcelas', sql`${t.numeroParcelas} is null or ${t.numeroParcelas} between 1 and 120`),
     check('despesa_modelo_conta_ou_cartao', sql`${t.contaId} is null or ${t.cartaoId} is null`),
+    check(
+      'despesa_modelo_correcao',
+      sql`(${t.correcaoForma} is null) = (${t.correcaoValor} is null) and (${t.correcaoValor} is null or ${t.correcaoValor} > 0)`,
+    ),
   ],
 );
 
@@ -612,6 +626,9 @@ export const lancamento = pgTable(
     origemEvento: origemEventoEnum('origem_evento'),
     /** Repasse de quarta que pagou este cachê/comissão. */
     repasseId: uuid('repasse_id').references(() => repasse.id),
+    /** Ajuste (juros, multa, desconto, correção): a parcela de origem. O valor base dela não muda. */
+    ajusteDeId: uuid('ajuste_de_id').references((): AnyPgColumn => lancamento.id),
+    tipoAjuste: tipoAjusteEnum('tipo_ajuste'),
     parcelaNumero: integer('parcela_numero'),
     parcelaTotal: integer('parcela_total'),
     /** Gerada no aparelho: o reenvio do mesmo lançamento offline não duplica. */
@@ -626,7 +643,15 @@ export const lancamento = pgTable(
     atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
   },
   (t) => [
-    check('lancamento_valor_positivo', sql`${t.valorCentavos} is null or ${t.valorCentavos} > 0`),
+    check(
+      'lancamento_valor_positivo',
+      sql`${t.valorCentavos} is null or ${t.valorCentavos} > 0 or (${t.tipoAjuste} = 'desconto' and ${t.valorCentavos} < 0)`,
+    ),
+    check('lancamento_ajuste', sql`(${t.ajusteDeId} is null) = (${t.tipoAjuste} is null)`),
+    /** Um ajuste ativo de cada tipo por parcela: lançar de novo atualiza em vez de duplicar. */
+    uniqueIndex('lancamento_ajuste_tipo')
+      .on(t.ajusteDeId, t.tipoAjuste)
+      .where(sql`${t.ajusteDeId} is not null and ${t.status} <> 'cancelado'`),
     check(
       'lancamento_pendente_so_despesa',
       sql`${t.valorCentavos} is not null or (${t.tipo} = 'despesa' and ${t.cartaoId} is null)`,

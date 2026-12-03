@@ -4,6 +4,7 @@ export const ABAS_FINANCEIRO = [
   { chave: 'lancamentos', href: '/financeiro/lancamentos', texto: 'Lançamentos' },
   { chave: 'recebimentos', href: '/financeiro/recebimentos', texto: 'Recebimentos' },
   { chave: 'despesas-fixas', href: '/financeiro/despesas-fixas', texto: 'Despesas fixas' },
+  { chave: 'ajustes', href: '/financeiro/ajustes', texto: 'Ajustes e juros' },
   { chave: 'fluxo', href: '/financeiro/fluxo', texto: 'Fluxo de caixa' },
   { chave: 'orcamento', href: '/financeiro/orcamento', texto: 'Orçamento' },
   { chave: 'cadastros', href: '/financeiro/cadastros', texto: 'Contas e cartões' },

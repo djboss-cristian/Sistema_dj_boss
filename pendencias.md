@@ -107,8 +107,7 @@
 
 36\. Painel de dívidas, regras por padrão até o dono decidir:
    - dívida = despesa recorrente parcelada, fixa com prazo ou balão anual; fixa mensal comum não entra;
-   - tudo da categoria "Imóvel" sai do painel e vai para o relatório à parte (Relatórios › Imóvel);
-   - fixa mensal e balão anual sem término cadastrado aparecem como "sem prazo" (não dá para saber quanto falta). O imóvel hoje está assim: para ver quanto falta, falta cadastrar o término do financiamento;
+   - fixa mensal e balão anual sem término cadastrado aparecem como "sem prazo" (não dá para saber quanto falta);
    - juros = total das parcelas menos o valor financiado (só com o valor financiado informado).
    (03/12/2026)
 
@@ -118,4 +117,13 @@
    - reajuste anual aplicado à parcela a cada 12 meses;
    - financiamento pela tabela Price, com o lance como entrada; "juntar na Reserva" junta o valor da carta de hoje, sem reajuste do preço da van;
    - sobra do caixa = recebido menos pago no PJ (compra no cartão na data da compra) nos últimos 6 meses fechados.
+   (03/12/2026)
+
+38\. Imóvel, parcelas atrasadas, correção do balão e ajustes, regras por padrão até o dono decidir:
+   - o imóvel é despesa fixa comum (categoria "Imóvel", caixa PJ), sem cadastro nem relatório próprio; o balão aparece no painel de dívidas como qualquer outro;
+   - os valores reais do imóvel (parcela, balão e parcelas atrasadas) ainda não estão no sistema: as atrasadas entram sem valor, com a observação "valor a levantar", e o dono informa cada uma depois;
+   - correção do balão "em valor" soma esse valor ao total do ano (não substitui o total);
+   - "próximo ciclo" = o primeiro ciclo do balão que ainda não começou e não tem parcela paga; o ciclo atual nunca é corrigido;
+   - um ajuste de cada tipo por parcela (juros, multa, desconto, correção); lançar de novo atualiza o valor. Ajuste só em parcela paga (ou junto, com "Pagar com juros"); desconto entra negativo;
+   - mudar o valor da despesa fixa (em Despesas fixas) continua atualizando os meses não pagos de hoje em diante, inclusive um mês que tenha sido editado à mão. Para manter um mês diferente, edite-o de novo depois.
    (03/12/2026)

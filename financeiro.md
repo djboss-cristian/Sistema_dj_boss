@@ -70,7 +70,7 @@
 
 \- Comissão do escritório: 20% sobre o valor bruto do show, como despesa variável ligada ao show.
 
-\- Imóvel: parcela de R$ 3.750 por mês, mais balão anual parcelado em 10 vezes. Registrado no CPF e pago pela PJ. Relatório à parte.
+\- Imóvel: parcela de R$ 3.750 por mês, mais balão anual parcelado em 10 vezes. Registrado no CPF e pago pela PJ. Despesa fixa comum, categoria "Imóvel", caixa PJ, sem cadastro nem relatório próprio (decisão do dono, 03/12/2026).
 
 \- Cartão não é categoria de custo.
 

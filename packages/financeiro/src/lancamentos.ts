@@ -447,6 +447,11 @@ export async function cancelarLancamento(db: Db, acesso: Acesso, id: string, mot
       .update(lancamento)
       .set({ status: 'cancelado', motivoCancelamento: m, canceladoEm: new Date(), canceladoPor: acesso.usuarioId })
       .where(eq(lancamento.id, id));
+    // Os ajustes (juros, multa...) da parcela cancelada também saem.
+    await tx
+      .update(lancamento)
+      .set({ status: 'cancelado', motivoCancelamento: `Parcela de origem cancelada: ${m}`, canceladoEm: new Date(), canceladoPor: acesso.usuarioId })
+      .where(and(eq(lancamento.ajusteDeId, id), ne(lancamento.status, 'cancelado')));
     if (l.tipo === 'pagamento_fatura' && l.faturaPagaId) {
       await tx
         .update(lancamento)
@@ -612,6 +617,10 @@ export interface LancamentoDetalhado extends LinhaLancamento {
   divisao: Divisao[];
   etiquetas: string[];
   anexos: Anexo[];
+  /** Juros, multa, desconto e correção desta parcela (ativos). */
+  ajustes: Lancamento[];
+  /** Valor base + ajustes. Null enquanto a parcela está sem valor. */
+  totalPagoCentavos: number | null;
 }
 
 export async function obterLancamento(db: Db, acesso: Acesso, id: string, hoje = hojeEmSaoPaulo()): Promise<LancamentoDetalhado> {
@@ -625,7 +634,13 @@ export async function obterLancamento(db: Db, acesso: Acesso, id: string, hoje =
     .innerJoin(etiqueta, eq(etiqueta.id, lancamentoEtiqueta.etiquetaId))
     .where(eq(lancamentoEtiqueta.lancamentoId, id));
   const anexos = await db.select().from(anexo).where(eq(anexo.lancamentoId, id)).orderBy(asc(anexo.criadoEm));
-  return { ...l, ...nomes!, divisao, etiquetas: etiquetas.map((e) => e.nome), anexos };
+  const ajustes = await db
+    .select()
+    .from(lancamento)
+    .where(and(eq(lancamento.ajusteDeId, id), ne(lancamento.status, 'cancelado')))
+    .orderBy(asc(lancamento.tipoAjuste));
+  const totalPagoCentavos = l.valorCentavos == null ? null : ajustes.reduce((s, a) => s + (a.valorCentavos ?? 0), l.valorCentavos);
+  return { ...l, ...nomes!, divisao, etiquetas: etiquetas.map((e) => e.nome), anexos, ajustes, totalPagoCentavos };
 }
 
 /** Lançamentos com os nomes de categoria, caixa e cartão, e o status que a tela mostra. */

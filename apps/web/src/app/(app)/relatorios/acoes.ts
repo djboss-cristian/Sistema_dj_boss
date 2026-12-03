@@ -12,7 +12,6 @@ export async function valorFinanciadoAcao(_: Resultado, f: FormData): Promise<Re
     const t = texto(f, 'valorFinanciado');
     await definirValorFinanciado(db(), await obterAcesso(), texto(f, 'modeloId'), t ? paraCentavos(t) : null);
     revalidatePath('/relatorios/dividas');
-    revalidatePath('/relatorios/imovel');
     return t ? 'Valor financiado salvo. Os juros já aparecem.' : 'Valor financiado apagado.';
   });
 }

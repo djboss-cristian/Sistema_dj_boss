@@ -226,6 +226,169 @@ export async function definirValorFinanciado(db: Db, acesso: Acesso, modeloId: s
   });
 }
 
+/** Observação das parcelas atrasadas lançadas sem valor. */
+export const OBS_A_LEVANTAR = 'Parcela atrasada: valor a levantar.';
+
+/**
+ * Lança como despesas comuns, vencidas e sem valor ("a levantar"), os meses de uma despesa fixa
+ * ou balão que ficaram para trás. Mês que já existe não é mexido: pode rodar várias vezes.
+ */
+export async function lancarParcelasAtrasadas(
+  db: Db,
+  acesso: Acesso,
+  modeloId: string,
+  periodo: { de: string; ate: string },
+  opcoes: { hoje?: string } = {},
+): Promise<number> {
+  exigir(acesso, 'financeiro', 'editar');
+  const de = mesDe(validar(data('Informe o primeiro mês atrasado.'), periodo.de));
+  const ate = mesDe(validar(data('Informe o último mês atrasado.'), periodo.ate));
+  const hoje = opcoes.hoje ?? hojeEmSaoPaulo();
+  if (ate < de) throw new Error('O último mês atrasado precisa ser igual ou depois do primeiro.');
+  if (ate > mesDe(hoje)) throw new Error('Só entram parcelas vencidas: o último mês não pode ser futuro.');
+  return executarComo(db, acesso.usuarioId, async (tx) => {
+    const [m] = await tx.select().from(despesaModelo).where(eq(despesaModelo.id, modeloId));
+    if (!m) throw new Error('Despesa recorrente não encontrada.');
+    if (m.tipo === 'parcelada') throw new Error('Parcelada já tem todas as parcelas lançadas.');
+    // Mesmo calendário do modelo, a partir do primeiro mês atrasado e sem valor.
+    const ocorrencias = ocorrenciasDoModelo({ ...m, inicio: de, termino: null, tipo: m.tipo === 'fixa_prazo' ? 'fixa_mensal' : m.tipo, valorCentavos: null }, ate);
+    if (!ocorrencias.length) return 0;
+    const criados = await tx
+      .insert(lancamento)
+      .values(
+        ocorrencias.map((o) => ({
+          tipo: 'despesa' as const,
+          tipoDespesa: m.tipo,
+          categoriaId: m.categoriaId,
+          subcategoriaId: m.subcategoriaId,
+          descricao: m.descricao,
+          valorCentavos: null,
+          competencia: o.competencia,
+          vencimento: o.vencimento,
+          caixaId: m.caixaId,
+          contaId: m.contaId,
+          formaPagamento: m.formaPagamento,
+          despesaModeloId: m.id,
+          parcelaNumero: o.parcelaNumero ?? null,
+          parcelaTotal: o.parcelaTotal ?? null,
+          observacoes: OBS_A_LEVANTAR,
+          criadoPor: acesso.usuarioId,
+        })),
+      )
+      .onConflictDoNothing()
+      .returning({ id: lancamento.id });
+    return criados.length;
+  });
+}
+
+const esquemaCorrecao = z
+  .object({
+    forma: z.enum(['percentual', 'valor'], 'Escolha percentual ou valor.'),
+    /** Percentual em centésimos de % (1000 = 10%); valor em centavos. */
+    valor: z.number().int().positive('Informe uma correção maior que zero.'),
+  })
+  .nullable();
+
+/** Cadastra (ou apaga, com null) a correção anual de um balão. Não aplica: só guarda. */
+export async function definirCorrecaoBalao(
+  db: Db,
+  acesso: Acesso,
+  modeloId: string,
+  correcao: z.input<typeof esquemaCorrecao>,
+): Promise<void> {
+  exigir(acesso, 'financeiro', 'editar');
+  const c = validar(esquemaCorrecao, correcao);
+  await executarComo(db, acesso.usuarioId, async (tx) => {
+    const [m] = await tx.select().from(despesaModelo).where(eq(despesaModelo.id, modeloId));
+    if (!m) throw new Error('Despesa recorrente não encontrada.');
+    if (m.tipo !== 'balao_anual') throw new Error('Correção anual é só para balão anual.');
+    await tx
+      .update(despesaModelo)
+      .set({ correcaoForma: c?.forma ?? null, correcaoValor: c?.valor ?? null })
+      .where(eq(despesaModelo.id, modeloId));
+  });
+}
+
+export interface ResultadoCorrecao {
+  /** Ano do ciclo corrigido (o ciclo começa no mês de vencimento do balão). */
+  ciclo: number;
+  /** False quando este ciclo já tinha recebido a correção (nada mudou). */
+  aplicada: boolean;
+  totalAnteriorCentavos: number;
+  novoTotalCentavos: number;
+}
+
+/** Novo total do ano depois da correção. */
+export function corrigirTotal(total: number, forma: 'percentual' | 'valor', valor: number): number {
+  return forma === 'percentual' ? Math.round((total * (10_000 + valor)) / 10_000) : total + valor;
+}
+
+/**
+ * Aplica a correção anual ao próximo ciclo do balão (o primeiro que ainda não começou e não tem
+ * parcela paga). Muda só as parcelas não pagas desse ciclo em diante e gera as que faltam.
+ * Ciclos anteriores e parcelas pagas ficam como estão. Aplicar de novo no mesmo ciclo não muda nada.
+ */
+export async function aplicarCorrecaoBalao(
+  db: Db,
+  acesso: Acesso,
+  modeloId: string,
+  opcoes: { hoje?: string } = {},
+): Promise<ResultadoCorrecao> {
+  exigir(acesso, 'financeiro', 'editar');
+  const hoje = opcoes.hoje ?? hojeEmSaoPaulo();
+  return executarComo(db, acesso.usuarioId, async (tx) => {
+    const [m] = await tx.select().from(despesaModelo).where(eq(despesaModelo.id, modeloId));
+    if (!m) throw new Error('Despesa recorrente não encontrada.');
+    if (m.tipo !== 'balao_anual' || !m.mesVencimento) throw new Error('Correção anual é só para balão anual.');
+    if (!m.correcaoForma || !m.correcaoValor) throw new Error('Cadastre a correção anual (percentual ou valor) antes de aplicar.');
+    if (m.valorCentavos == null) throw new Error('Informe o valor do balão antes de aplicar a correção.');
+
+    const inicioDoCiclo = (ano: number) => `${ano}-${String(m.mesVencimento).padStart(2, '0')}-01`;
+    const lancs = await tx
+      .select({ competencia: lancamento.competencia, status: lancamento.status })
+      .from(lancamento)
+      .where(eq(lancamento.despesaModeloId, modeloId));
+    const n = m.numeroParcelas ?? 1;
+    const temPaga = (ano: number) => {
+      const fim = somarMeses(inicioDoCiclo(ano), n - 1);
+      return lancs.some((l) => l.status === 'pago' && l.competencia >= inicioDoCiclo(ano) && l.competencia <= fim);
+    };
+    let ciclo = Number(hoje.slice(0, 4));
+    if (inicioDoCiclo(ciclo) < mesDe(hoje)) ciclo++;
+    while (temPaga(ciclo)) ciclo++;
+
+    if (m.correcaoCicloAplicado != null && m.correcaoCicloAplicado >= ciclo) {
+      return { ciclo: m.correcaoCicloAplicado, aplicada: false, totalAnteriorCentavos: m.valorCentavos, novoTotalCentavos: m.valorCentavos };
+    }
+    const novo = corrigirTotal(m.valorCentavos, m.correcaoForma, m.correcaoValor);
+    const [atualizado] = await tx
+      .update(despesaModelo)
+      .set({ valorCentavos: novo, correcaoCicloAplicado: ciclo })
+      .where(eq(despesaModelo.id, modeloId))
+      .returning();
+    const porMes = new Map(ocorrenciasDoModelo(atualizado!, horizonte(hoje)).map((o) => [o.competencia, o.valorCentavos] as const));
+    const abertos = await tx
+      .select({ id: lancamento.id, competencia: lancamento.competencia })
+      .from(lancamento)
+      .where(
+        and(
+          eq(lancamento.despesaModeloId, modeloId),
+          eq(lancamento.status, 'previsto'),
+          gte(lancamento.competencia, inicioDoCiclo(ciclo)),
+        ),
+      );
+    for (const l of abertos) {
+      if (!porMes.has(l.competencia)) continue;
+      await tx
+        .update(lancamento)
+        .set({ valorCentavos: porMes.get(l.competencia)!, atualizadoPor: acesso.usuarioId, atualizadoEm: new Date() })
+        .where(eq(lancamento.id, l.id));
+    }
+    await gerar(tx, atualizado!, horizonte(hoje));
+    return { ciclo, aplicada: true, totalAnteriorCentavos: m.valorCentavos, novoTotalCentavos: novo };
+  });
+}
+
 /** Encerra a despesa: o último mês continua; os seguintes são cancelados com motivo. */
 export async function encerrarDespesaRecorrente(db: Db, acesso: Acesso, modeloId: string, ultimoMes: string): Promise<void> {
   exigir(acesso, 'financeiro', 'editar');

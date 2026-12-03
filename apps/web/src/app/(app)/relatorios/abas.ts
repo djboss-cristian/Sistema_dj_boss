@@ -9,7 +9,6 @@ export function abasDeRelatorios(a: Acesso): { href: string; texto: string }[] {
     financeiro && { href: '/relatorios/mes-a-mes', texto: 'Mês a mês' },
     financeiro && { href: '/relatorios/previsao', texto: 'Previsão de caixa' },
     financeiro && { href: '/relatorios/dividas', texto: 'Dívidas' },
-    financeiro && { href: '/relatorios/imovel', texto: 'Imóvel' },
     financeiro && { href: '/relatorios/consorcio', texto: 'Consórcio' },
     podeVerAgenda(a) && { href: '/relatorios/shows', texto: 'Shows' },
     (ehAdministrador(a) || tem(a, 'crm', 'ver')) && { href: '/relatorios/comercial', texto: 'Comercial' },

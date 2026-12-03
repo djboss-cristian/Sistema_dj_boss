@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { tem } from '@djboss/core';
 import {
   hojeEmSaoPaulo,
   listarCaixas,
@@ -32,6 +33,7 @@ const um = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?
 
 export default async function PaginaLancamentos({ searchParams }: { searchParams: Promise<Record<string, string | string[]>> }) {
   const acesso = await exigirModulo('financeiro');
+  const podeEditar = tem(acesso, 'financeiro', 'editar');
   const sp = await searchParams;
   const hoje = hojeEmSaoPaulo();
   const escopo = await escopoAtual();
@@ -173,6 +175,13 @@ export default async function PaginaLancamentos({ searchParams }: { searchParams
                     <SeloStatus status={l.statusExibido} />
                   </span>
                 </Link>
+                {podeEditar && l.statusExibido === 'atrasado' && l.tipo === 'despesa' && !l.cartaoId && !l.ajusteDeId && (
+                  <p className="px-4 pb-3 text-right">
+                    <Link href={`/financeiro/lancamentos/${l.id}?juros=1#pagar-com-juros`} className="text-sm font-semibold underline">
+                      Pagar com juros
+                    </Link>
+                  </p>
+                )}
               </li>
             );
           })}

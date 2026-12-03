@@ -1,16 +1,15 @@
 /**
  * Painel de dívidas: tudo que é parcelado, com prazo ou balão anual, lido das despesas recorrentes
- * e dos lançamentos que elas geram. O imóvel (categoria "Imóvel") fica em relatório à parte.
- * Só lê. Exige Relatórios (ver) e Financeiro (ver).
+ * e dos lançamentos que elas geram. O imóvel é uma despesa fixa comum (categoria "Imóvel") e entra
+ * aqui como qualquer outra. Só lê. Exige Relatórios (ver) e Financeiro (ver).
  */
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import type { Db } from '@djboss/db';
-import { caixa, categoria, despesaModelo, lancamento, subcategoria } from '@djboss/db/schema';
+import { caixa, despesaModelo, lancamento } from '@djboss/db/schema';
 import type { Acesso } from '@djboss/core';
-import { escopoDoTipoCaixa, ocorrenciasDoModelo, somarMeses, statusExibido, type DespesaModelo, type Escopo, type StatusExibido } from '@djboss/financeiro';
+import { escopoDoTipoCaixa, ocorrenciasDoModelo, somarMeses, type DespesaModelo, type Escopo } from '@djboss/financeiro';
 import { exigirRelatorioFinanceiro } from './financeiro';
 
-export const CATEGORIA_IMOVEL = 'Imóvel';
 const TIPOS_DIVIDA = ['parcelada', 'fixa_prazo', 'balao_anual'] as const;
 
 type Lanc = typeof lancamento.$inferSelect;
@@ -120,16 +119,13 @@ export function calcularDivida(
   };
 }
 
-async function dividasDe(db: Db, hoje: string, imovel: boolean): Promise<Divida[]> {
+async function dividasDe(db: Db, hoje: string): Promise<Divida[]> {
   const modelos = await db
-    .select({ m: despesaModelo, caixaNome: caixa.nome, caixaTipo: caixa.tipo, categoriaNome: categoria.nome })
+    .select({ m: despesaModelo, caixaNome: caixa.nome, caixaTipo: caixa.tipo })
     .from(despesaModelo)
     .innerJoin(caixa, eq(caixa.id, despesaModelo.caixaId))
-    .innerJoin(categoria, eq(categoria.id, despesaModelo.categoriaId))
     .orderBy(asc(despesaModelo.descricao));
-  const escolhidos = modelos.filter((x) =>
-    imovel ? x.categoriaNome === CATEGORIA_IMOVEL : x.categoriaNome !== CATEGORIA_IMOVEL && (TIPOS_DIVIDA as readonly string[]).includes(x.m.tipo),
-  );
+  const escolhidos = modelos.filter((x) => (TIPOS_DIVIDA as readonly string[]).includes(x.m.tipo));
   if (!escolhidos.length) return [];
   const lancs = await db
     .select()
@@ -152,7 +148,7 @@ export interface PainelDeDividas {
 
 export async function painelDeDividas(db: Db, a: Acesso, o: { hoje: string }): Promise<PainelDeDividas> {
   exigirRelatorioFinanceiro(a);
-  const todas = await dividasDe(db, o.hoje, false);
+  const todas = await dividasDe(db, o.hoje);
   const abertas = todas.filter((d) => !d.quitada);
   return {
     abertas,
@@ -166,68 +162,3 @@ export async function painelDeDividas(db: Db, a: Acesso, o: { hoje: string }): P
   };
 }
 
-export interface PagamentoDoImovel {
-  lancamentoId: string;
-  vencimento: string;
-  dataPagamento: string | null;
-  descricao: string;
-  /** Parcela, Balão anual, ou o nome da subcategoria. */
-  tipo: string;
-  parcela: string | null;
-  valorCentavos: number | null;
-  status: StatusExibido;
-  caixaNome: string;
-}
-
-export interface RelatorioDoImovel {
-  ano: number;
-  dividas: Divida[];
-  pagamentos: PagamentoDoImovel[];
-  pagoNoAnoCentavos: number;
-  aPagarNoAnoCentavos: number;
-  /** De qual caixa saiu o que foi pago no ano. */
-  porCaixa: { caixaNome: string; totalCentavos: number }[];
-}
-
-/** Imóvel (registrado no CPF e pago pela PJ): parcelas mensais, balão e de qual caixa saiu cada pagamento. */
-export async function relatorioDoImovel(db: Db, a: Acesso, o: { ano: number; hoje: string }): Promise<RelatorioDoImovel> {
-  exigirRelatorioFinanceiro(a);
-  if (!Number.isInteger(o.ano) || o.ano < 2000 || o.ano > 2100) throw new Error('Ano inválido.');
-  const de = `${o.ano}-01-01`;
-  const ate = `${o.ano}-12-31`;
-  const linhas = await db
-    .select({ l: lancamento, caixaNome: caixa.nome, sub: subcategoria.nome })
-    .from(lancamento)
-    .innerJoin(categoria, eq(categoria.id, lancamento.categoriaId))
-    .innerJoin(caixa, eq(caixa.id, lancamento.caixaId))
-    .leftJoin(subcategoria, eq(subcategoria.id, lancamento.subcategoriaId))
-    .where(and(eq(categoria.nome, CATEGORIA_IMOVEL), eq(lancamento.tipo, 'despesa'), ne(lancamento.status, 'cancelado')))
-    .orderBy(asc(lancamento.vencimento));
-  // Pago conta na data do pagamento; o resto no vencimento (mesmo critério dos outros relatórios).
-  const dataDe = (l: Lanc) => (l.status === 'pago' ? (l.dataPagamento ?? l.vencimento) : l.vencimento);
-  const doAno = linhas.filter(({ l }) => dataDe(l) >= de && dataDe(l) <= ate);
-
-  const pagamentos = doAno.map(({ l, caixaNome, sub }) => ({
-    lancamentoId: l.id,
-    vencimento: l.vencimento,
-    dataPagamento: l.dataPagamento,
-    descricao: l.descricao,
-    tipo: sub ?? (l.tipoDespesa === 'balao_anual' ? 'Balão anual' : 'Parcela'),
-    parcela: l.parcelaNumero && l.parcelaTotal ? `${l.parcelaNumero}/${l.parcelaTotal}` : null,
-    valorCentavos: l.valorCentavos,
-    status: statusExibido(l, o.hoje),
-    caixaNome,
-  }));
-  const pagos = doAno.filter(({ l }) => l.status === 'pago');
-  const porCaixa = new Map<string, number>();
-  for (const { l, caixaNome } of pagos) porCaixa.set(caixaNome, (porCaixa.get(caixaNome) ?? 0) + (l.valorCentavos ?? 0));
-
-  return {
-    ano: o.ano,
-    dividas: await dividasDe(db, o.hoje, true),
-    pagamentos,
-    pagoNoAnoCentavos: pagos.reduce((s, { l }) => s + (l.valorCentavos ?? 0), 0),
-    aPagarNoAnoCentavos: doAno.filter(({ l }) => l.status !== 'pago').reduce((s, { l }) => s + (l.valorCentavos ?? 0), 0),
-    porCaixa: [...porCaixa].map(([caixaNome, totalCentavos]) => ({ caixaNome, totalCentavos })).sort((x, y) => y.totalCentavos - x.totalCentavos),
-  };
-}

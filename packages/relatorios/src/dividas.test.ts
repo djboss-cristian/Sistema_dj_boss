@@ -4,7 +4,7 @@ import { lancamento } from '@djboss/db/schema';
 import { AcessoNegado } from '@djboss/core';
 import { criarDespesaRecorrente, definirValorFinanciado, listarCategorias, marcarComoPago } from '@djboss/financeiro';
 import { montarCenario } from '../../financeiro/src/teste-apoio';
-import { painelDeDividas, relatorioDoImovel } from './dividas';
+import { painelDeDividas } from './dividas';
 
 let c: Awaited<ReturnType<typeof montarCenario>>;
 let emprestimo: string;
@@ -83,12 +83,19 @@ describe('painel de dívidas', () => {
     expect(e.proximos[0]).toMatchObject({ vencimento: '2027-06-10', valorCentavos: 100_000, parcela: '6/12', atrasado: true });
   });
 
-  it('sem valor financiado, sem juros; fixa comum e imóvel ficam fora; quitada sai das abertas', async () => {
+  it('sem valor financiado, sem juros; fixa mensal comum fica fora; quitada sai das abertas', async () => {
     const r = await painelDeDividas(c.db, c.dono, { hoje: HOJE });
-    expect(r.abertas.map((d) => d.descricao)).toEqual(['Empréstimo exemplo', 'Equipamento com prazo']);
-    expect(r.abertas[1]).toMatchObject({ totalParcelas: 4, pagas: 0, faltaPagarCentavos: 200_000, jurosCentavos: null });
+    expect(r.abertas.map((d) => d.descricao)).toEqual(['Balão do imóvel', 'Empréstimo exemplo', 'Equipamento com prazo']);
+    expect(r.abertas[2]).toMatchObject({ totalParcelas: 4, pagas: 0, faltaPagarCentavos: 200_000, jurosCentavos: null });
     expect(r.quitadas.map((d) => d.descricao)).toEqual(['Parcelado antigo']);
-    expect(r.totais).toEqual({ faltaPagarCentavos: 900_000, pagoNoAnoCentavos: 500_000, jurosCentavos: 200_000, semPrazo: 0 });
+    expect(r.totais).toEqual({ faltaPagarCentavos: 900_000, pagoNoAnoCentavos: 500_000, jurosCentavos: 200_000, semPrazo: 1 });
+  });
+
+  it('imóvel é despesa comum: o balão entra no painel como qualquer outro, sem relatório à parte', async () => {
+    const r = await painelDeDividas(c.db, c.dono, { hoje: HOJE });
+    expect(r.abertas[0]).toMatchObject({ descricao: 'Balão do imóvel', totalParcelas: null, caixaNome: expect.any(String) });
+    // A parcela mensal é fixa mensal comum: não é dívida.
+    expect(r.abertas.some((d) => d.descricao === 'Parcela do imóvel')).toBe(false);
   });
 
   it('só quem tem Relatórios e Financeiro vê; valor financiado só com Financeiro (editar)', async () => {
@@ -96,28 +103,5 @@ describe('painel de dívidas', () => {
     await expect(painelDeDividas(c.db, c.leitor, { hoje: HOJE })).rejects.toBeInstanceOf(AcessoNegado);
     await expect(definirValorFinanciado(c.db, c.leitor, emprestimo, 1)).rejects.toBeInstanceOf(AcessoNegado);
     await expect(painelDeDividas(c.db, c.financeiro, { hoje: HOJE })).resolves.toBeTruthy();
-  });
-});
-
-describe('relatório do imóvel', () => {
-  it('parcelas mensais e balão do ano, com o caixa de cada pagamento', async () => {
-    const r = await relatorioDoImovel(c.db, c.dono, { ano: 2027, hoje: HOJE });
-    expect(r.dividas.map((d) => [d.descricao, d.totalParcelas])).toEqual([
-      ['Balão do imóvel', null],
-      ['Parcela do imóvel', null],
-    ]);
-    expect(r.pagamentos.filter((p) => p.tipo === 'Parcela')).toHaveLength(12);
-    expect(r.pagamentos.filter((p) => p.tipo === 'Balão anual').map((p) => p.parcela)).toEqual(
-      Array.from({ length: 10 }, (_, i) => `${i + 1}/10`),
-    );
-    expect(r.pagoNoAnoCentavos).toBe(375_000);
-    expect(r.aPagarNoAnoCentavos).toBe(11 * 375_000 + 1_000_000);
-    expect(r.porCaixa).toHaveLength(1);
-    expect(r.porCaixa[0]!.totalCentavos).toBe(375_000);
-    expect(r.pagamentos[0]).toMatchObject({ status: 'pago', dataPagamento: '2027-01-15' });
-  });
-
-  it('vendedor não vê', async () => {
-    await expect(relatorioDoImovel(c.db, c.vendedor, { ano: 2027, hoje: HOJE })).rejects.toBeInstanceOf(AcessoNegado);
   });
 });
