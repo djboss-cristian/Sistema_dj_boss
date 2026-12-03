@@ -1,7 +1,7 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, ne } from 'drizzle-orm';
+import { and, asc, between, desc, eq, gt, gte, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '@djboss/db';
-import { caixa, conta, evento, lancamento, repasse } from '@djboss/db/schema';
+import { caixa, conta, evento, lancamento, repasse, transacaoBancaria } from '@djboss/db/schema';
 import { executarComo, exigir, tem, type Acesso } from '@djboss/core';
 import { somarDias, validar } from '@djboss/financeiro';
 import { rotuloEvento } from './regras';
@@ -82,6 +82,8 @@ const esquemaRepasse = z.object({
   contaId: z.uuid().nullish().or(z.literal('').transform(() => null)),
   eventoIds: z.array(z.uuid()).min(1, 'Escolha os shows deste recebimento.'),
   observacoes: z.string().trim().nullish(),
+  /** Crédito do banco que é este depósito: o valor e a data passam a ser os do banco. */
+  transacaoId: z.uuid().nullish(),
 });
 export type NovoRepasse = z.input<typeof esquemaRepasse>;
 
@@ -104,6 +106,18 @@ export async function registrarRepasse(
   if (!ehQuarta(d.quarta)) throw new Error('A data do recebimento precisa ser uma quarta-feira.');
 
   return executarComo(db, a.usuarioId, async (tx) => {
+    let credito: typeof transacaoBancaria.$inferSelect | undefined;
+    if (d.transacaoId) {
+      [credito] = await tx.select().from(transacaoBancaria).where(eq(transacaoBancaria.id, d.transacaoId));
+      if (!credito) throw new Error('Movimento do banco não encontrado.');
+      if (credito.repasseId || credito.lancamentoId) throw new Error('Este movimento do banco já está ligado a outro registro.');
+      if (credito.valorCentavos <= 0 || credito.escopo !== 'pj' || credito.cartaoId) {
+        throw new Error('Escolha um crédito na conta da empresa (PJ) para este recebimento.');
+      }
+      d.valorRecebidoCentavos = credito.valorCentavos;
+      d.dataRecebimento = credito.data;
+      d.contaId = d.contaId ?? credito.contaId;
+    }
     const [cx] = d.caixaId
       ? await tx.select().from(caixa).where(and(eq(caixa.id, d.caixaId), eq(caixa.ativo, true)))
       : await tx.select().from(caixa).where(and(eq(caixa.tipo, 'operacional_pj'), eq(caixa.ativo, true)));
@@ -170,6 +184,9 @@ export async function registrarRepasse(
         atualizadoEm: new Date(),
       })
       .where(inArray(lancamento.id, pagar));
+    if (credito) {
+      await tx.update(transacaoBancaria).set({ repasseId: r!.id, classe: 'conciliada' }).where(eq(transacaoBancaria.id, credito.id));
+    }
     return { id: r!.id, esperadoCentavos: esperado, diferencaCentavos: d.valorRecebidoCentavos - esperado };
   });
 }
@@ -190,7 +207,60 @@ export async function cancelarRepasse(db: Db, a: Acesso, id: string, motivo: str
       .update(lancamento)
       .set({ status: 'previsto', dataPagamento: null, repasseId: null, atualizadoPor: a.usuarioId, atualizadoEm: new Date() })
       .where(eq(lancamento.repasseId, id));
+    // O crédito do banco volta para conferir.
+    await tx.update(transacaoBancaria).set({ repasseId: null, classe: 'pendente' }).where(eq(transacaoBancaria.repasseId, id));
   });
+}
+
+export interface CreditoSugerido {
+  transacaoId: string;
+  data: string;
+  descricao: string;
+  valorCentavos: number;
+  /** Banco − esperado (negativo: veio a menos). */
+  diferencaCentavos: number;
+}
+
+/** Janela em que o depósito da agência costuma aparecer: 2 dias antes até 7 dias depois da quarta. */
+export const JANELA_CREDITO = { antes: 2, depois: 7 } as const;
+/** Sem o valor exato, aceita como sugestão um crédito até 10% diferente do esperado. */
+export const TOLERANCIA_CREDITO = 0.1;
+
+/**
+ * Crédito da conta PJ, ainda sem lançamento e sem recebimento, que parece ser o depósito da quarta:
+ * primeiro o valor exato, senão o mais próximo (até 10%), e entre iguais o mais perto da quarta.
+ */
+export async function creditoParaQuarta(db: Db, a: Acesso, quarta: string, esperadoCentavos: number): Promise<CreditoSugerido | null> {
+  exigir(a, 'financeiro', 'ver');
+  const candidatos = await db
+    .select()
+    .from(transacaoBancaria)
+    .where(
+      and(
+        eq(transacaoBancaria.escopo, 'pj'),
+        gt(transacaoBancaria.valorCentavos, 0),
+        eq(transacaoBancaria.classe, 'pendente'),
+        isNull(transacaoBancaria.lancamentoId),
+        isNull(transacaoBancaria.repasseId),
+        isNull(transacaoBancaria.cartaoId),
+        between(transacaoBancaria.data, somarDias(quarta, -JANELA_CREDITO.antes), somarDias(quarta, JANELA_CREDITO.depois)),
+      ),
+    );
+  const distancia = (d: string) => Math.abs(Date.parse(`${d}T00:00:00Z`) - Date.parse(`${quarta}T00:00:00Z`));
+  const [melhor] = candidatos
+    .filter((t) => Math.abs(t.valorCentavos - esperadoCentavos) <= esperadoCentavos * TOLERANCIA_CREDITO)
+    .sort(
+      (x, y) =>
+        Math.abs(x.valorCentavos - esperadoCentavos) - Math.abs(y.valorCentavos - esperadoCentavos) || distancia(x.data) - distancia(y.data),
+    );
+  if (!melhor) return null;
+  return {
+    transacaoId: melhor.id,
+    data: melhor.data,
+    descricao: melhor.descricao,
+    valorCentavos: melhor.valorCentavos,
+    diferencaCentavos: melhor.valorCentavos - esperadoCentavos,
+  };
 }
 
 export interface LinhaRepasse {

@@ -62,3 +62,16 @@
 
 26\. Proteção contra duas importações do System One ao mesmo tempo: usa trava do Postgres. O banco dos testes (PGlite) executa uma coisa por vez, então essa trava só será provada de verdade no banco real. (03/12/2026)
 
+27\. Pluggy (Open Finance): criar a conta na Pluggy e pôr PLUGGY\_CLIENT\_ID e PLUGGY\_CLIENT\_SECRET no .env.local. Para testar com o banco de mentira da Pluggy, pôr também PLUGGY\_SANDBOX=1. A janela de autorização da Pluggy não foi testada de verdade (sem as chaves, a tela mostra o aviso de chaves faltando). (03/12/2026)
+
+28\. Busca diária dos movimentos: agendar uma chamada diária a /api/bancos/sincronizar com o mesmo CRON\_SECRET dos avisos (ex.: 7h, antes dos avisos das 8h). Sem isso, os movimentos só entram com o botão "Buscar movimentos agora". (03/12/2026)
+
+29\. Regras da conciliação, definidas por padrão até o dono decidir:
+   - aviso de autorização do banco vencendo 15 dias antes (dá para mudar em Configurações);
+   - a primeira busca traz os últimos 90 dias; as seguintes repetem os últimos 5 dias para não perder movimento atrasado;
+   - crédito sugerido para a quarta: de 2 dias antes até 7 dias depois, com valor até 10% diferente do esperado;
+   - autorização vencida pausa a busca, mas o histórico já importado fica.
+   (03/12/2026)
+
+30\. Extrato em CSV: testado só com arquivo fictício. Com um extrato real de cada banco, conferir se as colunas são reconhecidas e se o formato do valor é lido certo. (03/12/2026)
+

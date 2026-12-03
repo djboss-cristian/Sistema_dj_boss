@@ -7,6 +7,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '@djboss/db';
 import { avisoEnviado, inscricaoPush } from '@djboss/db/schema';
 import { executarComo, exigir, type Acesso } from '@djboss/core';
+import { avisosDeConsentimento } from './conexoes';
 import { nomeDoEscopo, type Escopo } from './escopo';
 import { somarDias } from './regras';
 import { resumoDoPainel, type ItemAPagar } from './visoes';
@@ -54,6 +55,22 @@ export async function avisosDoDia(db: Db, acesso: Acesso, hoje: string): Promise
   for (const escopo of ['pj', 'pf'] as const) {
     const p = await resumoDoPainel(db, acesso, hoje, escopo, 1);
     r.push(...montarAvisos(escopo, hoje, p.pagarAtrasadas, p.pagarProximas));
+  }
+  for (const c of await avisosDeConsentimento(db, acesso, hoje)) {
+    r.push({
+      chave: `${hoje}:consentimento:${c.conexaoId}`,
+      titulo:
+        c.situacao === 'vencido'
+          ? 'Banco: autorização vencida'
+          : c.dias === 0
+            ? 'Banco: autorização vence hoje'
+            : `Banco: autorização vence em ${c.dias} dia${c.dias === 1 ? '' : 's'}`,
+      corpo:
+        c.situacao === 'vencido'
+          ? `${c.nome}: a busca de movimentos está pausada. Renove em Bancos.`
+          : `${c.nome}: renove em Bancos para a busca não parar (${dm(c.expiraEm)}).`,
+      url: '/financeiro/bancos',
+    });
   }
   return r;
 }

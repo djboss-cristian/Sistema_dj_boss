@@ -113,6 +113,13 @@
       "when": 1796298992504,
       "tag": "0015_importacao_system_one",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796301210821,
+      "tag": "0016_conciliacao_bancaria",
+      "breakpoints": true
     }
   ]
 }

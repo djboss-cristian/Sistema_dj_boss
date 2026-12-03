@@ -28,7 +28,7 @@ export default async function LayoutApp({ children }: { children: React.ReactNod
           <BotaoSair />
         </div>
       </aside>
-      <main className="mx-auto w-full max-w-5xl px-4 pb-16 pt-6 sm:px-6 lg:pt-10">
+      <main className="mx-auto w-full min-w-0 max-w-5xl px-4 pb-16 pt-6 sm:px-6 lg:pt-10">
         <ProvedorSaldos>{children}</ProvedorSaldos>
         <div className="mt-12 flex gap-2 lg:hidden">
           <AlternarTema inicial={tema} />

@@ -7,7 +7,7 @@
  * - Pagamento de fatura na conta nunca vira despesa (a despesa já são as compras).
  * - O mesmo movimento nunca entra duas vezes (provedor + identificador do banco).
  */
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
 import type { Db } from '@djboss/db';
 import { caixa, cartao, conta, lancamento, transacaoBancaria } from '@djboss/db/schema';
 import { executarComo, exigir, type Acesso } from '@djboss/core';
@@ -15,7 +15,7 @@ import { escopoDoTipoCaixa, tiposDoEscopo, type Escopo } from './escopo';
 import { criarLancamento } from './lancamentos';
 import { somarDias } from './regras';
 
-export type Provedor = 'pluggy' | 'sicredi_pj' | 'inter_pj' | 'ofx';
+export type Provedor = 'pluggy' | 'sicredi_pj' | 'inter_pj' | 'ofx' | 'csv';
 export type ClasseTransacao = 'pendente' | 'compra_cartao' | 'pagamento_fatura' | 'conciliada' | 'ignorada';
 
 export interface TransacaoExterna {
@@ -122,6 +122,8 @@ export interface TransacaoParaConferir {
   parcelaNumero: number | null;
   parcelaTotal: number | null;
   lancamentoId: string | null;
+  /** Crédito ligado a um recebimento de quarta. */
+  repasseId: string | null;
   /** Lançamento já existente que parece ser este movimento (mesmo valor, data próxima). */
   sugestao: { id: string; descricao: string; vencimento: string } | null;
 }
@@ -129,7 +131,14 @@ export interface TransacaoParaConferir {
 export async function listarTransacoes(
   db: Db,
   acesso: Acesso,
-  o: { escopo: Escopo; classe?: ClasseTransacao | 'todas' },
+  o: {
+    escopo: Escopo;
+    classe?: ClasseTransacao | 'todas';
+    de?: string;
+    ate?: string;
+    /** Só os ainda sem lançamento e sem recebimento ligados. */
+    abertas?: boolean;
+  },
 ): Promise<TransacaoParaConferir[]> {
   exigir(acesso, 'financeiro', 'ver');
   const linhas = await db
@@ -140,6 +149,9 @@ export async function listarTransacoes(
       and(
         eq(transacaoBancaria.escopo, o.escopo),
         !o.classe || o.classe === 'todas' ? undefined : eq(transacaoBancaria.classe, o.classe),
+        o.de ? gte(transacaoBancaria.data, o.de) : undefined,
+        o.ate ? lte(transacaoBancaria.data, o.ate) : undefined,
+        o.abertas ? and(isNull(transacaoBancaria.lancamentoId), isNull(transacaoBancaria.repasseId)) : undefined,
       ),
     )
     .orderBy(desc(transacaoBancaria.data), asc(transacaoBancaria.descricao))
@@ -162,6 +174,7 @@ export async function listarTransacoes(
       parcelaNumero: t.parcelaNumero,
       parcelaTotal: t.parcelaTotal,
       lancamentoId: t.lancamentoId,
+      repasseId: t.repasseId,
       sugestao,
     });
   }
@@ -218,6 +231,7 @@ async function obterTransacao(db: Db, id: string): Promise<Transacao> {
   const [t] = await db.select().from(transacaoBancaria).where(eq(transacaoBancaria.id, id));
   if (!t) throw new Error('Movimento não encontrado.');
   if (t.lancamentoId) throw new Error('Este movimento já foi lançado.');
+  if (t.repasseId) throw new Error('Este movimento já está ligado a um recebimento de quarta.');
   return t;
 }
 

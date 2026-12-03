@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { tem } from '@djboss/core';
-import { alertasDeRepasse, listarRepasses, quartasDeRepasse } from '@djboss/eventos';
+import { alertasDeRepasse, creditoParaQuarta, listarRepasses, quartasDeRepasse } from '@djboss/eventos';
 import { formatarReais, hojeEmSaoPaulo, listarCaixas, listarContas } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
@@ -45,6 +45,8 @@ export default async function PaginaRecebimentos() {
     listarCaixas(db(), acesso),
     listarContas(db(), acesso),
   ]);
+  // Crédito do banco que parece ser o depósito de cada quarta (valor até 10% do esperado, data próxima).
+  const creditos = await Promise.all(quartas.map((q) => creditoParaQuarta(db(), acesso, q.quarta, q.esperadoCentavos)));
   const pj = caixas.find((c) => c.tipo === 'operacional_pj');
   const contasPj = contas.filter((c) => c.caixaId === pj?.id);
   const diferencas = alertas.filter((a) => a.tipo === 'diferenca');
@@ -75,8 +77,10 @@ export default async function PaginaRecebimentos() {
         <p className="painel mb-6 text-texto-suave">Nenhum cachê esperando recebimento.</p>
       ) : (
         <div className="mb-8 grid gap-4">
-          {quartas.map((q) => {
+          {quartas.map((q, i) => {
             const atrasada = q.quarta < hoje;
+            const credito = creditos[i];
+            const diferenca = credito ? credito.valorCentavos - q.esperadoCentavos : 0;
             return (
               <section key={q.quarta} className={`painel ${atrasada ? 'border-2 border-vermelho/60' : ''}`} aria-label={`Quarta ${dataBR(q.quarta)}`}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -89,6 +93,36 @@ export default async function PaginaRecebimentos() {
                     Esperado: <Valor centavos={q.esperadoCentavos} />
                   </p>
                 </div>
+                {credito && (
+                  <div className="mt-3 rounded-xl border-2 border-pasto/50 bg-pasto/10 p-3">
+                    <p className="font-semibold">O banco mostra um crédito que parece ser este depósito</p>
+                    <p className="mt-1 text-sm">
+                      {dataBR(credito.data)} · {credito.descricao} · <span className="font-semibold">{formatarReais(credito.valorCentavos)}</span>
+                    </p>
+                    {diferenca !== 0 && (
+                      <p className="mt-1 text-sm font-semibold text-vermelho">
+                        {formatarReais(Math.abs(diferenca))} {diferenca > 0 ? 'a mais' : 'a menos'} que o esperado
+                      </p>
+                    )}
+                    {editar && (
+                      <Formulario
+                        acao={registrarRepasseAcao}
+                        rotulo="Confirmar: é este o recebimento"
+                        limparAoSalvar={false}
+                        className="mt-2"
+                      >
+                        <input type="hidden" name="quarta" value={q.quarta} />
+                        <input type="hidden" name="transacaoId" value={credito.transacaoId} />
+                        <input type="hidden" name="valor" value={valorParaCampo(credito.valorCentavos)} />
+                        <input type="hidden" name="dataRecebimento" value={credito.data} />
+                        {q.shows.map((s) => (
+                          <input key={s.eventoId} type="hidden" name="eventoIds" value={s.eventoId} />
+                        ))}
+                      </Formulario>
+                    )}
+                    <p className="mt-1 text-xs text-texto-suave">Confirmando, todos os shows desta quarta entram e o crédito fica ligado ao recebimento. Se não for, registre abaixo.</p>
+                  </div>
+                )}
                 {editar ? (
                   <Formulario acao={registrarRepasseAcao} rotulo="Registrar recebimento" limparAoSalvar={false} className="mt-3 grid gap-4">
                     <input type="hidden" name="quarta" value={q.quarta} />

@@ -16,3 +16,6 @@ export * from './avisos';
 export * from './ofx';
 export * from './importacao';
 export * from './conexoes';
+export * from './sincronizacao';
+export * from './csv-extrato';
+export * from './conciliacao';

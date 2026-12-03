@@ -120,6 +120,16 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     unidade: 'km',
     ajuda: 'Distância em linha reta a partir da cidade do show. Dá para mudar em cada busca.',
   },
+  {
+    chave: 'bancos_aviso_consentimento_dias',
+    rotulo: 'Bancos: avisar da autorização antes de vencer',
+    tipo: 'numero',
+    padrao: 15,
+    min: 1,
+    max: 90,
+    unidade: 'dias',
+    ajuda: 'A autorização do Open Finance tem validade. Dentro desse prazo, o Painel do dia e a tela Bancos avisam para renovar.',
+  },
   { chave: 'nome_documentos', rotulo: 'Nome para documentos', tipo: 'texto', padrao: 'Christian André' },
   { chave: 'nome_exibicao', rotulo: 'Nome de exibição', tipo: 'texto', padrao: 'DJ Boss' },
   {

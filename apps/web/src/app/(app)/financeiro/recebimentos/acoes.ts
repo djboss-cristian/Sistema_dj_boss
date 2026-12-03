@@ -15,6 +15,7 @@ export async function registrarRepasseAcao(_: Resultado, f: FormData): Promise<R
       contaId: texto(f, 'contaId') || null,
       eventoIds: f.getAll('eventoIds').map(String),
       observacoes: texto(f, 'observacoes') || null,
+      transacaoId: texto(f, 'transacaoId') || null,
     });
     revalidatePath('/', 'layout');
     if (r.diferencaCentavos === 0) return 'Recebimento registrado. Cachês e comissões marcados como pagos.';

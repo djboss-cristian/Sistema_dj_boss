@@ -1,9 +1,10 @@
 /** Conexões com bancos. Guardam só identificadores; chaves e segredos ficam nas variáveis de ambiente. */
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '@djboss/db';
 import { conexaoBancaria } from '@djboss/db/schema';
-import { executarComo, exigir, type Acesso } from '@djboss/core';
+import { executarComo, exigir, tem, type Acesso } from '@djboss/core';
+import { lerConfiguracao } from './configuracao';
 import type { Escopo } from './escopo';
 import { validar } from './validar';
 
@@ -61,7 +62,103 @@ export async function registrarSincronizacao(db: Db, acesso: Acesso, id: string,
   );
 }
 
-export async function desligarConexao(db: Db, acesso: Acesso, id: string): Promise<void> {
+/**
+ * Desliga a conexão. Na Pluggy, a autorização é revogada antes (o app pede para apagar o item);
+ * se a Pluggy recusar, nada muda aqui e o erro aparece para tentar de novo.
+ * Os movimentos já importados continuam guardados.
+ */
+export async function desligarConexao(
+  db: Db,
+  acesso: Acesso,
+  id: string,
+  revogar?: (c: Conexao) => Promise<void>,
+): Promise<void> {
   exigir(acesso, 'financeiro', 'editar');
+  const c = await obterConexao(db, acesso, id);
+  if (revogar && c.provedor === 'pluggy' && c.idExterno && c.ativo) await revogar(c);
   await executarComo(db, acesso.usuarioId, (tx) => tx.update(conexaoBancaria).set({ ativo: false }).where(eq(conexaoBancaria.id, id)));
+}
+
+// ---------------------------------------------------------------------------
+// Consentimento do Open Finance (Pluggy)
+// ---------------------------------------------------------------------------
+
+export const DIAS_AVISO_CONSENTIMENTO_PADRAO = 15;
+
+export interface SituacaoConsentimento {
+  situacao: 'sem_validade' | 'ok' | 'vencendo' | 'vencido';
+  /** Dias até vencer (negativo: vencido há tantos dias). Sem validade: null. */
+  dias: number | null;
+}
+
+const diasEntre = (de: string, ate: string) => Math.round((Date.parse(`${ate}T00:00:00Z`) - Date.parse(`${de}T00:00:00Z`)) / 86_400_000);
+
+/** Situação do consentimento (pura): vence no próprio dia ainda vale; vencido é do dia seguinte em diante. */
+export function situacaoConsentimento(expiraEm: string | null, hoje: string, diasAviso: number): SituacaoConsentimento {
+  if (!expiraEm) return { situacao: 'sem_validade', dias: null };
+  const dias = diasEntre(hoje, expiraEm);
+  if (dias < 0) return { situacao: 'vencido', dias };
+  return { situacao: dias <= diasAviso ? 'vencendo' : 'ok', dias };
+}
+
+/** Prazo de aviso da Configuração (padrão: 15 dias). */
+export async function diasAvisoConsentimento(db: Db): Promise<number> {
+  const v = await lerConfiguracao(db, 'bancos_aviso_consentimento_dias');
+  return typeof v === 'number' ? v : DIAS_AVISO_CONSENTIMENTO_PADRAO;
+}
+
+/**
+ * Guarda a autorização feita no widget da Pluggy (só o id do item e a validade; nunca senha).
+ * Autorizar de novo o mesmo item (renovação) atualiza a validade e religa a conexão, sem duplicar.
+ */
+export async function registrarConexaoPluggy(
+  db: Db,
+  acesso: Acesso,
+  d: { escopo: Escopo; nome: string; itemId: string; consentimentoExpiraEm: string | null; contaId?: string | null },
+): Promise<{ id: string; renovada: boolean }> {
+  exigir(acesso, 'financeiro', 'editar');
+  const itemId = d.itemId.trim();
+  if (!itemId || itemId.length > 200) throw new Error('Autorização da Pluggy sem identificador.');
+  if (d.consentimentoExpiraEm && !/^\d{4}-\d{2}-\d{2}$/.test(d.consentimentoExpiraEm)) throw new Error('Validade do consentimento inválida.');
+  const [existente] = await db
+    .select()
+    .from(conexaoBancaria)
+    .where(and(eq(conexaoBancaria.provedor, 'pluggy'), eq(conexaoBancaria.idExterno, itemId)));
+  if (existente) {
+    await executarComo(db, acesso.usuarioId, (tx) =>
+      tx
+        .update(conexaoBancaria)
+        .set({ consentimentoExpiraEm: d.consentimentoExpiraEm, ativo: true, ultimoErro: null })
+        .where(eq(conexaoBancaria.id, existente.id)),
+    );
+    return { id: existente.id, renovada: true };
+  }
+  const id = await criarConexao(db, acesso, { provedor: 'pluggy', escopo: d.escopo, nome: d.nome, idExterno: itemId, contaId: d.contaId ?? null });
+  await executarComo(db, acesso.usuarioId, (tx) =>
+    tx.update(conexaoBancaria).set({ consentimentoExpiraEm: d.consentimentoExpiraEm }).where(eq(conexaoBancaria.id, id)),
+  );
+  return { id, renovada: false };
+}
+
+export interface AvisoConsentimento {
+  conexaoId: string;
+  nome: string;
+  escopo: Escopo;
+  situacao: 'vencendo' | 'vencido';
+  expiraEm: string;
+  dias: number;
+}
+
+/** Conexões ativas com o consentimento vencendo (dentro do prazo de aviso) ou vencido. Sem Financeiro, nada. */
+export async function avisosDeConsentimento(db: Db, acesso: Acesso, hoje: string): Promise<AvisoConsentimento[]> {
+  if (!tem(acesso, 'financeiro', 'ver')) return [];
+  const prazo = await diasAvisoConsentimento(db);
+  const r: AvisoConsentimento[] = [];
+  for (const c of await listarConexoes(db, acesso)) {
+    const s = situacaoConsentimento(c.consentimentoExpiraEm, hoje, prazo);
+    if (s.situacao === 'vencendo' || s.situacao === 'vencido') {
+      r.push({ conexaoId: c.id, nome: c.nome, escopo: c.escopo, situacao: s.situacao, expiraEm: c.consentimentoExpiraEm!, dias: s.dias! });
+    }
+  }
+  return r.sort((x, y) => x.dias - y.dias);
 }

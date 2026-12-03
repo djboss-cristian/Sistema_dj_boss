@@ -1,5 +1,7 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { tem } from '@djboss/core';
+import { lerPlanilha } from '@djboss/crm';
 import {
   conciliarTransacao,
   criarConexao,
@@ -8,16 +10,21 @@ import {
   ignorarTransacao,
   importarTransacoes,
   lancarTransacao,
+  lerExtratoCsv,
   lerOfx,
   ligarComprasAoCartao,
-  obterConexao,
-  registrarSincronizacao,
-  somarDias,
-  type TransacaoExterna,
+  listarConexoes,
+  previaExtratoCsv,
+  registrarConexaoPluggy,
+  sincronizarConexao,
+  sugerirColunasExtrato,
+  type MapaExtrato,
+  type PreviaExtrato,
 } from '@djboss/financeiro';
-import { ClienteInterPj, ClientePluggy, ClienteSicrediPj } from '@djboss/financeiro/bancos';
+import { ClientePluggy, pluggyConfigurada } from '@djboss/financeiro/bancos';
 import { db } from '@/lib/db';
 import { rodar, texto, type Resultado } from '@/lib/acao';
+import { buscarNoBanco } from '@/lib/bancos';
 import { escopoAtual } from '@/lib/escopo';
 import { obterAcesso } from '@/lib/sessao';
 
@@ -60,66 +67,151 @@ export async function importarOfxAcao(_: Resultado, f: FormData): Promise<Result
   });
 }
 
-/** Registra uma conexão (Pluggy: id do item autorizado; APIs PJ: a conta do app que recebe os movimentos). */
+/** Registra uma conexão das APIs PJ (a conta do app que recebe os movimentos). Open Finance vai pelo widget. */
 export async function criarConexaoAcao(_: Resultado, f: FormData): Promise<Resultado> {
   return rodar(async () => {
     const acesso = await obterAcesso();
-    const provedor = texto(f, 'provedor') as 'pluggy' | 'sicredi_pj' | 'inter_pj';
-    if (provedor === 'pluggy' && !texto(f, 'idExterno')) throw new Error('Informe o id do item autorizado na Pluggy.');
+    const provedor = texto(f, 'provedor');
+    if (provedor !== 'sicredi_pj' && provedor !== 'inter_pj') throw new Error('Para Open Finance, use o botão "Autorizar banco".');
     await criarConexao(db(), acesso, {
       provedor,
       escopo: await escopoAtual(),
       nome: texto(f, 'nome'),
-      idExterno: vazio(texto(f, 'idExterno')),
       contaId: vazio(texto(f, 'contaId')),
     });
     revalidar();
-    return 'Conexão salva. Use "Buscar movimentos" para trazer os últimos 90 dias.';
+    return 'Conexão salva. Use "Buscar movimentos agora" para trazer os últimos 90 dias.';
   });
 }
 
+/** "Buscar movimentos agora": desde a última busca (com folga); autorização vencida pausa a busca. */
 export async function sincronizarAcao(_: Resultado, f: FormData): Promise<Resultado> {
-  const acesso = await obterAcesso();
-  const id = texto(f, 'id');
   const r = await rodar(async () => {
-    const c = await obterConexao(db(), acesso, id);
-    const ate = hojeEmSaoPaulo();
-    const de = somarDias(ate, -90);
-    let transacoes: TransacaoExterna[] = [];
-    if (c.provedor === 'pluggy') {
-      if (!c.idExterno) throw new Error('Conexão sem o id do item da Pluggy.');
-      const cliente = new ClientePluggy();
-      for (const conta of await cliente.contas(c.idExterno)) transacoes.push(...(await cliente.transacoes(conta, de, ate)));
-    } else if (c.provedor === 'inter_pj') {
-      transacoes = await new ClienteInterPj().transacoes(de, ate);
-    } else if (c.provedor === 'sicredi_pj') {
-      transacoes = await new ClienteSicrediPj().transacoes(de, ate);
-    } else {
-      throw new Error('Esta conexão é por arquivo OFX: use a importação de arquivo.');
-    }
-    const res = await importarTransacoes(db(), acesso, {
-      provedor: c.provedor,
-      escopo: c.escopo,
-      conexaoId: c.id,
-      contaId: c.contaId,
-      transacoes,
-    });
-    await registrarSincronizacao(db(), acesso, c.id, null);
-    revalidar();
+    const res = await sincronizarConexao(db(), await obterAcesso(), texto(f, 'id'), hojeEmSaoPaulo(), buscarNoBanco);
     return resumoImportacao(res);
   });
-  if (r.erro) {
-    await registrarSincronizacao(db(), acesso, id, r.erro).catch(() => {});
-    revalidar();
-  }
+  revalidar();
   return r;
 }
 
+/** Desliga a conexão; na Pluggy, revoga a autorização antes. */
 export async function desligarConexaoAcao(_: Resultado, f: FormData): Promise<Resultado> {
   return rodar(async () => {
-    await desligarConexao(db(), await obterAcesso(), texto(f, 'id'));
+    await desligarConexao(db(), await obterAcesso(), texto(f, 'id'), async (c) => {
+      if (!pluggyConfigurada()) throw new Error('Pluggy sem chaves configuradas: não dá para revogar a autorização agora.');
+      await new ClientePluggy().apagarItem(c.idExterno!);
+    });
     revalidar();
-    return 'Conexão desligada. Os movimentos já importados continuam aqui.';
+    return 'Conexão desligada e autorização revogada. Os movimentos já importados continuam aqui.';
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Pluggy Connect (widget de autorização)
+// ---------------------------------------------------------------------------
+
+/** Token de uso único (30 min) para abrir o widget. As chaves da Pluggy nunca saem do servidor. */
+export async function tokenPluggyAcao(itemId: string | null): Promise<{ token?: string; erro?: string }> {
+  try {
+    const acesso = await obterAcesso();
+    if (!tem(acesso, 'financeiro', 'editar')) return { erro: 'Você não tem permissão para conectar bancos.' };
+    if (!pluggyConfigurada()) return { erro: 'Faltam as chaves da Pluggy no servidor (PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET).' };
+    if (itemId) await exigirConexaoPluggy(acesso, itemId);
+    return { token: await new ClientePluggy().connectToken(itemId ?? undefined) };
+  } catch (e) {
+    return { erro: e instanceof Error ? e.message : 'Não foi possível falar com a Pluggy.' };
+  }
+}
+
+async function exigirConexaoPluggy(acesso: Awaited<ReturnType<typeof obterAcesso>>, itemId: string) {
+  const conexoes = await listarConexoes(db(), acesso);
+  if (!conexoes.some((c) => c.provedor === 'pluggy' && c.idExterno === itemId)) throw new Error('Conexão não encontrada.');
+}
+
+/** Depois do widget: guarda só o id do item e a validade do consentimento (lida na própria Pluggy). */
+export async function salvarAutorizacaoPluggyAcao(itemId: string, nome: string): Promise<Resultado> {
+  return rodar(async () => {
+    const acesso = await obterAcesso();
+    if (!pluggyConfigurada()) throw new Error('Faltam as chaves da Pluggy no servidor.');
+    const item = await new ClientePluggy().item(itemId);
+    const r = await registrarConexaoPluggy(db(), acesso, {
+      escopo: await escopoAtual(),
+      nome: nome.trim() || item.banco || 'Banco (Open Finance)',
+      itemId: item.id,
+      consentimentoExpiraEm: item.consentimentoExpiraEm,
+    });
+    revalidar();
+    return r.renovada ? 'Autorização renovada. A busca de movimentos voltou a funcionar.' : 'Banco autorizado. Use "Buscar movimentos agora".';
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Extrato em CSV (contingência)
+// ---------------------------------------------------------------------------
+
+export interface EstadoCsv extends Resultado {
+  tabela?: string;
+  colunas?: string[];
+  mapa?: MapaExtrato;
+  nomeArquivo?: string;
+  previa?: PreviaExtrato;
+}
+
+const CAMPOS_MAPA = ['data', 'descricao', 'valor', 'entrada', 'saida'] as const;
+
+function mapaDoFormulario(f: FormData): MapaExtrato {
+  const m = {} as MapaExtrato;
+  for (const k of CAMPOS_MAPA) {
+    const v = texto(f, `coluna_${k}`);
+    m[k] = v === '' ? null : Number(v);
+  }
+  return m;
+}
+
+export async function previaCsvAcao(anterior: EstadoCsv, f: FormData): Promise<EstadoCsv> {
+  try {
+    const acesso = await obterAcesso();
+    const arquivo = f.get('arquivo');
+    let tabela: string[][];
+    let mapa: MapaExtrato;
+    let nomeArquivo: string;
+    if (arquivo instanceof File && arquivo.size > 0) {
+      if (arquivo.size > 5 * 1024 * 1024) throw new Error('Arquivo grande demais (máximo 5 MB). Exporte um período menor.');
+      tabela = await lerPlanilha(arquivo.name, new Uint8Array(await arquivo.arrayBuffer()));
+      if (tabela.length < 2) throw new Error('O arquivo não tem movimentos.');
+      mapa = sugerirColunasExtrato(tabela[0]!);
+      nomeArquivo = arquivo.name;
+    } else {
+      tabela = JSON.parse(texto(f, 'tabela') || '[]') as string[][];
+      if (!tabela.length) throw new Error('Escolha o arquivo do extrato.');
+      mapa = mapaDoFormulario(f);
+      nomeArquivo = texto(f, 'nomeArquivo') || anterior.nomeArquivo || 'extrato.csv';
+    }
+    const base: EstadoCsv = { tabela: JSON.stringify(tabela), colunas: tabela[0], mapa, nomeArquivo };
+    try {
+      return { ...base, previa: await previaExtratoCsv(db(), acesso, tabela, mapa) };
+    } catch (e) {
+      return { ...base, erro: e instanceof Error ? e.message : 'Não foi possível ler o extrato.' };
+    }
+  } catch (e) {
+    return { erro: e instanceof Error ? e.message : 'Não foi possível ler o arquivo.' };
+  }
+}
+
+export async function importarCsvAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const acesso = await obterAcesso();
+    const tabela = JSON.parse(texto(f, 'tabela') || '[]') as string[][];
+    const { transacoes } = lerExtratoCsv(tabela, mapaDoFormulario(f));
+    if (!transacoes.length) throw new Error('Nenhum movimento válido no arquivo.');
+    const r = await importarTransacoes(db(), acesso, {
+      provedor: 'csv',
+      escopo: await escopoAtual(),
+      contaId: vazio(texto(f, 'contaId')),
+      transacoes,
+    });
+    revalidar();
+    return `Extrato importado: ${resumoImportacao(r)}`;
   });
 }
 

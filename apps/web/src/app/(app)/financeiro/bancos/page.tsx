@@ -4,16 +4,21 @@ import { dataHora, tem } from '@djboss/core';
 import {
   BANCOS_PLANEJADOS,
   cartoesNaoCadastrados,
+  diasAvisoConsentimento,
+  hojeEmSaoPaulo,
   listarCaixas,
   listarCartoes,
   listarCategorias,
   listarConexoes,
   listarContas,
   listarTransacoes,
+  situacaoConsentimento,
   tiposDoEscopo,
   type TransacaoParaConferir,
 } from '@djboss/financeiro';
 import { integracoesConfiguradas } from '@djboss/financeiro/bancos';
+import { AutorizarBanco } from './autorizar-banco';
+import { ExtratoCsv } from './extrato-csv';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
@@ -34,14 +39,22 @@ import {
 
 export const metadata: Metadata = { title: 'Bancos' };
 
-const NOME_PROVEDOR = { pluggy: 'Open Finance (Pluggy)', sicredi_pj: 'API Sicredi PJ', inter_pj: 'API Inter Empresas', ofx: 'Arquivo OFX' } as const;
+const NOME_PROVEDOR = {
+  pluggy: 'Open Finance (Pluggy)',
+  sicredi_pj: 'API Sicredi PJ',
+  inter_pj: 'API Inter Empresas',
+  ofx: 'Arquivo OFX',
+  csv: 'Arquivo CSV',
+} as const;
 
 export default async function PaginaBancos() {
   const acesso = await exigirModulo('financeiro');
   const podeEditar = tem(acesso, 'financeiro', 'editar');
   const escopo = await escopoAtual();
   const configuradas = integracoesConfiguradas();
-  const [conexoes, pendentes, cartoesVistos, caixas, todasContas, todosCartoes, categorias] = await Promise.all([
+  const hoje = hojeEmSaoPaulo();
+  const sandbox = process.env.PLUGGY_SANDBOX === '1';
+  const [conexoes, pendentes, cartoesVistos, caixas, todasContas, todosCartoes, categorias, diasAviso] = await Promise.all([
     listarConexoes(db(), acesso, escopo),
     listarTransacoes(db(), acesso, { escopo, classe: 'todas' }),
     cartoesNaoCadastrados(db(), acesso, escopo),
@@ -49,15 +62,18 @@ export default async function PaginaBancos() {
     listarContas(db(), acesso),
     listarCartoes(db(), acesso),
     listarCategorias(db(), acesso, escopo),
+    diasAvisoConsentimento(db()),
   ]);
+  const consentimento = (c: (typeof conexoes)[number]) => situacaoConsentimento(c.consentimentoExpiraEm, hoje, diasAviso);
+  const alertasConsentimento = conexoes.filter((c) => ['vencendo', 'vencido'].includes(consentimento(c).situacao));
   const doEscopo = new Set(caixas.filter((c) => tiposDoEscopo(escopo).includes(c.tipo)).map((c) => c.id));
   const contas = todasContas.filter((c) => doEscopo.has(c.caixaId));
   const cartoes = todosCartoes.filter((c) => doEscopo.has(c.caixaId));
   const planejados = BANCOS_PLANEJADOS.filter((b) => b.escopo === escopo);
 
-  const aConferir = pendentes.filter((t) => !t.lancamentoId && (t.classe === 'pendente' || t.classe === 'compra_cartao'));
-  const automaticos = pendentes.filter((t) => !t.lancamentoId && (t.classe === 'pagamento_fatura' || t.classe === 'ignorada'));
-  const resolvidos = pendentes.filter((t) => t.lancamentoId).slice(0, 30);
+  const aConferir = pendentes.filter((t) => !t.lancamentoId && !t.repasseId && (t.classe === 'pendente' || t.classe === 'compra_cartao'));
+  const automaticos = pendentes.filter((t) => !t.lancamentoId && !t.repasseId && (t.classe === 'pagamento_fatura' || t.classe === 'ignorada'));
+  const resolvidos = pendentes.filter((t) => t.lancamentoId || t.repasseId).slice(0, 30);
 
   // Compras de cartão agrupadas por cartão (cada uma vai para a fatura certa ao lançar).
   const comprasPorCartao = new Map<string, TransacaoParaConferir[]>();
@@ -126,6 +142,21 @@ export default async function PaginaBancos() {
         ajuda="Os movimentos dos bancos entram aqui para você conferir: nada vira lançamento sem a sua confirmação. Compras no cartão vão para a fatura do cartão; o pagamento da fatura nunca entra como despesa. O app não guarda senha de banco."
       />
 
+      {alertasConsentimento.length > 0 && (
+        <div role="status" className="mb-6 grid gap-2 rounded-2xl border-2 border-amarelo/70 bg-amarelo/10 p-4">
+          {alertasConsentimento.map((c) => {
+            const s = consentimento(c);
+            return (
+              <p key={c.id} className={s.situacao === 'vencido' ? 'font-semibold text-vermelho' : 'font-semibold'}>
+                {s.situacao === 'vencido'
+                  ? `${c.nome}: autorização vencida em ${dataBR(c.consentimentoExpiraEm!)}. A busca está pausada; os movimentos já importados continuam aqui. Renove abaixo.`
+                  : `${c.nome}: a autorização vence ${s.dias === 0 ? 'hoje' : `em ${s.dias} dia${s.dias === 1 ? '' : 's'}`} (${dataBR(c.consentimentoExpiraEm!)}). Renove abaixo para a busca não parar.`}
+              </p>
+            );
+          })}
+        </div>
+      )}
+
       <section className="mb-8 grid gap-4 lg:grid-cols-2" aria-label="Conexões">
         <div className="painel">
           <h2 className="text-xl font-bold">Bancos deste caixa</h2>
@@ -149,28 +180,60 @@ export default async function PaginaBancos() {
             <>
               <h3 className="mt-4 font-bold">Conexões ativas</h3>
               <ul className="mt-1 divide-y divide-borda">
-                {conexoes.map((c) => (
-                  <li key={c.id} className="py-2">
-                    <p className="font-semibold">
-                      {c.nome} <span className="text-sm font-normal text-texto-suave">· {NOME_PROVEDOR[c.provedor]}</span>
-                    </p>
-                    <p className="text-sm text-texto-suave">
-                      {c.ultimaSincronizacao ? `Última busca: ${dataHora(c.ultimaSincronizacao)}` : 'Ainda não buscou movimentos.'}
-                    </p>
-                    {c.ultimoErro && <p className="text-sm text-vermelho">Erro na última busca: {c.ultimoErro}</p>}
-                    {podeEditar && (
-                      <div className="mt-2 flex flex-wrap gap-3">
-                        <Formulario acao={sincronizarAcao} rotulo="Buscar movimentos (90 dias)" variante="secundario" limparAoSalvar={false}>
-                          <input type="hidden" name="id" value={c.id} />
-                        </Formulario>
-                        <Formulario acao={desligarConexaoAcao} rotulo="Desligar" variante="perigo">
-                          <input type="hidden" name="id" value={c.id} />
-                        </Formulario>
-                      </div>
-                    )}
-                  </li>
-                ))}
+                {conexoes.map((c) => {
+                  const s = consentimento(c);
+                  return (
+                    <li key={c.id} className="py-2">
+                      <p className="font-semibold">
+                        {c.nome} <span className="text-sm font-normal text-texto-suave">· {NOME_PROVEDOR[c.provedor]}</span>
+                      </p>
+                      <p className="text-sm text-texto-suave">
+                        {c.ultimaSincronizacao ? `Última busca: ${dataHora(c.ultimaSincronizacao)}` : 'Ainda não buscou movimentos.'}
+                        {c.provedor === 'pluggy' && (
+                          <span
+                            className={`block ${s.situacao === 'vencido' ? 'font-semibold text-vermelho' : s.situacao === 'vencendo' ? 'font-semibold text-amarelo' : ''}`}
+                          >
+                            {s.situacao === 'sem_validade'
+                              ? 'Autorização sem data de validade.'
+                              : s.situacao === 'vencido'
+                                ? `Autorização vencida em ${dataBR(c.consentimentoExpiraEm!)}: busca pausada.`
+                                : `Autorização válida até ${dataBR(c.consentimentoExpiraEm!)}.`}
+                          </span>
+                        )}
+                      </p>
+                      {c.ultimoErro && <p className="text-sm text-vermelho">Erro na última busca: {c.ultimoErro}</p>}
+                      {podeEditar && (
+                        <div className="mt-2 flex flex-wrap items-start gap-3">
+                          {s.situacao !== 'vencido' && (
+                            <Formulario acao={sincronizarAcao} rotulo="Buscar movimentos agora" variante="secundario" limparAoSalvar={false}>
+                              <input type="hidden" name="id" value={c.id} />
+                            </Formulario>
+                          )}
+                          {c.provedor === 'pluggy' && c.idExterno && (s.situacao === 'vencido' || s.situacao === 'vencendo') && (
+                            <AutorizarBanco
+                              itemId={c.idExterno}
+                              rotulo="Renovar autorização"
+                              diasAviso={diasAviso}
+                              sandbox={sandbox}
+                              configurada={configuradas.pluggy}
+                            />
+                          )}
+                          <Formulario
+                            acao={desligarConexaoAcao}
+                            rotulo={c.provedor === 'pluggy' ? 'Desligar e revogar' : 'Desligar'}
+                            variante="perigo"
+                          >
+                            <input type="hidden" name="id" value={c.id} />
+                          </Formulario>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
+              <p className="mt-2 text-xs text-texto-suave">
+                A busca automática roda uma vez por dia, desde a última busca, quando a rotina diária estiver agendada no servidor.
+              </p>
             </>
           )}
         </div>
@@ -201,37 +264,47 @@ export default async function PaginaBancos() {
               </Formulario>
             </div>
 
+            <div className="painel">
+              <h2 className="text-xl font-bold">Autorizar banco (Open Finance)</h2>
+              <p className="ajuda">
+                {escopo === 'pf' ? 'Sicredi, Nubank e Inter da pessoa física.' : 'Bancos da empresa que entram pelo Open Finance.'} Você autoriza no
+                ambiente do próprio banco; o app recebe só a permissão de leitura.
+              </p>
+              <div className="mt-3">
+                <AutorizarBanco rotulo="Autorizar banco" diasAviso={diasAviso} sandbox={sandbox} configurada={configuradas.pluggy} />
+              </div>
+            </div>
+
             <details className="painel">
-              <summary className="cursor-pointer text-xl font-bold">Nova conexão automática</summary>
-              <Formulario acao={criarConexaoAcao} rotulo="Salvar conexão" className="mt-3 grid gap-3">
-                <Escolha
-                  rotulo="Tipo"
-                  nome="provedor"
-                  opcoes={
-                    escopo === 'pf'
-                      ? [{ valor: 'pluggy', texto: 'Open Finance (Pluggy): Sicredi, Nubank, Inter' }]
-                      : [
-                          { valor: 'inter_pj', texto: 'API Inter Empresas' },
-                          { valor: 'sicredi_pj', texto: 'API Sicredi PJ' },
-                          { valor: 'pluggy', texto: 'Open Finance (Pluggy)' },
-                        ]
-                  }
-                />
-                <Campo rotulo="Nome" nome="nome" required maxLength={80} placeholder={escopo === 'pf' ? 'Ex.: Nubank pessoal' : 'Ex.: Inter Empresas'} />
-                <Campo
-                  rotulo="Id do item na Pluggy (só para Open Finance)"
-                  nome="idExterno"
-                  maxLength={200}
-                  ajuda="Aparece depois que você autoriza o banco no Pluggy Connect. Não é senha."
-                />
-                <Escolha
-                  rotulo="Conta do app que recebe os movimentos"
-                  nome="contaId"
-                  opcoes={[{ valor: '', texto: 'Não informar' }, ...contas.map((c) => ({ valor: c.id, texto: c.apelido }))]}
-                />
-                <p className="ajuda">As chaves de acesso (Pluggy, Inter, Sicredi) ficam só nas variáveis de ambiente do servidor, nunca nesta tela.</p>
-              </Formulario>
+              <summary className="cursor-pointer text-xl font-bold">Extrato em CSV ou planilha</summary>
+              <p className="ajuda mt-2">Para banco que não conecta nem exporta OFX. Você escolhe as colunas e vê a prévia antes de importar. O que já entrou não duplica.</p>
+              <div className="mt-3">
+                <ExtratoCsv contas={contas.map((c) => ({ id: c.id, apelido: c.apelido }))} />
+              </div>
             </details>
+
+            {escopo === 'pj' && (
+              <details className="painel">
+                <summary className="cursor-pointer text-xl font-bold">Nova conexão por API do banco (PJ)</summary>
+                <Formulario acao={criarConexaoAcao} rotulo="Salvar conexão" className="mt-3 grid gap-3">
+                  <Escolha
+                    rotulo="Tipo"
+                    nome="provedor"
+                    opcoes={[
+                      { valor: 'inter_pj', texto: 'API Inter Empresas' },
+                      { valor: 'sicredi_pj', texto: 'API Sicredi PJ' },
+                    ]}
+                  />
+                  <Campo rotulo="Nome" nome="nome" required maxLength={80} placeholder="Ex.: Inter Empresas" />
+                  <Escolha
+                    rotulo="Conta do app que recebe os movimentos"
+                    nome="contaId"
+                    opcoes={[{ valor: '', texto: 'Não informar' }, ...contas.map((c) => ({ valor: c.id, texto: c.apelido }))]}
+                  />
+                  <p className="ajuda">As chaves de acesso (Inter, Sicredi) ficam só nas variáveis de ambiente do servidor, nunca nesta tela.</p>
+                </Formulario>
+              </details>
+            )}
           </div>
         )}
       </section>
@@ -302,7 +375,9 @@ export default async function PaginaBancos() {
                   <span className="mr-2 text-texto-suave">{dataBR(t.data)}</span>
                   {t.descricao}
                   <span className="block text-texto-suave">
-                    {t.lancamentoId
+                    {t.repasseId
+                      ? 'Recebimento de quarta'
+                      : t.lancamentoId
                       ? 'Lançado'
                       : t.classe === 'pagamento_fatura'
                         ? 'Pagamento de fatura: não entra como despesa'

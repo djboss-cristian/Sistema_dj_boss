@@ -44,7 +44,7 @@ export const tipoCategoriaEnum = pgEnum('tipo_categoria', ['receita', 'despesa']
 /** PJ e PF são caixas independentes: cada um com suas categorias, lançamentos e telas. */
 export const escopoFinanceiroEnum = pgEnum('escopo_financeiro', ['pj', 'pf']);
 export const fonteMetaEnum = pgEnum('fonte_meta', ['manual', 'saldo_escopo']);
-export const provedorBancoEnum = pgEnum('provedor_banco', ['pluggy', 'sicredi_pj', 'inter_pj', 'ofx']);
+export const provedorBancoEnum = pgEnum('provedor_banco', ['pluggy', 'sicredi_pj', 'inter_pj', 'ofx', 'csv']);
 export const classeTransacaoEnum = pgEnum('classe_transacao', ['pendente', 'compra_cartao', 'pagamento_fatura', 'conciliada', 'ignorada']);
 export const tipoDespesaEnum = pgEnum('tipo_despesa', [
   'fixa_mensal',
@@ -1102,6 +1102,8 @@ export const transacaoBancaria = pgTable(
     parcelaTotal: integer('parcela_total'),
     classe: classeTransacaoEnum('classe').notNull().default('pendente'),
     lancamentoId: uuid('lancamento_id').references(() => lancamento.id),
+    /** Crédito do banco que é o depósito do recebimento de quarta (Fase 6). */
+    repasseId: uuid('repasse_id').references(() => repasse.id),
     importadoPor: uuid('importado_por').notNull().references(() => usuario.id),
     importadoEm: criadoEm('importado_em'),
   },
@@ -1109,6 +1111,7 @@ export const transacaoBancaria = pgTable(
     unique('transacao_bancaria_origem').on(t.provedor, t.idExterno),
     check('transacao_valor', sql`${t.valorCentavos} <> 0`),
     index('transacao_bancaria_data').on(t.data),
+    uniqueIndex('transacao_bancaria_repasse').on(t.repasseId).where(sql`${t.repasseId} is not null`),
   ],
 );
 

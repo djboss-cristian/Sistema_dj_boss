@@ -5,6 +5,7 @@ import { aparelhosRecentes, dataHora, tem } from '@djboss/core';
 import { alertasDoCrm, lembretesDoCrm } from '@djboss/crm';
 import { alertasDeRepasse, podeVerAgenda, resumoDeEventos } from '@djboss/eventos';
 import {
+  avisosDeConsentimento,
   formatarReais,
   hojeEmSaoPaulo,
   lerPreferencia,
@@ -36,7 +37,7 @@ export default async function PainelDoDia() {
   const primeiroNome = acesso.nome.split(' ')[0];
   const verFinanceiro = tem(acesso, 'financeiro', 'ver');
   const hoje = hojeEmSaoPaulo();
-  const [caixas, quadro, shows, alertasRepasse, crm, lembretes] = await Promise.all([
+  const [caixas, quadro, shows, alertasRepasse, crm, lembretes, consentimentos] = await Promise.all([
     verFinanceiro
       ? Promise.all(
           (['pj', 'pf'] as const).map(async (escopo) => {
@@ -54,6 +55,7 @@ export default async function PainelDoDia() {
     alertasDeRepasse(db(), acesso, hoje),
     tem(acesso, 'crm', 'ver') ? alertasDoCrm(db(), acesso, { hoje }) : null,
     lembretesDoCrm(db(), acesso, hoje),
+    avisosDeConsentimento(db(), acesso, hoje),
   ]);
 
   return (
@@ -81,6 +83,32 @@ export default async function PainelDoDia() {
             ))}
           </ul>
           <p className="mt-2 text-sm">Se não foi você, troque a senha e avise o administrador.</p>
+        </div>
+      )}
+
+      {consentimentos.length > 0 && (
+        <div role="status" className="mb-6 grid gap-2">
+          {consentimentos.map((c) => (
+            <AbrirNoCaixa
+              key={c.conexaoId}
+              escopo={c.escopo}
+              destino="/financeiro/bancos"
+              className={`rounded-2xl border-2 p-4 text-left ${
+                c.situacao === 'vencido' ? 'border-vermelho/60 bg-vermelho/10 hover:bg-vermelho/15' : 'border-amarelo/70 bg-amarelo/10 hover:bg-amarelo/15'
+              }`}
+            >
+              <span className={`block font-semibold ${c.situacao === 'vencido' ? 'text-vermelho' : ''}`}>
+                {c.situacao === 'vencido'
+                  ? `Banco ${c.nome}: autorização vencida`
+                  : `Banco ${c.nome}: autorização vence ${c.dias === 0 ? 'hoje' : `em ${c.dias} dia${c.dias === 1 ? '' : 's'}`}`}
+              </span>
+              <span className="block text-sm text-texto-suave">
+                {c.situacao === 'vencido'
+                  ? 'A busca de movimentos está pausada. Os já importados continuam guardados. Toque para renovar.'
+                  : `Válida até ${diaMes(c.expiraEm)}. Toque para renovar em Bancos.`}
+              </span>
+            </AbrirNoCaixa>
+          ))}
         </div>
       )}
 

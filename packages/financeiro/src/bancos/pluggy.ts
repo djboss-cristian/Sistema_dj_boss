@@ -6,6 +6,7 @@
  */
 import type { TransacaoExterna } from '../importacao';
 import { parcelaDaDescricao } from '../ofx';
+import { hojeEmSaoPaulo } from '../regras';
 
 const URL_PADRAO = 'https://api.pluggy.ai';
 
@@ -73,6 +74,27 @@ export class ClientePluggy {
     });
     if (!r.ok) throw new Error(`Pluggy não gerou o token de conexão (${r.status}).`);
     return ((await r.json()) as { accessToken: string }).accessToken;
+  }
+
+  /** Dados do item autorizado: validade do consentimento (dia em São Paulo; null se não vence) e banco. */
+  async item(itemId: string): Promise<{ id: string; consentimentoExpiraEm: string | null; banco: string | null }> {
+    const i = await this.get<{ id: string; consentExpiresAt?: string | null; connector?: { name?: string } | null }>(
+      `/items/${encodeURIComponent(itemId)}`,
+    );
+    return {
+      id: i.id,
+      consentimentoExpiraEm: i.consentExpiresAt ? hojeEmSaoPaulo(new Date(i.consentExpiresAt)) : null,
+      banco: i.connector?.name ?? null,
+    };
+  }
+
+  /** Revoga a autorização apagando o item na Pluggy. Item que já não existe conta como revogado. */
+  async apagarItem(itemId: string): Promise<void> {
+    const r = await this.buscar(`${this.url}/items/${encodeURIComponent(itemId)}`, {
+      method: 'DELETE',
+      headers: { 'X-API-KEY': await this.apiKey() },
+    });
+    if (!r.ok && r.status !== 404) throw new Error(`Pluggy não revogou a autorização (${r.status}). Tente de novo.`);
   }
 
   async contas(itemId: string): Promise<ContaPluggy[]> {
