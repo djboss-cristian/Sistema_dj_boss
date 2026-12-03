@@ -1,0 +1,256 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq, ne, sql } from 'drizzle-orm';
+import { auditoria, evento, importacaoSystemOne, lancamento } from '@djboss/db/schema';
+import { AcessoNegado } from '@djboss/core';
+import { criarEvento } from './eventos';
+import {
+  CORTE_SYSTEM_ONE,
+  importarSystemOne,
+  lerData,
+  lerStatus,
+  lerValor,
+  previaSystemOne,
+  reduzirTabela,
+  sugerirColunas,
+  type MapaColunas,
+} from './system-one';
+import { montarCenario } from './teste-apoio';
+
+let c: Awaited<ReturnType<typeof montarCenario>>;
+
+beforeAll(async () => {
+  c = await montarCenario();
+});
+afterAll(() => c.fechar());
+
+/** Arquivo fictício no formato de uma exportação: inclui colunas de contato, que nunca podem entrar. */
+const CABECALHO = ['Código', 'Data', 'Evento', 'Cidade', 'UF', 'Local', 'Contratante', 'Telefone', 'E-mail do contratante', 'Status', 'Cachê'];
+const linha = (codigo: string, data: string, nome: string, cidade: string, status: string, cache: string, telefone = '(41) 99999-0001') => [
+  codigo,
+  data,
+  nome,
+  cidade,
+  'PR',
+  'Arena Exemplo',
+  'Contratante Fictício',
+  telefone,
+  'contato@exemplo.test',
+  status,
+  cache,
+];
+
+function tabela(...linhas: string[][]) {
+  return [CABECALHO, ...linhas];
+}
+
+const mapaDe = (t: string[][]): MapaColunas => sugerirColunas(reduzirTabela(t)[0]!);
+
+const contarEventos = async () => (await c.db.select({ n: sql<number>`count(*)::int` }).from(evento))[0]!.n;
+
+const lancamentosAtivos = (id: string) =>
+  c.db
+    .select()
+    .from(lancamento)
+    .where(and(eq(lancamento.eventoId, id), ne(lancamento.status, 'cancelado')));
+
+describe('leitura das células', () => {
+  it('lê datas em dd/mm/aaaa, dd/mm/aa, aaaa-mm-dd e número de série do Excel', () => {
+    expect(lerData('06/03/2027')).toBe('2027-03-06');
+    expect(lerData('6/3/27')).toBe('2027-03-06');
+    expect(lerData('2027-03-06')).toBe('2027-03-06');
+    expect(lerData('46452')).toBe('2027-03-06');
+    expect(lerData('31/02/2027')).toBeNull();
+    expect(lerData('amanhã')).toBeNull();
+  });
+
+  it('lê valores em reais com e sem separador de milhar, em centavos inteiros', () => {
+    expect(lerValor('R$ 12.000,00')).toBe(1200000);
+    expect(lerValor('12000')).toBe(1200000);
+    expect(lerValor('12000.5')).toBe(1200050);
+    expect(lerValor('12.000')).toBe(1200000);
+    expect(lerValor('8.500,5')).toBe(850050);
+    expect(lerValor('')).toBeNull();
+    expect(() => lerValor('doze mil')).toThrow(/cachê/i);
+  });
+
+  it('entende o status escrito de vários jeitos', () => {
+    expect(lerStatus('Confirmado')).toBe('verde');
+    expect(lerStatus('REALIZADO')).toBe('verde');
+    expect(lerStatus('Cancelado')).toBe('cinza');
+    expect(lerStatus('Pré-reserva')).toBe('amarelo');
+    expect(lerStatus('Opção')).toBe('amarelo');
+    expect(lerStatus('???')).toBeNull();
+  });
+});
+
+describe('colunas de contato da agência', () => {
+  it('são removidas antes de qualquer leitura (telefone, e-mail, documento, responsável)', () => {
+    const t = reduzirTabela([['Data', 'Telefone', 'WhatsApp', 'E-mail', 'CPF', 'CNPJ', 'Responsável', 'Evento'], ['06/03/2027', '1', '2', '3', '4', '5', '6', 'Show']]);
+    expect(t).toEqual([
+      ['Data', 'Evento'],
+      ['06/03/2027', 'Show'],
+    ]);
+  });
+
+  it('a sugestão acha as colunas do show pelo nome do cabeçalho', () => {
+    const mapa = mapaDe(tabela());
+    const cab = reduzirTabela(tabela())[0]!;
+    expect(cab[mapa.codigo!]).toBe('Código');
+    expect(cab[mapa.data!]).toBe('Data');
+    expect(cab[mapa.nome!]).toBe('Evento');
+    expect(cab[mapa.cidade!]).toBe('Cidade');
+    expect(cab[mapa.status!]).toBe('Status');
+    expect(cab[mapa.cache!]).toBe('Cachê');
+    expect(cab).not.toContain('Telefone');
+  });
+
+  it('nenhum dado de contato chega ao banco, mesmo presente no arquivo', async () => {
+    const t = tabela(linha('S1-CONTATO', '14/11/2026', 'Show com contato', 'Curitiba', 'Confirmado', '9.000,00', '(41) 98888-7777'));
+    await importarSystemOne(c.db, c.dono, { nomeArquivo: 'contato.xlsx', tabela: t, mapa: mapaDe(t) });
+    const [e] = await c.db.select().from(evento).where(eq(evento.systemOneId, 'S1-CONTATO'));
+    expect(e).toBeDefined();
+    const gravado = JSON.stringify(e);
+    expect(gravado).not.toMatch(/98888|contato@exemplo/);
+    const [vazou] = await c.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(auditoria)
+      .where(sql`${auditoria.depois}::text like '%98888%'`);
+    expect(vazou!.n).toBe(0);
+  });
+});
+
+describe('prévia', () => {
+  it('não grava nada e aponta novo, erro e repetido na planilha', async () => {
+    const antes = await contarEventos();
+    const t = tabela(
+      linha('S1-100', '20/11/2026', 'Show novo', 'Londrina', 'Confirmado', '10.000,00'),
+      linha('S1-101', '', 'Sem data', 'Londrina', 'Confirmado', '10.000,00'),
+      linha('S1-102', '21/11/2026', 'Verde sem cachê', 'Londrina', 'Confirmado', ''),
+      linha('S1-103', '22/11/2026', 'Status estranho', 'Londrina', '???', '1.000,00'),
+      linha('S1-100', '20/11/2026', 'Show novo', 'Londrina', 'Confirmado', '10.000,00'),
+    );
+    const p = await previaSystemOne(c.db, c.dono, t, mapaDe(t));
+    expect(p.linhas.map((l) => l.situacao)).toEqual(['novo', 'erro', 'erro', 'erro', 'erro']);
+    expect(p.linhas[1]!.motivo).toMatch(/data/i);
+    expect(p.linhas[2]!.motivo).toMatch(/cachê/i);
+    expect(p.linhas[3]!.motivo).toMatch(/status/i);
+    expect(p.linhas[4]!.motivo).toMatch(/repetid/i);
+    expect(await contarEventos()).toBe(antes);
+  });
+
+  it('só o administrador importa do System One', async () => {
+    const t = tabela(linha('S1-X', '20/11/2026', 'X', 'Londrina', 'Confirmado', '1.000,00'));
+    await expect(previaSystemOne(c.db, c.financeiro, t, mapaDe(t))).rejects.toBeInstanceOf(AcessoNegado);
+    await expect(importarSystemOne(c.db, c.vendedor, { nomeArquivo: 'x.csv', tabela: t, mapa: mapaDe(t) })).rejects.toBeInstanceOf(AcessoNegado);
+  });
+
+  it('a data de corte padrão é 01/11/2026', () => {
+    expect(CORTE_SYSTEM_ONE).toBe('2026-11-01');
+  });
+});
+
+describe('importação', () => {
+  const t = tabela(
+    linha('S1-200', '28/11/2026', 'Rodeio Novembro', 'Maringá', 'Confirmado', '12.000,00'),
+    linha('S1-201', '10/08/2026', 'Festa de Agosto', 'Maringá', 'Realizado', '8.000,00'),
+    linha('S1-202', '05/12/2026', 'Opção Dezembro', 'Maringá', 'Pré-reserva', '7.000,00'),
+  );
+
+  it('cria os shows com origem importação; só os de novembro em diante geram cachê e comissão', async () => {
+    const r = await importarSystemOne(c.db, c.dono, { nomeArquivo: 'shows.xlsx', tabela: t, mapa: mapaDe(t) });
+    expect(r).toEqual({ criados: 3, atualizados: 0, ignorados: 0 });
+    const [nov] = await c.db.select().from(evento).where(eq(evento.systemOneId, 'S1-200'));
+    const [ago] = await c.db.select().from(evento).where(eq(evento.systemOneId, 'S1-201'));
+    const [dez] = await c.db.select().from(evento).where(eq(evento.systemOneId, 'S1-202'));
+    expect(nov!.origem).toBe('importacao');
+    expect(nov!.semFinanceiro).toBe(false);
+    const ls = await lancamentosAtivos(nov!.id);
+    expect(ls.map((l) => l.origemEvento).sort()).toEqual(['cache', 'comissao']);
+    expect(ago!.semFinanceiro).toBe(true);
+    expect(await lancamentosAtivos(ago!.id)).toHaveLength(0);
+    expect(dez!.status).toBe('amarelo');
+    expect(dez!.prazoReserva).toBe('2026-12-05');
+    const [registro] = await c.db.select().from(importacaoSystemOne).where(eq(importacaoSystemOne.nomeArquivo, 'shows.xlsx'));
+    expect(registro).toMatchObject({ criados: 3, atualizados: 0, importadoPor: c.dono.usuarioId });
+  });
+
+  it('importar o mesmo arquivo de novo não duplica shows nem lançamentos', async () => {
+    const antes = await contarEventos();
+    const p = await previaSystemOne(c.db, c.dono, t, mapaDe(t));
+    expect(p.linhas.map((l) => l.situacao)).toEqual(['igual', 'antes_do_corte', 'igual']);
+    const r = await importarSystemOne(c.db, c.dono, { nomeArquivo: 'shows.xlsx', tabela: t, mapa: mapaDe(t) });
+    expect(r).toEqual({ criados: 0, atualizados: 0, ignorados: 3 });
+    expect(await contarEventos()).toBe(antes);
+    const [nov] = await c.db.select().from(evento).where(eq(evento.systemOneId, 'S1-200'));
+    expect(await lancamentosAtivos(nov!.id)).toHaveLength(2);
+  });
+
+  it('de novembro em diante atualiza só o que mudou, e o financeiro acompanha', async () => {
+    const t2 = tabela(linha('S1-200', '28/11/2026', 'Rodeio Novembro', 'Maringá', 'Confirmado', '15.000,00'));
+    const p = await previaSystemOne(c.db, c.dono, t2, mapaDe(t2));
+    expect(p.linhas[0]!.situacao).toBe('atualiza');
+    expect(p.linhas[0]!.mudancas).toEqual([{ campo: 'Cachê', de: 'R$ 12.000,00', para: 'R$ 15.000,00' }]);
+    expect(await importarSystemOne(c.db, c.dono, { nomeArquivo: 'v2.xlsx', tabela: t2, mapa: mapaDe(t2) })).toEqual({
+      criados: 0,
+      atualizados: 1,
+      ignorados: 0,
+    });
+    const [nov] = await c.db.select().from(evento).where(eq(evento.systemOneId, 'S1-200'));
+    expect(nov!.cacheCentavos).toBe(1500000);
+    const cache = (await lancamentosAtivos(nov!.id)).find((l) => l.origemEvento === 'cache');
+    expect(cache!.valorCentavos).toBe(1500000);
+  });
+
+  it('repetido anterior ao corte não é alterado, mesmo lançado à mão no sistema', async () => {
+    const manual = await criarEvento(c.db, c.dono, {
+      nome: 'Aniversário da Casa',
+      data: '2026-10-10',
+      cidade: 'Cascavel',
+      uf: 'PR',
+      cacheCentavos: 500000,
+      status: 'verde',
+    });
+    const t3 = tabela(linha('S1-300', '10/10/2026', 'Aniversário da casa', 'Cascavel', 'Confirmado', '9.999,00'));
+    const p = await previaSystemOne(c.db, c.dono, t3, mapaDe(t3));
+    expect(p.linhas[0]).toMatchObject({ situacao: 'antes_do_corte', eventoId: manual });
+    await importarSystemOne(c.db, c.dono, { nomeArquivo: 'v3.xlsx', tabela: t3, mapa: mapaDe(t3) });
+    const [e] = await c.db.select().from(evento).where(eq(evento.id, manual));
+    expect(e!.cacheCentavos).toBe(500000);
+    expect(e!.systemOneId).toBeNull();
+  });
+
+  it('sem código, reconhece o repetido pela data, cidade e nome parecido', async () => {
+    const manual = await criarEvento(c.db, c.dono, {
+      nome: 'Expo Agro 2026',
+      data: '2026-11-15',
+      cidade: 'Toledo',
+      uf: 'PR',
+      cacheCentavos: 700000,
+      status: 'verde',
+    });
+    const t4 = [CABECALHO.filter((h) => h !== 'Código'), linha('', '15/11/2026', 'EXPO AGRO', 'toledo', 'Confirmado', '7.000,00').slice(1)];
+    const p = await previaSystemOne(c.db, c.dono, t4, mapaDe(t4));
+    expect(p.linhas[0]).toMatchObject({ situacao: 'atualiza', eventoId: manual });
+    expect(p.linhas[0]!.mudancas!.map((m) => m.campo)).toEqual(['Local', 'Contratante']);
+  });
+
+  it('show com recebimento registrado não muda cachê pela importação', async () => {
+    const [nov] = await c.db.select().from(evento).where(eq(evento.systemOneId, 'S1-200'));
+    await c.db.update(lancamento).set({ status: 'pago', dataPagamento: '2026-12-02' }).where(eq(lancamento.eventoId, nov!.id));
+    const t5 = tabela(linha('S1-200', '28/11/2026', 'Rodeio Novembro', 'Maringá', 'Confirmado', '20.000,00'));
+    const p = await previaSystemOne(c.db, c.dono, t5, mapaDe(t5));
+    expect(p.linhas[0]).toMatchObject({ situacao: 'erro' });
+    expect(p.linhas[0]!.motivo).toMatch(/recebimento/i);
+    await importarSystemOne(c.db, c.dono, { nomeArquivo: 'v5.xlsx', tabela: t5, mapa: mapaDe(t5) });
+    const [depois] = await c.db.select().from(evento).where(eq(evento.id, nov!.id));
+    expect(depois!.cacheCentavos).toBe(1500000);
+  });
+
+  it('dois envios ao mesmo tempo não duplicam o show', async () => {
+    const t6 = [CABECALHO.filter((h) => h !== 'Código'), linha('', '29/11/2026', 'Show Duplo Clique', 'Apucarana', 'Confirmado', '6.000,00').slice(1)];
+    const o = { nomeArquivo: 'duplo.csv', tabela: t6, mapa: mapaDe(t6) };
+    await Promise.all([importarSystemOne(c.db, c.dono, o), importarSystemOne(c.db, c.dono, o)]);
+    const achados = await c.db.select().from(evento).where(eq(evento.nome, 'Show Duplo Clique'));
+    expect(achados).toHaveLength(1);
+  });
+});

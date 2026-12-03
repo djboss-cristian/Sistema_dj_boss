@@ -90,6 +90,9 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
   if (e.cacheCentavos != null) dados.push(['Cachê', <Valor key="c" centavos={e.cacheCentavos} />]);
   if (parcelas.length) dados.push(['Pagamento', `Parcelado em ${parcelas.length} vezes`]);
   if (e.origem === 'crm') dados.push(['Origem', 'Venda fechada no CRM']);
+  if (e.origem === 'importacao') {
+    dados.push(['Origem', e.semFinanceiro ? 'Importado do System One (histórico, sem lançamento no financeiro)' : 'Importado do System One']);
+  }
   if (vendedor) dados.push(['Quem fechou', vendedor]);
   if (e.status === 'amarelo' && e.prazoReserva) {
     dados.push(['Prazo da reserva', <span key="p" className={e.prazoReserva < hoje ? 'text-vermelho' : ''}>{dataBR(e.prazoReserva)}{e.prazoReserva < hoje ? ' (vencido)' : ''}</span>]);
@@ -225,6 +228,9 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
           {e.financeiro && (
             <section className="painel" aria-label="Financeiro do show">
               <h2 className="text-lg font-bold">Financeiro do show</h2>
+              {e.semFinanceiro && (
+                <p className="ajuda mt-1">Show de histórico, importado do System One: não gera cachê nem comissão no financeiro.</p>
+              )}
               {e.cacheCentavos == null ? (
                 <p className="ajuda mt-1">Sem cachê informado.</p>
               ) : (
@@ -237,11 +243,13 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                     <dt className="text-sm text-texto-suave">Comissão do escritório ({porcentagem(e.comissaoBp)})</dt>
                     <dd className="font-semibold"><Valor centavos={e.financeiro.comissaoCentavos} sinal="-" /></dd>
                   </div>
-                  <div>
-                    <dt className="text-sm text-texto-suave">{parcelas.length ? 'Esperado (todas as parcelas)' : 'Esperado no recebimento'}</dt>
-                    <dd className="font-semibold"><Valor centavos={e.financeiro.esperadoCentavos} /></dd>
-                  </div>
-                  {!parcelas.length && (
+                  {!e.semFinanceiro && (
+                    <div>
+                      <dt className="text-sm text-texto-suave">{parcelas.length ? 'Esperado (todas as parcelas)' : 'Esperado no recebimento'}</dt>
+                      <dd className="font-semibold"><Valor centavos={e.financeiro.esperadoCentavos} /></dd>
+                    </div>
+                  )}
+                  {!parcelas.length && !e.semFinanceiro && (
                     <div>
                       <dt className="text-sm text-texto-suave">Quarta do recebimento</dt>
                       <dd className="font-semibold">{dataBR(e.financeiro.quartaRepasse)}</dd>
@@ -265,7 +273,7 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                   </ol>
                 </>
               )}
-              {tem(acesso, 'financeiro', 'editar') && aberto && e.cacheCentavos != null && (
+              {tem(acesso, 'financeiro', 'editar') && aberto && e.cacheCentavos != null && !e.semFinanceiro && (
                 <details className="mt-3">
                   <summary className="cursor-pointer font-semibold">Forma de pagamento do cachê</summary>
                   <p className="ajuda mt-2">Para mudar o valor do cachê de um show parcelado, volte para à vista, corrija o cachê e divida de novo. Parcela já recebida não muda.</p>

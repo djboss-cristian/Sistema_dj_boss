@@ -777,6 +777,10 @@ export const evento = pgTable(
     prazoReserva: date('prazo_reserva', { mode: 'string' }),
     vendedorId: uuid('vendedor_id').references(() => usuario.id),
     origem: text('origem').notNull().default('manual'),
+    /** Código do show no System One (importação por arquivo): identifica o repetido. */
+    systemOneId: text('system_one_id'),
+    /** Show de histórico (importado, anterior ao corte): não gera cachê nem comissão no financeiro. */
+    semFinanceiro: boolean('sem_financeiro').notNull().default(false),
     observacoes: text('observacoes'),
     motivoCancelamento: text('motivo_cancelamento'),
     canceladoEm: timestamp('cancelado_em', { withTimezone: true }),
@@ -796,7 +800,23 @@ export const evento = pgTable(
     check('evento_fim', sql`${t.fim} is null or ${t.fim} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
     check('evento_origem', sql`${t.origem} in ('manual', 'crm', 'importacao')`),
     index('evento_data').on(t.data),
+    uniqueIndex('evento_system_one').on(t.systemOneId).where(sql`${t.systemOneId} is not null`),
   ],
+);
+
+/** Registro de cada importação de shows do System One (quem, quando, arquivo e contagens). */
+export const importacaoSystemOne = pgTable(
+  'importacao_system_one',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nomeArquivo: text('nome_arquivo').notNull(),
+    criados: integer('criados').notNull(),
+    atualizados: integer('atualizados').notNull(),
+    ignorados: integer('ignorados').notNull(),
+    importadoPor: uuid('importado_por').notNull().references(() => usuario.id),
+    importadoEm: criadoEm('importado_em'),
+  },
+  (t) => [check('importacao_system_one_contagens', sql`${t.criados} >= 0 and ${t.atualizados} >= 0 and ${t.ignorados} >= 0`)],
 );
 
 /** Equipe escalada: usuário do sistema (vê o show na Produção) ou nome livre. */

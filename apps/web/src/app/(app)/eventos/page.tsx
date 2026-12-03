@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { tem } from '@djboss/core';
+import { ehAdministrador, tem } from '@djboss/core';
 import { listarEventos, NOMES_STATUS, pessoasDoSistema, podeVerAgenda, type EventoNaAgenda, type StatusEvento } from '@djboss/eventos';
 import { hojeEmSaoPaulo } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
@@ -56,9 +56,16 @@ export default async function PaginaAgenda({ searchParams }: { searchParams: Pro
         ajuda="Verde é confirmado, amarelo é reserva com prazo, cinza é cancelado. Só o verde conta como confirmado."
         acao={
           tem(acesso, 'eventos', 'editar') && (
-            <Link href="/eventos/novo" className="botao-principal w-full sm:w-auto">
-              Novo show
-            </Link>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              {ehAdministrador(acesso) && (
+                <Link href="/eventos/importar" className="botao-secundario w-full sm:w-auto">
+                  Importar do System One
+                </Link>
+              )}
+              <Link href="/eventos/novo" className="botao-principal w-full sm:w-auto">
+                Novo show
+              </Link>
+            </div>
           )
         }
       />

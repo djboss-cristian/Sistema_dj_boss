@@ -163,6 +163,8 @@ const reais = (centavos: number) => (centavos / 100).toLocaleString('pt-BR', { s
  * da quarta seguinte ao vencimento dela. O que já foi recebido não muda.
  */
 async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Promise<void> {
+  // Histórico importado (antes do corte): não gera cachê nem comissão.
+  if (e.semFinanceiro) return;
   const atuais = await tx
     .select()
     .from(lancamento)
@@ -321,6 +323,11 @@ export async function editarEvento(db: Db, a: Acesso, id: string, dados: EdicaoE
   if (!veCache(a, atual) && d.cacheCentavos !== undefined) throw new AcessoNegado();
   if (d.comissaoBp !== undefined && !veFinanceiroDoShow(a)) throw new AcessoNegado();
   if (!veTodosOsShows(a)) delete d.vendedorId;
+  await executarComo(db, a.usuarioId, (tx) => aplicarEdicao(tx, a, atual, d));
+}
+
+/** Grava a edição (já validada e autorizada) e acerta o financeiro, dentro da transação de quem chama. */
+async function aplicarEdicao(tx: Db, a: Acesso, atual: Evento, d: z.output<typeof esquemaEdicao> & { systemOneId?: string | null }): Promise<void> {
   const status = d.status ?? atual.status;
   const novo = {
     ...atual,
@@ -330,10 +337,10 @@ export async function editarEvento(db: Db, a: Acesso, id: string, dados: EdicaoE
   conferir(novo);
   const virouCinza = status === 'cinza' && atual.status !== 'cinza';
   const saiuDoCinza = status !== 'cinza';
-  await executarComo(db, a.usuarioId, async (tx) => {
-    const [e] = await tx
+  const [e] = await tx
       .update(evento)
       .set({
+        systemOneId: novo.systemOneId,
         nome: novo.nome,
         data: novo.data,
         inicio: novo.inicio,
@@ -355,10 +362,54 @@ export async function editarEvento(db: Db, a: Acesso, id: string, dados: EdicaoE
         atualizadoPor: a.usuarioId,
         atualizadoEm: new Date(),
       })
-      .where(eq(evento.id, id))
+      .where(eq(evento.id, atual.id))
       .returning();
-    await sincronizarFinanceiro(tx, a, e!);
-  });
+  await sincronizarFinanceiro(tx, a, e!);
+}
+
+/**
+ * Show vindo do System One. Roda dentro da transação da importação; a permissão
+ * (administrador) é conferida lá. Histórico anterior ao corte não gera financeiro.
+ */
+export async function inserirEventoImportado(
+  tx: Db,
+  ator: Acesso,
+  dados: NovoEvento,
+  extra: { systemOneId: string | null; semFinanceiro: boolean },
+): Promise<string> {
+  const d = validar(esquemaEvento, dados);
+  conferir(d);
+  const [e] = await tx
+    .insert(evento)
+    .values({
+      ...d,
+      cacheCentavos: d.cacheCentavos ?? null,
+      prazoReserva: d.status === 'amarelo' ? d.prazoReserva : null,
+      motivoCancelamento: d.status === 'cinza' ? d.motivoCancelamento : null,
+      canceladoEm: d.status === 'cinza' ? new Date() : null,
+      canceladoPor: d.status === 'cinza' ? ator.usuarioId : null,
+      origem: 'importacao',
+      systemOneId: extra.systemOneId,
+      semFinanceiro: extra.semFinanceiro,
+      criadoPor: ator.usuarioId,
+    })
+    .returning();
+  await sincronizarFinanceiro(tx, ator, e!);
+  return e!.id;
+}
+
+/** Atualiza um show pela importação (só os campos que mudaram), dentro da transação de quem chama. */
+export async function atualizarEventoImportado(
+  tx: Db,
+  ator: Acesso,
+  id: string,
+  mudancas: EdicaoEvento & { systemOneId?: string | null },
+): Promise<void> {
+  const [atual] = await tx.select().from(evento).where(eq(evento.id, id));
+  if (!atual) throw new Error('Show não encontrado.');
+  const { systemOneId, ...resto } = mudancas;
+  const d = validar(esquemaEdicao, resto);
+  await aplicarEdicao(tx, ator, atual, { ...d, ...(systemOneId !== undefined && { systemOneId }) });
 }
 
 /** Cancelar = status cinza, sempre com motivo. Nada é apagado. */
@@ -658,6 +709,8 @@ export interface EventoDetalhado extends EventoNaAgenda {
   motivoCancelamento: string | null;
   /** 'manual', 'crm' (venda fechada no CRM) ou 'importacao'. */
   origem: string;
+  /** Histórico importado do System One: não gera cachê nem comissão. */
+  semFinanceiro: boolean;
   podeEditar: boolean;
   equipe: { id: string; usuarioId: string | null; nome: string; funcao: string }[];
   deslocamentos: { id: string; tipo: string; origem: string; destino: string; saida: string; chegada: string }[];
@@ -722,6 +775,7 @@ export async function obterEvento(db: Db, a: Acesso, id: string): Promise<Evento
     observacoes: e.observacoes,
     motivoCancelamento: e.motivoCancelamento,
     origem: e.origem,
+    semFinanceiro: e.semFinanceiro,
     podeEditar: tem(a, 'eventos', 'editar'),
     equipe: equipe.map((p) => ({ id: p.id, usuarioId: p.usuarioId, nome: p.nomeUsuario ?? p.nomeLivre ?? '', funcao: p.funcao })),
     deslocamentos: desl.map((d) => ({ id: d.id, tipo: d.tipo, origem: d.origem, destino: d.destino, saida: d.saida, chegada: d.chegada })),

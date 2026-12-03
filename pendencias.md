@@ -52,3 +52,13 @@
 
 23\. Contrato em .docx ou também em PDF? Hoje sai em .docx (editável). (03/12/2026)
 
+24\. Importação do System One, regras padrão até o dono decidir:
+   - data de corte 01/11/2026: show já cadastrado antes dessa data não é mexido pela importação;
+   - show novo anterior ao corte entra como histórico, na agenda, sem lançar cachê e comissão no financeiro;
+   - show com recebimento já pago não tem cachê, data ou status alterados pela importação (aparece como erro na prévia).
+   (03/12/2026)
+
+25\. Arquivo real exportado do System One (.xlsx ou .csv): testado só com arquivo fictício. Com o arquivo real, conferir os nomes das colunas e o texto dos status. Colunas de telefone, e-mail, documento e responsável são descartadas antes de qualquer gravação, mas a importação de contatos continua dependendo do parecer jurídico (item 11). (03/12/2026)
+
+26\. Proteção contra duas importações do System One ao mesmo tempo: usa trava do Postgres. O banco dos testes (PGlite) executa uma coisa por vez, então essa trava só será provada de verdade no banco real. (03/12/2026)
+
