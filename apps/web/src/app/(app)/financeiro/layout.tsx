@@ -27,16 +27,9 @@ export default async function LayoutFinanceiro({ children }: { children: React.R
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <form action={trocarEscopoAcao} className="flex rounded-xl border border-borda bg-superficie p-1" aria-label="Escolher o caixa">
+        <form action={trocarEscopoAcao} className="segmento" aria-label="Escolher o caixa">
           {ESCOPOS.map((e) => (
-            <button
-              key={e.valor}
-              type="submit"
-              name="escopo"
-              value={e.valor}
-              aria-pressed={escopo === e.valor}
-              className="min-h-10 rounded-lg px-4 text-sm font-semibold text-texto-suave aria-pressed:bg-couro aria-pressed:text-sobre-couro"
-            >
+            <button key={e.valor} type="submit" name="escopo" value={e.valor} aria-pressed={escopo === e.valor}>
               {e.longo}
             </button>
           ))}

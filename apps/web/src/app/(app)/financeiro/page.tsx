@@ -51,12 +51,16 @@ export default async function VisaoGeral({ searchParams }: { searchParams: Promi
         </h2>
         <div className="grid gap-3 sm:grid-cols-2">
           {saldos.map((s) => (
-            <Link key={s.caixaId} href={`/financeiro/fluxo?caixa=${s.caixaId}`} className="painel block hover:border-couro">
+            <Link
+              key={s.caixaId}
+              href={`/financeiro/fluxo?caixa=${s.caixaId}`}
+              className="painel block hover:-translate-y-0.5 hover:border-acento/40 hover:shadow-flutuante"
+            >
               <p className="text-sm font-semibold text-texto-suave">{s.nome}</p>
-              <p className="mt-1 text-2xl font-bold">
+              <p className="mt-2 text-[2rem] font-semibold leading-none tracking-tight">
                 <Saldo centavos={s.saldoCentavos} />
               </p>
-              <p className="ajuda mt-1">Saldo realizado: só o que já foi pago ou recebido.</p>
+              <p className="ajuda mt-3">Saldo realizado: só o que já foi pago ou recebido.</p>
             </Link>
           ))}
         </div>
@@ -66,10 +70,10 @@ export default async function VisaoGeral({ searchParams }: { searchParams: Promi
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="painel" aria-labelledby="custo">
-          <h2 id="custo" className="text-xl font-bold">
+          <h2 id="custo" className="text-xl font-semibold">
             Custo · {nomeDoPeriodo(periodo)}
           </h2>
-          <p className="mt-3 text-3xl font-bold">
+          <p className="mt-3 text-[2rem] font-semibold leading-none tracking-tight">
             <Valor centavos={custo.totalCentavos} />
           </p>
           <p className="ajuda">
@@ -112,23 +116,27 @@ export default async function VisaoGeral({ searchParams }: { searchParams: Promi
         </section>
 
         <section className="painel" aria-labelledby="vencendo">
-          <h2 id="vencendo" className="text-xl font-bold">
+          <h2 id="vencendo" className="text-xl font-semibold">
             Atrasadas e vencendo em 7 dias
           </h2>
           {aPagar.length ? (
             <ul className="mt-3 divide-y divide-borda">
               {aPagar.map((i) => (
-                <li key={i.id} className="flex items-baseline justify-between gap-3 py-2">
+                <li key={i.id} className="flex items-center justify-between gap-3 py-2.5">
                   <Link
                     href={i.tipo === 'fatura' ? '/financeiro/cartoes' : `/financeiro/lancamentos/${i.id}`}
-                    className="min-w-0 hover:underline"
+                    className="flex min-w-0 items-center gap-2 hover:underline"
                   >
-                    <span className={`mr-2 text-sm font-semibold ${i.vencimento < hoje ? 'text-vermelho' : 'text-texto-suave'}`}>
-                      {i.vencimento < hoje ? `Atrasada · ${diaMes(i.vencimento)}` : diaMes(i.vencimento)}
+                    <span
+                      className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        i.vencimento < hoje ? 'bg-vermelho/10 text-vermelho' : 'bg-amarelo/10 text-amarelo'
+                      }`}
+                    >
+                      {i.vencimento < hoje ? `Atrasada · ${diaMes(i.vencimento)}` : `Vence ${diaMes(i.vencimento)}`}
                     </span>
-                    {i.descricao}
+                    <span className="truncate">{i.descricao}</span>
                   </Link>
-                  <Valor centavos={i.valorCentavos} className="font-semibold" />
+                  <Valor centavos={i.valorCentavos} className="shrink-0 font-semibold" />
                 </li>
               ))}
             </ul>

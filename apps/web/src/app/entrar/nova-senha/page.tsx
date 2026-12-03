@@ -68,7 +68,7 @@ export default function PaginaNovaSenha() {
       {estado === 'abrindo' && <p className="ajuda mt-2">Abrindo o link…</p>}
       {estado === 'link-invalido' && (
         <div className="mt-3 grid gap-4">
-          <p role="alert" className="rounded-lg border border-vermelho/50 bg-vermelho/10 p-3 text-sm">
+          <p role="alert" className="rounded-xl border border-vermelho/50 bg-vermelho/10 p-3 text-sm">
             Este link venceu ou já foi usado. Volte à tela de entrar e toque em &quot;Esqueci minha senha&quot; para receber outro.
           </p>
           <Link href="/entrar" className="botao-principal w-full">
@@ -78,7 +78,7 @@ export default function PaginaNovaSenha() {
       )}
       {estado === 'feito' && (
         <div className="mt-3 grid gap-4">
-          <p role="status" className="rounded-lg border border-pasto/40 bg-pasto/10 p-3 text-sm">
+          <p role="status" className="rounded-xl border border-verde/40 bg-verde/10 p-3 text-sm">
             Senha trocada. Entre com a nova senha.
           </p>
           <Link href="/entrar" className="botao-principal w-full">

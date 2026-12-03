@@ -1,11 +1,10 @@
 import type { Metadata, Viewport } from 'next';
 import { cookies } from 'next/headers';
-import { Figtree, Zilla_Slab } from 'next/font/google';
+import { Geist } from 'next/font/google';
 import { RegistrarServiceWorker } from '@/components/registrar-sw';
 import './globals.css';
 
-const titulo = Zilla_Slab({ subsets: ['latin'], weight: ['500', '700'], variable: '--fonte-titulo' });
-const texto = Figtree({ subsets: ['latin'], variable: '--fonte-texto' });
+const texto = Geist({ subsets: ['latin'], variable: '--fonte-texto' });
 
 export const metadata: Metadata = {
   title: { default: 'DJ Boss', template: '%s · DJ Boss' },
@@ -17,8 +16,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#7a3f22' },
-    { media: '(prefers-color-scheme: dark)', color: '#1f1a16' },
+    { media: '(prefers-color-scheme: light)', color: '#f3f4f8' },
+    { media: '(prefers-color-scheme: dark)', color: '#101218' },
   ],
   width: 'device-width',
   initialScale: 1,
@@ -27,7 +26,7 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: LayoutProps<'/'>) {
   const tema = (await cookies()).get('tema')?.value === 'escuro' ? 'escuro' : 'claro';
   return (
-    <html lang="pt-BR" data-tema={tema} className={`${titulo.variable} ${texto.variable}`}>
+    <html lang="pt-BR" data-tema={tema} className={texto.variable}>
       <body className="min-h-dvh antialiased">
         {children}
         <RegistrarServiceWorker />

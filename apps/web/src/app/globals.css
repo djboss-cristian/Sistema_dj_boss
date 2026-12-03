@@ -1,51 +1,66 @@
 @import "tailwindcss";
 
 /*
-  DJ Boss: sistema de design único.
-  Couro (ação principal), pasto (confirmação), dourado (destaque), palha (fundo).
+  DJ Boss: sistema de design único (detalhes em DESIGN_SYSTEM.md).
+  Claro, limpo e translúcido: superfícies sólidas para dados, vidro só em navegação e camadas,
+  destaque índigo, botões em pílula.
   Status fixos: verde confirmado, amarelo reserva, vermelho pendência, cinza cancelado.
 */
 :root {
-  --fundo: #f2f3ea;
-  --superficie: #fbfbf6;
-  --superficie-2: #e8eadc;
-  --texto: #2b2520;
-  --texto-suave: #675d53;
-  --borda: #d6d5c3;
-  --couro: #7a3f22;
-  --couro-forte: #5f2f18;
-  --sobre-couro: #fbf4e6;
-  --pasto: #3e6b3a;
-  --dourado: #c59a2b;
-  --status-verde: #2f7d4a;
-  --status-amarelo: #c9940f;
-  --status-vermelho: #b23a2e;
-  --status-cinza: #8a8580;
-  --foco: #c59a2b;
+  --fundo: #f3f4f8;
+  --superficie: #ffffff;
+  --superficie-2: #edeff5;
+  --texto: #151722;
+  --texto-suave: #596074;
+  --borda: #e1e4ec;
+  --acento: #4b4ed6;
+  --acento-forte: #3b3db5;
+  --acento-suave: #ececfc;
+  --sobre-acento: #ffffff;
+  --destaque: #7c5ce0;
+  --status-verde: #1e8449;
+  --status-amarelo: #a86a0c;
+  --status-vermelho: #c8352b;
+  --status-cinza: #7d8394;
+  --foco: color-mix(in srgb, var(--acento) 45%, transparent);
   /* Gráficos: entradas e saídas. Conferidas no validador (daltonismo e contraste) nos dois temas. */
-  --grafico-entrada: #3a7fb0;
-  --grafico-saida: #c26a3f;
+  --grafico-entrada: #008a7c;
+  --grafico-saida: #d0603a;
+  /* Vidro e profundidade */
+  --vidro-fundo: rgb(255 255 255 / 0.72);
+  --vidro-borda: rgb(255 255 255 / 0.6);
+  --sombra-suave: 0 1px 2px rgb(21 23 34 / 0.04), 0 1px 1px rgb(21 23 34 / 0.03);
+  --sombra-flutuante: 0 24px 48px -12px rgb(21 23 34 / 0.18), 0 2px 6px rgb(21 23 34 / 0.06);
+  --brilho-1: rgb(124 128 255 / 0.18);
+  --brilho-2: rgb(196 160 255 / 0.16);
+  --curva: cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: light;
 }
 
 :root[data-tema="escuro"] {
-  --fundo: #1f1a16;
-  --superficie: #2a231e;
-  --superficie-2: #342b24;
-  --texto: #efe7da;
-  --texto-suave: #b8ab9a;
-  --borda: #4a3e34;
-  --couro: #c27a4f;
-  --couro-forte: #d68f63;
-  --sobre-couro: #1f1a16;
-  --pasto: #7fb276;
-  --dourado: #e0b84a;
-  --status-verde: #5fae78;
-  --status-amarelo: #e5b53a;
-  --status-vermelho: #e07a6d;
-  --status-cinza: #a29c95;
-  --grafico-entrada: #4a95d0;
-  --grafico-saida: #d0743f;
+  --fundo: #101218;
+  --superficie: #191c24;
+  --superficie-2: #222631;
+  --texto: #eceef4;
+  --texto-suave: #a3a9ba;
+  --borda: #2c303c;
+  --acento: #8e91f6;
+  --acento-forte: #a9abf8;
+  --acento-suave: #262a4a;
+  --sobre-acento: #101218;
+  --destaque: #b39df5;
+  --status-verde: #5cc489;
+  --status-amarelo: #e9b949;
+  --status-vermelho: #f07a6e;
+  --status-cinza: #9aa0af;
+  --grafico-entrada: #2fb3a3;
+  --grafico-saida: #e07a48;
+  --vidro-fundo: rgb(25 28 36 / 0.7);
+  --vidro-borda: rgb(255 255 255 / 0.08);
+  --sombra-suave: 0 1px 2px rgb(0 0 0 / 0.3);
+  --sombra-flutuante: 0 24px 48px -12px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.3);
+  --brilho-1: rgb(110 114 240 / 0.16);
+  --brilho-2: rgb(150 110 230 / 0.12);
   color-scheme: dark;
 }
 
@@ -72,19 +87,31 @@
   --color-texto: var(--texto);
   --color-texto-suave: var(--texto-suave);
   --color-borda: var(--borda);
-  --color-couro: var(--couro);
-  --color-couro-forte: var(--couro-forte);
-  --color-sobre-couro: var(--sobre-couro);
-  --color-pasto: var(--pasto);
-  --color-dourado: var(--dourado);
+  --color-acento: var(--acento);
+  --color-acento-forte: var(--acento-forte);
+  --color-acento-suave: var(--acento-suave);
+  --color-sobre-acento: var(--sobre-acento);
+  --color-destaque: var(--destaque);
   --color-verde: var(--status-verde);
   --color-amarelo: var(--status-amarelo);
   --color-vermelho: var(--status-vermelho);
   --color-cinza: var(--status-cinza);
   --color-grafico-entrada: var(--grafico-entrada);
   --color-grafico-saida: var(--grafico-saida);
-  --font-titulo: var(--fonte-titulo);
+  /* Apelidos dos nomes antigos (telas ainda não revisadas). Em código novo, use os nomes acima. */
+  --color-couro: var(--acento);
+  --color-couro-forte: var(--acento-forte);
+  --color-sobre-couro: var(--sobre-acento);
+  --color-pasto: var(--status-verde);
+  --color-dourado: var(--destaque);
+  --color-azul: var(--acento);
+  --font-titulo: var(--fonte-texto);
   --font-sans: var(--fonte-texto);
+  --radius-card: 20px;
+  --radius-camada: 28px;
+  --shadow-suave: var(--sombra-suave);
+  --shadow-flutuante: var(--sombra-flutuante);
+  --ease-suave: var(--curva);
 }
 
 html {
@@ -95,17 +122,24 @@ html {
 body {
   background: var(--fundo);
   color: var(--texto);
-  font-family: var(--fonte-texto), system-ui, sans-serif;
+  font-family: var(--fonte-texto), system-ui, -apple-system, sans-serif;
   font-size: 1.0625rem;
   line-height: 1.55;
   font-variant-numeric: tabular-nums;
 }
 
 h1, h2, h3 {
-  font-family: var(--fonte-titulo), Georgia, serif;
+  font-family: var(--fonte-texto), system-ui, sans-serif;
+  font-weight: 600;
   line-height: 1.15;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   text-wrap: balance;
+}
+
+a, button, input, select, textarea, summary {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: 150ms;
+  transition-timing-function: var(--curva);
 }
 
 :focus-visible {
@@ -114,35 +148,53 @@ h1, h2, h3 {
   border-radius: 6px;
 }
 
-/* A assinatura visual: pesponto de couro, em dourado. Usado só no cabeçalho e no botão principal. */
-@utility costura {
-  position: relative;
-  &::after {
-    content: "";
-    position: absolute;
-    inset: 5px;
-    border: 1.5px dashed color-mix(in srgb, var(--dourado) 75%, transparent);
-    border-radius: inherit;
-    pointer-events: none;
+/* Vidro: só navegação e camadas (login, menu, modais, gavetas). Dados ficam sólidos. */
+@utility vidro {
+  background: var(--vidro-fundo);
+  border: 1px solid var(--vidro-borda);
+  box-shadow: var(--sombra-flutuante);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background: var(--superficie);
   }
 }
 
+/* Barra fixa em vidro, sem sombra flutuante (lateral, sub-navegação). */
+@utility vidro-barra {
+  background: var(--vidro-fundo);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background: var(--fundo);
+  }
+}
+
+/* Fundo com dois brilhos pastel, atrás do vidro. */
+@utility fundo-brilho {
+  background-color: var(--fundo);
+  background-image:
+    radial-gradient(60% 50% at 10% 0%, var(--brilho-1), transparent 70%),
+    radial-gradient(50% 50% at 95% 100%, var(--brilho-2), transparent 70%);
+  background-attachment: fixed;
+}
+
 @utility botao {
-  @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60;
+  @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 text-base font-semibold disabled:cursor-not-allowed disabled:opacity-60;
 }
 
 @layer components {
   .botao-principal {
-    @apply botao costura bg-couro text-sobre-couro hover:bg-couro-forte;
+    @apply botao bg-acento text-sobre-acento shadow-suave hover:bg-acento-forte active:scale-[0.98];
   }
   .botao-secundario {
-    @apply botao border border-borda bg-superficie text-texto hover:bg-superficie-2;
+    @apply botao border border-borda bg-superficie text-texto hover:bg-superficie-2 active:scale-[0.98];
   }
   .botao-perigo {
-    @apply botao border border-vermelho/40 bg-transparent text-vermelho hover:bg-vermelho/10;
+    @apply botao border border-vermelho/40 bg-transparent text-vermelho hover:bg-vermelho/10 active:scale-[0.98];
   }
   .campo {
-    @apply block w-full min-h-12 rounded-lg border border-borda bg-superficie px-3 text-base text-texto placeholder:text-texto-suave/70;
+    @apply block w-full min-h-12 rounded-xl border border-borda bg-superficie px-3 text-base text-texto placeholder:text-texto-suave/70 focus:border-acento;
   }
   .rotulo {
     @apply mb-1 block text-sm font-semibold text-texto;
@@ -151,8 +203,49 @@ h1, h2, h3 {
     @apply text-sm text-texto-suave;
   }
   .painel {
-    @apply rounded-2xl border border-borda bg-superficie p-4 sm:p-5;
+    @apply rounded-card border border-borda bg-superficie p-4 shadow-suave sm:p-5;
   }
+  /* Rótulo curto em pílula; .chip-ativo é o selecionado. */
+  .chip {
+    @apply inline-flex min-h-9 items-center gap-1.5 rounded-full border border-borda bg-superficie px-3 text-sm font-semibold text-texto-suave hover:bg-superficie-2 hover:text-texto;
+  }
+  .chip-ativo {
+    @apply border-transparent bg-acento-suave text-acento hover:bg-acento-suave hover:text-acento;
+  }
+  /* Controle segmentado (PJ/PF, Mês/Semana/Dia): itens com aria-current ou aria-pressed ficam ativos. */
+  .segmento {
+    @apply inline-flex gap-1 rounded-full border border-borda bg-superficie-2 p-1;
+  }
+  .segmento > * {
+    @apply inline-flex min-h-9 items-center rounded-full px-4 text-sm font-semibold text-texto-suave hover:text-texto;
+  }
+  .segmento > [aria-current="page"],
+  .segmento > [aria-pressed="true"] {
+    @apply bg-superficie text-texto shadow-suave;
+  }
+}
+
+/* Modais: vidro, cantos de 28px e entrada curta. */
+dialog[open] {
+  border-radius: 28px;
+  border: 1px solid var(--vidro-borda);
+  background: var(--vidro-fundo);
+  color: var(--texto);
+  box-shadow: var(--sombra-flutuante);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  opacity: 1;
+  transform: none;
+  transition: opacity 200ms var(--curva), transform 200ms var(--curva);
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+dialog::backdrop {
+  background: rgb(16 18 24 / 0.25);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
 
 /* Comemoração de meta: confete caindo e o selo entrando. */
@@ -177,11 +270,11 @@ h1, h2, h3 {
   to { transform: none; opacity: 1; }
 }
 
-/* Quadro de metas concluídas: couro com brilho dourado discreto. */
+/* Quadro de metas concluídas: índigo com brilho lilás discreto. */
 .quadro-conquistas {
   background-image:
-    radial-gradient(120% 80% at 100% 0%, color-mix(in srgb, var(--dourado) 22%, transparent), transparent 60%),
-    radial-gradient(90% 70% at 0% 100%, color-mix(in srgb, var(--couro-forte) 70%, transparent), transparent 70%);
+    radial-gradient(120% 80% at 100% 0%, color-mix(in srgb, var(--destaque) 35%, transparent), transparent 60%),
+    radial-gradient(90% 70% at 0% 100%, color-mix(in srgb, var(--acento-forte) 70%, transparent), transparent 70%);
 }
 
 @media (prefers-reduced-motion: reduce) {

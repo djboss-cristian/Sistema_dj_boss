@@ -130,7 +130,7 @@ export function FormularioEntrar({ sairAntes }: { sairAntes: boolean }) {
         <CampoSenha rotulo="Senha" nome="senha" autoComplete={lembrar ? 'current-password' : 'off'} />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
           <label className="flex min-h-10 cursor-pointer items-center gap-2">
-            <input type="checkbox" checked={lembrar} onChange={(e) => setLembrar(e.currentTarget.checked)} className="h-5 w-5 accent-couro" />
+            <input type="checkbox" checked={lembrar} onChange={(e) => setLembrar(e.currentTarget.checked)} className="h-5 w-5 accent-acento" />
             Salvar senha neste aparelho
           </label>
           <button type="button" onClick={esqueci} disabled={enviando} className="min-h-10 font-semibold text-texto-suave underline hover:text-texto">
@@ -145,7 +145,7 @@ export function FormularioEntrar({ sairAntes }: { sairAntes: boolean }) {
         {erro}
       </p>
       {aviso && (
-        <p role="status" className="-mt-3 rounded-lg border border-pasto/40 bg-pasto/10 p-3 text-sm">
+        <p role="status" className="-mt-3 rounded-xl border border-verde/40 bg-verde/10 p-3 text-sm">
           {aviso}
         </p>
       )}

@@ -11,7 +11,7 @@ export function AlternarTema({ inicial }: { inicial: 'claro' | 'escuro' }) {
     document.cookie = `tema=${novo}; path=/; max-age=31536000; samesite=lax`;
   }
   return (
-    <button type="button" onClick={trocar} className="botao-secundario min-h-11 px-4 text-sm" aria-pressed={tema === 'escuro'}>
+    <button type="button" onClick={trocar} className="botao-secundario min-h-10 px-4 text-sm" aria-pressed={tema === 'escuro'}>
       {tema === 'claro' ? 'Tema escuro' : 'Tema claro'}
     </button>
   );

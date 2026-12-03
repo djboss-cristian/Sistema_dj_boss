@@ -16,7 +16,7 @@ export default async function PaginaEntrar({ searchParams }: PageProps<'/entrar'
       <h1 className="text-2xl font-bold">Entrar</h1>
       <p className="ajuda mb-5 mt-1">Use seu e-mail e senha. Em seguida, o código do app autenticador.</p>
       {aviso && (
-        <p role="status" className="mb-4 rounded-lg border border-amarelo/50 bg-amarelo/10 p-3 text-sm">
+        <p role="status" className="mb-4 rounded-xl border border-amarelo/50 bg-amarelo/10 p-3 text-sm">
           {aviso}
         </p>
       )}

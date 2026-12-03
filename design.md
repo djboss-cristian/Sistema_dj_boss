@@ -1,5 +1,7 @@
 # Design
 
+> Tokens e regras visuais detalhadas: ver [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+
 ## Sistema único
 - Um só sistema de design cores, tipografia, espaçamento, botões, cartões e etiquetas iguais em todas as áreas.
 - Cada área tem sua linguagem, dentro do mesmo padrão
@@ -9,7 +11,7 @@
 
 ## Tema e cores (padrão assumido, sujeito a ajuste)
 - Tema claro por padrão. Escuro disponível em um toque, escolhido por usuário.
-- Paleta terra e verde como base, com dourado em destaque. Alinhada ao posicionamento Vintage do Agro.
+- Visual claro, limpo e translúcido (estilo Apple), com destaque índigo e botões em pílula. Tokens, vidro, raios e movimento em DESIGN_SYSTEM.md.
 - Nada de visual preto e branco de programador. Leve, moderno e agradável.
 
 ## Facilidade de uso (padrão assumido)

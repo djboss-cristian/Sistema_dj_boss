@@ -77,7 +77,7 @@ export function FiltroPeriodo({
     { valor: 'tudo', texto: 'Histórico completo' },
   ] as const;
   const pilula =
-    'inline-flex min-h-10 items-center rounded-full border border-borda px-3 text-sm font-semibold hover:bg-superficie-2 aria-[current=true]:border-couro aria-[current=true]:bg-couro aria-[current=true]:text-sobre-couro';
+    'inline-flex min-h-10 items-center rounded-full border border-borda bg-superficie px-3 text-sm font-semibold text-texto-suave hover:bg-superficie-2 hover:text-texto aria-[current=true]:border-transparent aria-[current=true]:bg-acento-suave aria-[current=true]:text-acento';
 
   return (
     <div className="mb-4 grid gap-3">

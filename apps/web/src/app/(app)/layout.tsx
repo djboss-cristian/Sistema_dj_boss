@@ -14,11 +14,16 @@ export default async function LayoutApp({ children }: { children: React.ReactNod
   const tema = (await cookies()).get('tema')?.value === 'escuro' ? 'escuro' : 'claro';
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[15rem_1fr]">
-      <aside className="sticky top-0 z-10 border-b border-borda bg-fundo/95 backdrop-blur lg:h-dvh lg:border-b-0 lg:border-r lg:p-4">
-        <div className="costura mx-3 mt-3 rounded-xl bg-couro px-4 py-3 text-sobre-couro lg:mx-0 lg:mt-0">
-          <p className="font-titulo text-2xl font-bold leading-none">DJ Boss</p>
-          <p className="mt-1 truncate text-sm text-sobre-couro/85">{acesso.nome}</p>
+    <div className="fundo-brilho min-h-dvh lg:grid lg:grid-cols-[15rem_1fr]">
+      <aside className="vidro-barra sticky top-0 z-10 border-b border-borda lg:h-dvh lg:border-b-0 lg:border-r lg:p-4">
+        <div className="flex items-center gap-3 px-4 pt-3 lg:px-2 lg:pt-1">
+          <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-acento text-sm font-semibold text-sobre-acento">
+            DJ
+          </span>
+          <div className="min-w-0">
+            <p className="text-lg font-semibold leading-none tracking-tight">DJ Boss</p>
+            <p className="mt-0.5 truncate text-sm text-texto-suave">{acesso.nome}</p>
+          </div>
         </div>
         <div className="lg:mt-4">
           <Menu itens={itensDoMenu(acesso)} />
