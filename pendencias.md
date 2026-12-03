@@ -104,3 +104,18 @@
    (03/12/2026)
 
 35\. Vendedor nunca acessa o Financeiro: travado no servidor (permissão recusada mesmo se o dono tentar liberar) e no banco (gatilho que recusa Financeiro para vendedor e recusa virar vendedor quem tem Financeiro). Na Fase 8, a IA precisa usar as mesmas funções com checagem de permissão. Se um dia o dono quiser um vendedor com acesso ao Financeiro, a pessoa precisa mudar de papel. (03/12/2026)
+
+36\. Painel de dívidas, regras por padrão até o dono decidir:
+   - dívida = despesa recorrente parcelada, fixa com prazo ou balão anual; fixa mensal comum não entra;
+   - tudo da categoria "Imóvel" sai do painel e vai para o relatório à parte (Relatórios › Imóvel);
+   - fixa mensal e balão anual sem término cadastrado aparecem como "sem prazo" (não dá para saber quanto falta). O imóvel hoje está assim: para ver quanto falta, falta cadastrar o término do financiamento;
+   - juros = total das parcelas menos o valor financiado (só com o valor financiado informado).
+   (03/12/2026)
+
+37\. Simulador de consórcio, regras por padrão até o dono decidir:
+   - seguro = percentual ao mês sobre a carta (algumas administradoras cobram sobre o saldo devedor);
+   - lance pago à vista, reduzindo o valor das parcelas (não o prazo); lance embutido não é simulado;
+   - reajuste anual aplicado à parcela a cada 12 meses;
+   - financiamento pela tabela Price, com o lance como entrada; "juntar na Reserva" junta o valor da carta de hoje, sem reajuste do preço da van;
+   - sobra do caixa = recebido menos pago no PJ (compra no cartão na data da compra) nos últimos 6 meses fechados.
+   (03/12/2026)

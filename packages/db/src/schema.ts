@@ -542,12 +542,15 @@ export const despesaModelo = pgTable(
     numeroParcelas: integer('numero_parcelas'),
     /** Item da tela de Configuração que alimenta este valor (contador, internet...). */
     chaveConfiguracao: text('chave_configuracao').unique(),
+    /** Dívida: quanto foi financiado (opcional). Com ele, o painel calcula os juros. */
+    valorFinanciadoCentavos: centavos('valor_financiado_centavos'),
     ativo: boolean('ativo').notNull().default(true),
     criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
     criadoEm: criadoEm(),
   },
   (t) => [
     check('despesa_modelo_valor', sql`${t.valorCentavos} is null or ${t.valorCentavos} > 0`),
+    check('despesa_modelo_financiado', sql`${t.valorFinanciadoCentavos} is null or ${t.valorFinanciadoCentavos} > 0`),
     check('despesa_modelo_dia', sql`${t.diaVencimento} between 1 and 31`),
     check('despesa_modelo_mes', sql`${t.mesVencimento} is null or ${t.mesVencimento} between 1 and 12`),
     check('despesa_modelo_parcelas', sql`${t.numeroParcelas} is null or ${t.numeroParcelas} between 1 and 120`),
@@ -1239,6 +1242,17 @@ export const metaVendedor = pgTable(
     ),
   ],
 );
+
+/** Simulação de consórcio salva com um nome. Só cálculo: não cria lançamento nem dívida. */
+export const simulacaoConsorcio = pgTable('simulacao_consorcio', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  nome: text('nome').notNull(),
+  /** Os dados informados (carta, prazo, taxas, reajuste, lance, financiamento e rendimento). */
+  parametros: jsonb('parametros').notNull(),
+  ativo: boolean('ativo').notNull().default(true),
+  criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+  criadoEm: criadoEm(),
+});
 
 /** Pós-venda: retorno do contratante depois do show. Um por show. */
 export const posVenda = pgTable(

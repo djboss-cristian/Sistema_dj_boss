@@ -216,6 +216,16 @@ export async function atualizarValorRecorrente(
   });
 }
 
+/** Valor financiado de uma dívida (parcelada, com prazo ou balão). Vazio apaga. Serve para calcular os juros. */
+export async function definirValorFinanciado(db: Db, acesso: Acesso, modeloId: string, valorCentavos: number | null): Promise<void> {
+  exigir(acesso, 'financeiro', 'editar');
+  const valor = validar(z.number().int().positive('Informe um valor maior que zero.').nullable(), valorCentavos);
+  await executarComo(db, acesso.usuarioId, async (tx) => {
+    const [m] = await tx.update(despesaModelo).set({ valorFinanciadoCentavos: valor }).where(eq(despesaModelo.id, modeloId)).returning({ id: despesaModelo.id });
+    if (!m) throw new Error('Dívida não encontrada.');
+  });
+}
+
 /** Encerra a despesa: o último mês continua; os seguintes são cancelados com motivo. */
 export async function encerrarDespesaRecorrente(db: Db, acesso: Acesso, modeloId: string, ultimoMes: string): Promise<void> {
   exigir(acesso, 'financeiro', 'editar');

@@ -1,6 +1,6 @@
 # Fase 7 — Relatórios e exportações
 
-Status: em andamento. Bloco A pronto para validação (03/12/2026). Blocos B e C a seguir.
+Status: em andamento. Blocos A e B prontos para validação (03/12/2026). Bloco C a seguir.
 
 ## Bloco A — Relatórios (pronto)
 
@@ -24,8 +24,23 @@ Cores dos gráficos: azul (entradas) e terracota (saídas), conferidas no valida
 ### Pendências novas
 Itens 31 a 33 do `pendencias.md` (liberação de Relatórios para vendedor, regra da previsão, regras de período e de vendedor).
 
-## Bloco B — a fazer
-Painel de dívidas, imóvel à parte, simulador de consórcio da van.
+## Extra (pedido do dono) — Minhas vendas e comissões
+Painel do vendedor no CRM (comissão percentual ou fixa, ajuste por venda, totais do mês e do ano), metas do vendedor com comemoração, status das parcelas só se o dono ligar, e vendedor bloqueado no Financeiro no servidor e no banco. Itens 34 e 35 do `pendencias.md`.
+
+## Bloco B — Dívidas e consórcio (pronto)
+Três abas novas em Relatórios (só com Financeiro e Relatórios):
+
+- **Dívidas**: tudo que é parcelado, fixo com prazo ou balão anual. Para cada uma: parcelas pagas e restantes, barra de progresso, próximos vencimentos (atrasados marcados), falta pagar, pago no ano, total do contrato e juros. O valor financiado é informado ali mesmo (quem edita o Financeiro). Quitadas ficam à parte.
+- **Imóvel**: parcela mensal e balão do ano, com o caixa de onde saiu cada pagamento, pago e a pagar no ano. Setas para mudar o ano.
+- **Consórcio**: carta, prazo, administração, fundo de reserva, seguro, reajuste e lance. Mostra a parcela (e a do último ano), o custo total, quanto ocupa da sobra real do PJ (cabe / atenção / não cabe, com a sobra mês a mês) e compara com financiamento e com juntar na Reserva. Simulações salvas com nome. Só cálculo: nada é lançado.
+
+### Testes
+- 13 testes novos (dívidas, imóvel, consórcio conferido à mão, sobra do PJ, permissões).
+- Suíte completa: 483 testes passando. Checagem de tipos sem erro.
+- Conferido no navegador com dados de exemplo, inclusive no celular (sem rolagem lateral).
+
+### Pendências novas
+Itens 36 e 37 do `pendencias.md`.
 
 ## Bloco C — a fazer
 Exportações (CSV/XLSX/PDF) com auditoria e código do autenticador no "exportar tudo", resumo semanal de segunda às 8h, lembrete mensal de revisar permissões.

@@ -127,6 +127,13 @@
       "when": 1796305766501,
       "tag": "0017_vendas_comissoes",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796306545773,
+      "tag": "0018_dividas_consorcio",
+      "breakpoints": true
     }
   ]
 }

@@ -14,7 +14,7 @@ import { exigir, type Acesso } from '@djboss/core';
 import { doEscopo, somarMeses, type Escopo } from '@djboss/financeiro';
 import { intervaloDe, ultimoDiaDoMes, type Granularidade, type Intervalo, type IntervaloComparado } from './periodos';
 
-async function linhas<T>(db: Db, consulta: SQL): Promise<T[]> {
+export async function linhas<T>(db: Db, consulta: SQL): Promise<T[]> {
   const r = (await db.execute(consulta)) as unknown as T[] | { rows: T[] };
   return Array.isArray(r) ? r : r.rows;
 }
