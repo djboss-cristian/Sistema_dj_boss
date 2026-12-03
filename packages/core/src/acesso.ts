@@ -11,6 +11,7 @@ export type ItemMenu =
   | 'eventos'
   | 'crm'
   | 'producao'
+  | 'pessoas'
   | 'configuracao'
   | 'usuarios'
   | 'relatorios'
@@ -101,6 +102,8 @@ export function itensDoMenu(acesso: Acesso): ItemMenu[] {
   if (tem(acesso, 'eventos', 'ver') || tem(acesso, 'financeiro', 'ver')) itens.push('eventos');
   if (tem(acesso, 'crm', 'ver')) itens.push('crm');
   if (tem(acesso, 'producao', 'ver')) itens.push('producao');
+  // Cadastro de pessoas (equipe e músicos): mesma regra da Produção; o dono sempre tem.
+  if (ehAdministrador(acesso) || tem(acesso, 'producao', 'ver')) itens.push('pessoas');
   if (tem(acesso, 'financeiro', 'editar')) itens.push('configuracao');
   if (ehAdministrador(acesso)) itens.push('usuarios');
   if (tem(acesso, 'relatorios', 'ver')) itens.push('relatorios');

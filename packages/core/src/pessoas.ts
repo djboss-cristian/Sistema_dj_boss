@@ -94,6 +94,8 @@ export interface PessoaNaLista {
   grupoId: string | null;
   temAcesso: boolean;
   completa: boolean;
+  /** Rótulos dos campos da ficha que faltam preencher. */
+  faltando: string[];
   cpf: string | null;
   email: string | null;
   whatsapp: string | null;
@@ -156,6 +158,7 @@ export async function listarPessoas(
     grupoId: p.grupoId,
     temAcesso: p.usuarioId !== null,
     completa: camposFaltando(p).length === 0,
+    faltando: camposFaltando(p),
     cpf: p.cpf && (completo ? p.cpf : mascararCpf(p.cpf)),
     email: p.email,
     whatsapp: p.whatsapp,

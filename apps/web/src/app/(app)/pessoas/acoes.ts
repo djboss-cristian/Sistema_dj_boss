@@ -1,0 +1,86 @@
+'use server';
+import { randomUUID } from 'node:crypto';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { criarFuncao, criarPessoa, editarPessoa, moverPessoa, type DadosPessoa } from '@djboss/core';
+import { db } from '@/lib/db';
+import { rodar, texto, type Resultado } from '@/lib/acao';
+import { enviarArquivoProducao } from '@/lib/armazenamento';
+import { obterAcesso } from '@/lib/sessao';
+
+const TIPOS_FOTO = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
+const TAMANHO_FOTO = 5 * 1024 * 1024;
+
+const CAMPOS = [
+  'nomeCompleto',
+  'nomeArtistico',
+  'funcaoId',
+  'grupoId',
+  'cpf',
+  'rg',
+  'nascimento',
+  'email',
+  'whatsapp',
+  'endereco',
+  'emergenciaNome',
+  'emergenciaTelefone',
+  'pix',
+  'observacoes',
+] as const;
+
+/** Confere a foto antes de qualquer gravação; devolve null quando não veio arquivo. */
+function fotoDoFormulario(f: FormData): File | null {
+  const foto = f.get('foto');
+  if (!(foto instanceof File) || foto.size === 0) return null;
+  if (!TIPOS_FOTO.includes(foto.type)) throw new Error('Envie a foto em JPG, PNG, WEBP ou HEIC.');
+  if (foto.size > TAMANHO_FOTO) throw new Error('Foto maior que 5 MB. Reduza a imagem.');
+  return foto;
+}
+
+async function guardarFoto(pessoaId: string, foto: File): Promise<string> {
+  const extensao = foto.type.split('/')[1] ?? 'jpg';
+  const caminho = `pessoas/${pessoaId}/${randomUUID()}.${extensao}`;
+  // Mesmo bucket privado dos anexos da produção; o acesso é por link assinado de 60 s.
+  await enviarArquivoProducao(caminho, foto, foto.type);
+  return caminho;
+}
+
+function dadosDoFormulario(f: FormData): DadosPessoa {
+  return Object.fromEntries(CAMPOS.map((c) => [c, texto(f, c)])) as unknown as DadosPessoa;
+}
+
+export async function salvarPessoaAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  const resultado = await rodar(async () => {
+    const acesso = await obterAcesso();
+    const id = texto(f, 'id');
+    const foto = fotoDoFormulario(f);
+    const dados = dadosDoFormulario(f);
+    if (!id) {
+      const novoId = await criarPessoa(db(), acesso, dados);
+      if (foto) await editarPessoa(db(), acesso, novoId, { fotoCaminho: await guardarFoto(novoId, foto) });
+      revalidatePath('/pessoas');
+      return `novo:${novoId}`;
+    }
+    await editarPessoa(db(), acesso, id, foto ? { ...dados, fotoCaminho: await guardarFoto(id, foto) } : dados);
+    revalidatePath('/pessoas');
+    return 'Ficha salva.';
+  });
+  if (resultado.ok?.startsWith('novo:')) redirect(`/pessoas/${resultado.ok.slice(5)}`);
+  return resultado;
+}
+
+export async function moverPessoaAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await moverPessoa(db(), await obterAcesso(), texto(f, 'id'), texto(f, 'grupoId') || null);
+    revalidatePath('/pessoas');
+    return 'Movida.';
+  });
+}
+
+export async function criarFuncaoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await criarFuncao(db(), await obterAcesso(), texto(f, 'nome'));
+    revalidatePath('/pessoas', 'layout');
+    return 'Função criada. Já aparece na lista da ficha.';
+  });
+}

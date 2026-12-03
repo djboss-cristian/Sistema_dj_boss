@@ -109,11 +109,20 @@ describe('menu', () => {
       'eventos',
       'crm',
       'producao',
+      'pessoas',
       'configuracao',
       'usuarios',
       'relatorios',
       'assistente',
     ]);
+  });
+
+  it('Pessoas aparece para quem vê a Produção e para o dono, não para o vendedor', async () => {
+    const prod = await novo('producao', 'menu-prod@exemplo.test');
+    expect(itensDoMenu(prod)).toContain('pessoas');
+    expect(itensDoMenu(dono)).toContain('pessoas');
+    const vend = await novo('vendedor', 'menu-vend2@exemplo.test');
+    expect(itensDoMenu(vend)).not.toContain('pessoas');
   });
 
   it('Configuração aparece para quem edita o financeiro', async () => {

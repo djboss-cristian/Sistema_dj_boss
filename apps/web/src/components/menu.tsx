@@ -9,6 +9,7 @@ const ROTULOS: Record<ItemMenu, { texto: string; href: string }> = {
   eventos: { texto: 'Eventos e agenda', href: '/eventos' },
   crm: { texto: 'CRM', href: '/crm' },
   producao: { texto: 'Produção', href: '/producao' },
+  pessoas: { texto: 'Pessoas', href: '/pessoas' },
   configuracao: { texto: 'Configuração', href: '/configuracao' },
   usuarios: { texto: 'Usuários', href: '/usuarios' },
   relatorios: { texto: 'Relatórios', href: '/relatorios' },
@@ -35,6 +36,12 @@ const ICONES: Record<ItemMenu, React.ReactNode> = {
     <>
       <rect x="4" y="4" width="16" height="16" rx="3" />
       <path d="m8 12 3 3 5-6" />
+    </>
+  ),
+  pessoas: (
+    <>
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M5 20c.7-3.8 3.4-6 7-6s6.3 2.2 7 6" />
     </>
   ),
   configuracao: (
