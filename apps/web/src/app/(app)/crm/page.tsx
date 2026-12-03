@@ -93,7 +93,7 @@ export default async function PaginaCrm({ searchParams }: { searchParams: Promis
         <nav aria-label="Filtros salvos" className="mb-3 flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-texto-suave">Meus filtros:</span>
           {filtros.map((f) => (
-            <Link key={f.id} href={enderecoDoFiltro(f.criterios)} className="rounded-full border border-borda px-3 py-1 text-sm font-semibold hover:bg-superficie-2">
+            <Link key={f.id} href={enderecoDoFiltro(f.criterios)} className="chip">
               {f.nome}
             </Link>
           ))}
@@ -217,13 +217,22 @@ export default async function PaginaCrm({ searchParams }: { searchParams: Promis
       </p>
 
       {lista.length === 0 ? (
-        <div className="painel">
-          <p className="font-semibold">{filtrando ? 'Nenhum cliente com esses filtros.' : 'Nenhum cliente ainda.'}</p>
+        <div className="painel py-10 text-center">
+          <p className="text-lg font-semibold">{filtrando ? 'Nenhum cliente com esses filtros.' : 'Nenhum cliente ainda.'}</p>
+          {filtrando && (
+            <Link href="/crm" className="botao-secundario mt-4">
+              Limpar filtros
+            </Link>
+          )}
           {!filtrando && editar && (
-            <p className="mt-1 text-texto-suave">
-              Cadastre o primeiro em <Link href="/crm/novo" className="underline">Novo cliente</Link> ou traga uma lista em{' '}
-              <Link href="/crm/importar" className="underline">Importar planilha</Link>.
-            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <Link href="/crm/novo" className="botao-principal">
+                Novo cliente
+              </Link>
+              <Link href="/crm/importar" className="botao-secundario">
+                Importar planilha
+              </Link>
+            </div>
           )}
         </div>
       ) : (

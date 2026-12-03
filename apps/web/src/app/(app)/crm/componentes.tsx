@@ -21,9 +21,7 @@ export function AbasCrm({ atual }: { atual: (typeof ABAS)[number]['href'] }) {
           key={a.href}
           href={a.href}
           aria-current={a.href === atual ? 'page' : undefined}
-          className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${
-            a.href === atual ? 'border-couro bg-couro text-sobre-couro' : 'border-borda hover:bg-superficie-2'
-          }`}
+          className={`chip px-4 ${a.href === atual ? 'chip-ativo' : ''}`}
         >
           {a.texto}
         </Link>

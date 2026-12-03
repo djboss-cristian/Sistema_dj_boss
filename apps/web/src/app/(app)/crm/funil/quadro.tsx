@@ -13,6 +13,7 @@ export interface CartaoQuadro {
   carteiraNome: string | null;
   dataDesejada: string | null;
   valor: string | null;
+  valorCentavos: number | null;
   parado: boolean;
   diasParado: number;
   holdsAtivos: number;
@@ -24,14 +25,17 @@ export interface ColunaQuadro {
   negociacoes: CartaoQuadro[];
 }
 
+/** Faixa de 3px no topo de cada coluna, na cor da etapa. */
 const corDaColuna: Record<Etapa, string> = {
-  lead: 'border-t-cinza',
-  qualificado: 'border-t-dourado',
-  proposta: 'border-t-couro',
-  negociacao: 'border-t-amarelo',
-  fechado: 'border-t-verde',
-  perdido: 'border-t-vermelho',
+  lead: 'bg-cinza',
+  qualificado: 'bg-destaque',
+  proposta: 'bg-acento',
+  negociacao: 'bg-amarelo',
+  fechado: 'bg-verde',
+  perdido: 'bg-vermelho',
 };
+
+const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 
 /**
  * Quadro do funil. Arrastar um cartão para outra coluna muda a etapa; quem não arrasta (celular,
@@ -77,7 +81,7 @@ export function QuadroFunil({ colunas, podeEditar }: { colunas: ColunaQuadro[]; 
       <p aria-live="polite" className="mb-2 min-h-5 text-sm">
         {pendente && <span className="text-texto-suave">Salvando…</span>}
         {!pendente && mensagem.erro && <span className="font-semibold text-vermelho">{mensagem.erro}</span>}
-        {!pendente && mensagem.ok && !mensagem.erro && <span className="font-semibold text-pasto">{mensagem.ok}</span>}
+        {!pendente && mensagem.ok && !mensagem.erro && <span className="font-semibold text-verde">{mensagem.ok}</span>}
       </p>
 
       <div className="-mx-4 overflow-x-auto px-4 pb-4">
@@ -99,13 +103,22 @@ export function QuadroFunil({ colunas, podeEditar }: { colunas: ColunaQuadro[]; 
                 setArrastando(null);
                 if (id) mover(id, c.etapa);
               }}
-              className={`flex min-h-64 flex-col rounded-2xl border border-t-4 border-borda bg-superficie-2/60 p-2 ${corDaColuna[c.etapa]} ${
-                sobre === c.etapa ? 'ring-2 ring-couro' : ''
+              className={`relative flex min-h-64 flex-col overflow-hidden rounded-card border border-borda bg-superficie-2/70 p-2 pt-3 ${
+                sobre === c.etapa ? 'bg-acento-suave ring-2 ring-acento/50' : ''
               }`}
             >
-              <h2 className="flex items-baseline justify-between px-1 pb-2 font-bold">
-                {c.texto}
-                <span className="text-sm font-semibold text-texto-suave">{c.negociacoes.length}</span>
+              <span aria-hidden className={`absolute inset-x-0 top-0 h-[3px] ${corDaColuna[c.etapa]}`} />
+              <h2 className="px-1.5 pb-2">
+                <span className="flex items-baseline justify-between gap-2 text-base font-semibold">
+                  {c.texto}
+                  <span className="rounded-full bg-superficie px-2 text-xs font-semibold text-texto-suave">{c.negociacoes.length}</span>
+                </span>
+                <span className="block text-sm font-normal text-texto-suave">
+                  {(() => {
+                    const soma = c.negociacoes.reduce((s, n) => s + (n.valorCentavos ?? 0), 0);
+                    return soma > 0 ? reais(soma) : 'Sem valor';
+                  })()}
+                </span>
               </h2>
               <ul className="grid gap-2">
                 {c.negociacoes.map((n) => (
@@ -121,27 +134,30 @@ export function QuadroFunil({ colunas, podeEditar }: { colunas: ColunaQuadro[]; 
                       setArrastando(null);
                       setSobre(null);
                     }}
-                    className={`rounded-xl border border-borda bg-superficie p-3 shadow-sm ${podeEditar ? 'cursor-grab active:cursor-grabbing' : ''} ${
-                      arrastando === n.id ? 'opacity-50' : ''
-                    }`}
+                    className={`rounded-2xl border border-borda bg-superficie p-3 shadow-suave transition-[transform,box-shadow,opacity] duration-150 hover:-translate-y-0.5 hover:shadow-flutuante ${
+                      podeEditar ? 'cursor-grab active:cursor-grabbing' : ''
+                    } ${arrastando === n.id ? 'rotate-1 opacity-60 shadow-flutuante' : ''}`}
                   >
-                    <Link href={`/crm/negociacao/${n.id}`} className="block font-semibold hover:underline">
+                    <Link href={`/crm/negociacao/${n.id}`} className="block font-semibold leading-snug hover:text-acento">
                       {n.titulo}
                     </Link>
-                    <p className="text-sm text-texto-suave">{[n.clienteNome, n.local].filter(Boolean).join(' · ')}</p>
-                    {(n.dataDesejada || n.valor) && (
-                      <p className="mt-1 text-sm">{[n.dataDesejada && `Data: ${n.dataDesejada}`, n.valor].filter(Boolean).join(' · ')}</p>
+                    <p className="mt-0.5 text-sm text-texto-suave">{[n.clienteNome, n.local].filter(Boolean).join(' · ')}</p>
+                    {n.valor && <p className="mt-2 text-lg font-semibold tracking-tight">{n.valor}</p>}
+                    {(n.dataDesejada || n.carteiraNome) && (
+                      <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-texto-suave">
+                        {n.dataDesejada && <span>Data {n.dataDesejada}</span>}
+                        {n.carteiraNome && <span>Responsável: {n.carteiraNome}</span>}
+                      </p>
                     )}
-                    {n.carteiraNome && <p className="text-xs text-texto-suave">Carteira: {n.carteiraNome}</p>}
                     {(n.parado || n.holdsAtivos > 0) && (
                       <p className="mt-2 flex flex-wrap gap-1">
                         {n.parado && (
-                          <span className="rounded-full bg-amarelo/20 px-2 py-0.5 text-xs font-semibold">
+                          <span className="rounded-full bg-amarelo/15 px-2 py-0.5 text-xs font-semibold text-amarelo">
                             Parado há {n.diasParado} {n.diasParado === 1 ? 'dia' : 'dias'}
                           </span>
                         )}
                         {n.holdsAtivos > 0 && (
-                          <span className="rounded-full bg-dourado/20 px-2 py-0.5 text-xs font-semibold">
+                          <span className="rounded-full bg-destaque/15 px-2 py-0.5 text-xs font-semibold text-destaque">
                             {n.holdsAtivos === 1 ? '1 data segurada' : `${n.holdsAtivos} datas seguradas`}
                           </span>
                         )}
@@ -154,7 +170,7 @@ export function QuadroFunil({ colunas, podeEditar }: { colunas: ColunaQuadro[]; 
                           value=""
                           disabled={pendente}
                           onChange={(e) => e.target.value && mover(n.id, e.target.value as Etapa)}
-                          className="campo h-9 py-0 text-sm"
+                          className="campo min-h-9 h-9 rounded-full bg-superficie-2 py-0 text-sm font-semibold text-texto-suave"
                         >
                           <option value="">Mover para…</option>
                           {colunas
@@ -170,7 +186,11 @@ export function QuadroFunil({ colunas, podeEditar }: { colunas: ColunaQuadro[]; 
                   </li>
                 ))}
               </ul>
-              {c.negociacoes.length === 0 && <p className="px-1 text-sm text-texto-suave">Nenhuma.</p>}
+              {c.negociacoes.length === 0 && (
+                <p className="mx-1 rounded-2xl border border-dashed border-borda px-3 py-6 text-center text-sm text-texto-suave">
+                  {podeEditar ? 'Nenhuma negociação. Arraste uma para cá.' : 'Nenhuma negociação.'}
+                </p>
+              )}
             </li>
           ))}
         </ol>
@@ -179,10 +199,10 @@ export function QuadroFunil({ colunas, podeEditar }: { colunas: ColunaQuadro[]; 
       <dialog
         ref={dialogo}
         onClose={() => setPerda(null)}
-        className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl border border-borda bg-superficie p-0 text-texto backdrop:bg-black/50"
+        className="m-auto w-[min(28rem,calc(100vw-2rem))] p-0"
       >
-        <form onSubmit={confirmarPerda} className="grid gap-4 p-5">
-          <h2 className="text-lg font-bold">Marcar como perdida</h2>
+        <form onSubmit={confirmarPerda} className="grid gap-4 p-6">
+          <h2 className="text-lg font-semibold">Marcar como perdida</h2>
           {perda && <p className="text-sm text-texto-suave">{perda.titulo}</p>}
           <label className="block">
             <span className="rotulo">Por que perdeu?</span>

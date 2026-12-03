@@ -35,6 +35,7 @@ export default async function PaginaFunil({ searchParams }: { searchParams: Prom
       carteiraNome: admin ? n.carteiraNome : null,
       dataDesejada: n.dataDesejada ? dataBR(n.dataDesejada) : null,
       valor: n.valorCentavos != null ? formatarReais(n.valorCentavos) : null,
+      valorCentavos: n.valorCentavos ?? null,
       parado: n.parado,
       diasParado: n.diasParado,
       holdsAtivos: n.holdsAtivos,
