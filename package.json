@@ -17,6 +17,9 @@
     "db:migrate": "npm run migrate -w @djboss/db",
     "db:seed": "npm run seed -w @djboss/db && npm run seed -w @djboss/financeiro && npm run seed -w @djboss/eventos"
   },
+  "overrides": {
+    "uuid": "^11.1.1"
+  },
   "engines": {
     "node": ">=24"
   },
