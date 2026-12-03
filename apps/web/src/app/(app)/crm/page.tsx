@@ -1,32 +1,65 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ehAdministrador, tem } from '@djboss/core';
-import { listarClientes, listarEtiquetas } from '@djboss/crm';
+import { DIAS_SEMANA, listarClientes, listarEtiquetas, listarFiltros, type CriteriosFiltro } from '@djboss/crm';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
+import { Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
 import { exigirModulo } from '@/lib/sessao';
+import { apagarFiltroAcao, salvarFiltroAcao } from './acoes';
 import { AbasCrm, BarraCompletude, Etiqueta } from './componentes';
 
 export const metadata: Metadata = { title: 'CRM' };
 
 const um = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? '';
+const ehId = (v: string) => /^[0-9a-f-]{36}$/.test(v);
+
+/** Critérios de um filtro salvo como endereço da lista. */
+function enderecoDoFiltro(c: CriteriosFiltro): string {
+  const p = new URLSearchParams();
+  if (c.termo) p.set('busca', c.termo);
+  if (c.cidade) p.set('cidade', c.cidade);
+  if (c.uf) p.set('uf', c.uf);
+  if (c.etiquetaId) p.set('etiqueta', c.etiquetaId);
+  if (c.estagioId) p.set('estagio', c.estagioId);
+  if (c.dia) p.set('dia', c.dia);
+  if (c.semShowMeses) p.set('semShow', String(c.semShowMeses));
+  if (c.incompletos) p.set('incompletos', '1');
+  const q = p.toString();
+  return q ? `/crm?${q}` : '/crm';
+}
 
 export default async function PaginaCrm({ searchParams }: { searchParams: Promise<Record<string, string | string[]>> }) {
   const acesso = await exigirModulo('crm');
   const sp = await searchParams;
   const termo = um(sp.busca).slice(0, 80);
   const cidade = um(sp.cidade).slice(0, 100);
-  const uf = um(sp.uf).slice(0, 2);
-  const etiquetaId = /^[0-9a-f-]{36}$/.test(um(sp.etiqueta)) ? um(sp.etiqueta) : '';
+  const uf = um(sp.uf).slice(0, 2).toUpperCase();
+  const etiquetaId = ehId(um(sp.etiqueta)) ? um(sp.etiqueta) : '';
+  const estagioId = ehId(um(sp.estagio)) ? um(sp.estagio) : '';
+  const dia = DIAS_SEMANA.some((d) => d.valor === um(sp.dia)) ? um(sp.dia) : '';
+  const semShowNum = Number(um(sp.semShow));
+  const semShow = Number.isInteger(semShowNum) && semShowNum >= 1 && semShowNum <= 120 ? semShowNum : 0;
   const incompletos = um(sp.incompletos) === '1';
   const admin = ehAdministrador(acesso);
   const editar = tem(acesso, 'crm', 'editar');
 
-  const [lista, grupos] = await Promise.all([
-    listarClientes(db(), acesso, { termo, cidade, uf, etiquetaId: etiquetaId || undefined, incompletos }),
+  const [lista, grupos, filtros] = await Promise.all([
+    listarClientes(db(), acesso, {
+      termo,
+      cidade,
+      uf,
+      etiquetaId: etiquetaId || undefined,
+      estagioId: estagioId || undefined,
+      dia: dia || undefined,
+      semShowMeses: semShow || undefined,
+      incompletos,
+    }),
     listarEtiquetas(db(), acesso),
+    listarFiltros(db(), acesso),
   ]);
-  const filtrando = Boolean(termo || cidade || uf || etiquetaId || incompletos);
+  const estagios = grupos.find((g) => g.grupo === 'estagio')?.etiquetas ?? [];
+  const filtrando = Boolean(termo || cidade || uf || etiquetaId || estagioId || dia || semShow || incompletos);
 
   return (
     <>
@@ -56,8 +89,19 @@ export default async function PaginaCrm({ searchParams }: { searchParams: Promis
 
       <AbasCrm atual="/crm" />
 
-      <form className="painel mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_5rem_1.5fr]" role="search" aria-label="Filtrar clientes">
-        <label className="block">
+      {filtros.length > 0 && (
+        <nav aria-label="Filtros salvos" className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold text-texto-suave">Meus filtros:</span>
+          {filtros.map((f) => (
+            <Link key={f.id} href={enderecoDoFiltro(f.criterios)} className="rounded-full border border-borda px-3 py-1 text-sm font-semibold hover:bg-superficie-2">
+              {f.nome}
+            </Link>
+          ))}
+        </nav>
+      )}
+
+      <form className="painel mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" role="search" aria-label="Filtrar clientes">
+        <label className="block sm:col-span-2">
           <span className="rotulo">Buscar</span>
           <input name="busca" defaultValue={termo} className="campo" placeholder="Nome, nome fantasia ou razão social" />
         </label>
@@ -68,6 +112,32 @@ export default async function PaginaCrm({ searchParams }: { searchParams: Promis
         <label className="block">
           <span className="rotulo">UF</span>
           <input name="uf" defaultValue={uf} maxLength={2} className="campo uppercase" />
+        </label>
+        <label className="block">
+          <span className="rotulo">Abre no dia</span>
+          <select name="dia" defaultValue={dia} className="campo">
+            <option value="">Qualquer dia</option>
+            {DIAS_SEMANA.map((d) => (
+              <option key={d.valor} value={d.valor}>
+                {d.texto}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="rotulo">Sem show há (meses)</span>
+          <input name="semShow" defaultValue={semShow || ''} inputMode="numeric" className="campo" placeholder="Ex.: 6" />
+        </label>
+        <label className="block">
+          <span className="rotulo">Estágio</span>
+          <select name="estagio" defaultValue={estagioId} className="campo">
+            <option value="">Todos</option>
+            {estagios.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.nome}
+              </option>
+            ))}
+          </select>
         </label>
         <label className="block">
           <span className="rotulo">Etiqueta</span>
@@ -100,7 +170,46 @@ export default async function PaginaCrm({ searchParams }: { searchParams: Promis
             </Link>
           )}
         </div>
+        <p className="ajuda sm:col-span-2 lg:col-span-4">
+          &quot;Sem show há&quot; conta só shows confirmados, inclusive os já marcados para frente. Quem nunca teve show entra.
+        </p>
       </form>
+
+      {filtrando && (
+        <details className="painel mb-4">
+          <summary className="cursor-pointer font-semibold">Salvar este filtro</summary>
+          <Formulario acao={salvarFiltroAcao} rotulo="Salvar filtro" className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
+            <label className="block">
+              <span className="rotulo">Nome do filtro</span>
+              <input name="nome" required maxLength={80} className="campo" placeholder="Ex.: Paraná, sem show há 6 meses" />
+            </label>
+            <input type="hidden" name="busca" value={termo} />
+            <input type="hidden" name="cidade" value={cidade} />
+            <input type="hidden" name="uf" value={uf} />
+            <input type="hidden" name="etiqueta" value={etiquetaId} />
+            <input type="hidden" name="estagio" value={estagioId} />
+            <input type="hidden" name="dia" value={dia} />
+            <input type="hidden" name="semShow" value={semShow || ''} />
+            <input type="hidden" name="incompletos" value={incompletos ? '1' : ''} />
+          </Formulario>
+        </details>
+      )}
+
+      {filtros.length > 0 && (
+        <details className="mb-4">
+          <summary className="cursor-pointer text-sm font-semibold text-texto-suave">Apagar filtros salvos</summary>
+          <ul className="mt-2 grid gap-2">
+            {filtros.map((f) => (
+              <li key={f.id} className="painel flex flex-wrap items-center justify-between gap-2 py-2">
+                <span className="font-semibold">{f.nome}</span>
+                <Formulario acao={apagarFiltroAcao} rotulo="Apagar" variante="perigo" className="grid">
+                  <input type="hidden" name="id" value={f.id} />
+                </Formulario>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       <p className="mb-2 text-sm text-texto-suave">
         {lista.length === 1 ? '1 cliente' : `${lista.length} clientes`}

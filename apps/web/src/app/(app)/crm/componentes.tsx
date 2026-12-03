@@ -5,6 +5,8 @@ const ABAS = [
   { href: '/crm/funil', texto: 'Funil' },
   { href: '/crm/caches', texto: 'Cachês' },
   { href: '/crm/painel', texto: 'Painel' },
+  { href: '/crm/simulador', texto: 'Simulador' },
+  { href: '/crm/dobras', texto: 'Dobras' },
 ] as const;
 
 /** Navegação entre as telas do CRM. */

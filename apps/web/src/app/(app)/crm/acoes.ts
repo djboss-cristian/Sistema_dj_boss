@@ -4,7 +4,11 @@ import { redirect } from 'next/navigation';
 import {
   adicionarContato,
   anotar,
+  apagarFiltro,
   aplicarConsultaCnpj,
+  corrigirLocalizacao,
+  localizarPendentes,
+  salvarFiltro,
   criarCliente,
   criarEtiqueta,
   criarHold,
@@ -193,6 +197,55 @@ export async function liberarHoldAcao(_: Resultado, f: FormData): Promise<Result
     await liberarHold(db(), await obterAcesso(), texto(f, 'id'), texto(f, 'motivo'));
     revalidar();
     return 'Data liberada.';
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Filtros salvos e localização das cidades (busca de dobra)
+// ---------------------------------------------------------------------------
+
+export async function salvarFiltroAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const semShow = texto(f, 'semShow');
+    await salvarFiltro(db(), await obterAcesso(), texto(f, 'nome'), {
+      termo: texto(f, 'busca'),
+      cidade: texto(f, 'cidade'),
+      uf: texto(f, 'uf'),
+      etiquetaId: texto(f, 'etiqueta'),
+      estagioId: texto(f, 'estagio'),
+      dia: texto(f, 'dia'),
+      semShowMeses: semShow ? Number(semShow) : undefined,
+      incompletos: texto(f, 'incompletos') === '1' || undefined,
+    });
+    revalidar();
+    return 'Filtro salvo. Ele aparece em "Meus filtros".';
+  });
+}
+
+export async function apagarFiltroAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await apagarFiltro(db(), await obterAcesso(), texto(f, 'id'));
+    revalidar();
+    return 'Filtro apagado.';
+  });
+}
+
+export async function localizarCidadesAcao(_: Resultado): Promise<Resultado> {
+  return rodar(async () => {
+    const r = await localizarPendentes(db(), await obterAcesso());
+    revalidar();
+    const partes = [`${r.localizadas} ${r.localizadas === 1 ? 'cidade localizada' : 'cidades localizadas'}`];
+    if (r.naoAchadas.length) partes.push(`não achadas: ${r.naoAchadas.join(', ')} (corrija à mão)`);
+    if (r.restantes) partes.push(`faltam ${r.restantes}: clique de novo para continuar`);
+    return `${partes.join('; ')}.`;
+  });
+}
+
+export async function corrigirLocalizacaoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await corrigirLocalizacao(db(), await obterAcesso(), texto(f, 'cidade'), texto(f, 'uf') || null, texto(f, 'coordenadas'));
+    revalidar();
+    return 'Localização corrigida.';
   });
 }
 

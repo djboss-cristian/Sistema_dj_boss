@@ -374,6 +374,107 @@ export const envioPublico = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// CRM e simulador (Fase 5, bloco C): filtros salvos, localização das cidades, simulador
+// ---------------------------------------------------------------------------
+
+/** Filtro combinado salvo com nome. É de quem salvou: ninguém mais vê. */
+export const filtroSalvo = pgTable(
+  'filtro_salvo',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    usuarioId: uuid('usuario_id').notNull().references(() => usuario.id),
+    nome: text('nome').notNull(),
+    criterios: jsonb('criterios').notNull(),
+    criadoEm: criadoEm(),
+  },
+  (t) => [unique('filtro_salvo_nome').on(t.usuarioId, t.nome), check('filtro_salvo_nome_vazio', sql`length(trim(${t.nome})) > 0`)],
+);
+
+/**
+ * Latitude e longitude de uma cidade (base pública do OpenStreetMap ou correção à mão), para a busca de dobra.
+ * Em milionésimos de grau (inteiro). Cidade não achada fica marcada para correção.
+ */
+export const cidadeLocal = pgTable(
+  'cidade_local',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Cidade sem acento, minúscula, + "|" + UF. */
+    chave: text('chave').notNull(),
+    cidade: text('cidade').notNull(),
+    uf: varchar('uf', { length: 2 }),
+    latMicro: integer('lat_micro'),
+    lonMicro: integer('lon_micro'),
+    /** 'osm', 'manual' ou 'nao_achada'. */
+    origem: varchar('origem', { length: 10 }).notNull(),
+    atualizadoPor: uuid('atualizado_por').references(() => usuario.id),
+    atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('cidade_local_chave').on(t.chave),
+    check('cidade_local_origem', sql`${t.origem} in ('osm', 'manual', 'nao_achada')`),
+    check('cidade_local_coordenadas', sql`${t.origem} = 'nao_achada' or (${t.latMicro} between -90000000 and 90000000 and ${t.lonMicro} between -180000000 and 180000000)`),
+  ],
+);
+
+/** Rota do simulador salva para reaproveitar: distância digitada à mão e praças de pedágio. */
+export const rotaSalva = pgTable(
+  'rota_salva',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nome: text('nome').notNull(),
+    origem: text('origem').notNull(),
+    destino: text('destino').notNull(),
+    segundaCidade: text('segunda_cidade'),
+    /** Distância total da viagem (ida e volta), em km. */
+    distanciaKm: integer('distancia_km').notNull(),
+    /** [{ nome, valorCentavos }] */
+    pedagios: jsonb('pedagios').notNull(),
+    ativo: boolean('ativo').notNull().default(true),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [check('rota_salva_distancia', sql`${t.distanciaKm} >= 0`), check('rota_salva_nome', sql`length(trim(${t.nome})) > 0`)],
+);
+
+/** Modelo da aba Outros do simulador (custos avulsos que se repetem). */
+export const modeloOutros = pgTable(
+  'modelo_outros',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nome: text('nome').notNull(),
+    /** [{ nome, valorCentavos, pessoas, observacao }] */
+    itens: jsonb('itens').notNull(),
+    ativo: boolean('ativo').notNull().default(true),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [check('modelo_outros_nome', sql`length(trim(${t.nome})) > 0`)],
+);
+
+/** Simulação de show salva. Os resultados (rateio, margem) são recalculados ao abrir. */
+export const simulacao = pgTable(
+  'simulacao',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    titulo: text('titulo').notNull(),
+    clienteId: uuid('cliente_id').references(() => cliente.id),
+    data: date('data', { mode: 'string' }).notNull(),
+    cacheCentavos: centavos('cache_centavos').notNull(),
+    /** Todas as entradas do simulador (rota, carro, transporte, alimentação, outros, o que está incluído). */
+    entrada: jsonb('entrada').notNull(),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+    atualizadoPor: uuid('atualizado_por').references(() => usuario.id),
+    atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
+  },
+  (t) => [
+    index('simulacao_cliente').on(t.clienteId),
+    check('simulacao_cache', sql`${t.cacheCentavos} > 0`),
+    check('simulacao_titulo', sql`length(trim(${t.titulo})) > 0`),
+  ],
+);
+
+// ---------------------------------------------------------------------------
 // Financeiro (Fase 2): categorias, despesas recorrentes, faturas e lançamentos
 // ---------------------------------------------------------------------------
 

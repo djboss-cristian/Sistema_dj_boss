@@ -6,3 +6,6 @@ export * from './funil';
 export * from './caches';
 export * from './painel';
 export * from './leads';
+export * from './localizacao';
+export * from './filtros';
+export * from './dobras';

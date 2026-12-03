@@ -42,6 +42,34 @@ async function aliquotaImposto(db: Db): Promise<number | null> {
   return v?.aliquotaBp ?? null;
 }
 
+export interface ContextoDeMargem {
+  custoFixoCentavos: number;
+  /** Despesa fixa sem valor no mês: o rateio fica menor do que deveria. */
+  rateioIncompleto: boolean;
+  /** Shows do mês (verdes e amarelos) já na agenda. */
+  showsNoMes: number;
+  aliquotaImpostoBp: number | null;
+  marcador: { boaBp: number; ressalvaBp: number };
+}
+
+/** O que o simulador precisa para a análise interna de um show ainda não marcado, no mês da data. */
+export async function contextoDeMargem(db: Db, a: Acesso, data: string): Promise<ContextoDeMargem> {
+  exigir(a, 'financeiro', 'ver');
+  const mes = mesDe(data);
+  const fixo = await custoFixoDoMes(db, a, mes);
+  const [shows] = await db
+    .select({ n: sql<string>`count(*)` })
+    .from(evento)
+    .where(and(ne(evento.status, 'cinza'), sql`${evento.data} >= ${mes} and ${evento.data} < ${somarMeses(mes, 1)}`));
+  return {
+    custoFixoCentavos: fixo.totalCentavos,
+    rateioIncompleto: fixo.semValor > 0,
+    showsNoMes: Number(shows!.n),
+    aliquotaImpostoBp: await aliquotaImposto(db),
+    marcador: await marcador(db),
+  };
+}
+
 export interface MargemDoEvento {
   cacheCentavos: number;
   comissaoCentavos: number;

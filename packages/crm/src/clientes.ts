@@ -16,6 +16,7 @@ import {
   transferirCliente,
   type Acesso,
 } from '@djboss/core';
+import { menosMeses } from './localizacao';
 import { completude, DIAS_SEMANA, GRUPOS_ETIQUETA, limparCnpj, prepararImportacao, type PreviaImportacao } from './regras';
 
 export type Cliente = typeof cliente.$inferSelect;
@@ -276,8 +277,19 @@ export interface FiltroClientes {
   cidade?: string;
   uf?: string;
   etiquetaId?: string;
+  /** Etiqueta do grupo "Estágio" (lead, win, perdido). */
+  estagioId?: string;
   incompletos?: boolean;
+  /** Dia em que a casa abre (seg … dom). */
+  dia?: string;
+  /** Sem show confirmado de (hoje − N meses) em diante, inclusive marcado para o futuro. Nunca teve show: entra. */
+  semShowMeses?: number;
+  /** Referência para "sem show" (padrão: hoje em São Paulo). */
+  hoje?: string;
 }
+
+const temEtiqueta = (etiquetaId: string) =>
+  sql`exists (select 1 from ${clienteEtiqueta} where ${clienteEtiqueta.clienteId} = ${cliente.id} and ${clienteEtiqueta.etiquetaId} = ${etiquetaId})`;
 
 export interface ClienteNaLista {
   id: string;
@@ -317,12 +329,20 @@ export async function listarClientes(db: Db, a: Acesso, f: FiltroClientes = {}):
   }
   if (f.cidade?.trim()) condicoes.push(sql`lower(${cliente.cidade}) = lower(${f.cidade.trim()})`);
   if (f.uf?.trim()) condicoes.push(eq(cliente.uf, f.uf.trim().toUpperCase()));
-  if (f.etiquetaId) {
+  if (f.etiquetaId) condicoes.push(temEtiqueta(f.etiquetaId));
+  if (f.estagioId) condicoes.push(temEtiqueta(f.estagioId));
+  if (f.incompletos) condicoes.push(eq(cliente.cadastroIncompleto, true));
+  if (f.dia) {
+    if (!DIAS_SEMANA.some((d) => d.valor === f.dia)) throw new Error('Dia de funcionamento inválido.');
+    condicoes.push(sql`${f.dia} = any(${cliente.diasFuncionamento})`);
+  }
+  if (f.semShowMeses != null) {
+    if (!Number.isInteger(f.semShowMeses) || f.semShowMeses < 1 || f.semShowMeses > 120) throw new Error('Tempo sem show: de 1 a 120 meses.');
+    const desde = menosMeses(f.hoje ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date()), f.semShowMeses);
     condicoes.push(
-      sql`exists (select 1 from ${clienteEtiqueta} where ${clienteEtiqueta.clienteId} = ${cliente.id} and ${clienteEtiqueta.etiquetaId} = ${f.etiquetaId})`,
+      sql`not exists (select 1 from ${evento} where ${evento.clienteId} = ${cliente.id} and ${evento.status} = 'verde' and ${evento.data} >= ${desde})`,
     );
   }
-  if (f.incompletos) condicoes.push(eq(cliente.cadastroIncompleto, true));
 
   const linhas = await db
     .select({ c: cliente, carteiraNome: usuario.nome })

@@ -110,6 +110,16 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     unidade: 'dias',
     ajuda: 'O Painel do dia mostra a opção de data que vence dentro desse prazo (e as já vencidas).',
   },
+  {
+    chave: 'crm_raio_dobra_km',
+    rotulo: 'CRM: raio da busca de dobra',
+    tipo: 'numero',
+    padrao: 300,
+    min: 10,
+    max: 2000,
+    unidade: 'km',
+    ajuda: 'Distância em linha reta a partir da cidade do show. Dá para mudar em cada busca.',
+  },
   { chave: 'nome_documentos', rotulo: 'Nome para documentos', tipo: 'texto', padrao: 'Christian André' },
   { chave: 'nome_exibicao', rotulo: 'Nome de exibição', tipo: 'texto', padrao: 'DJ Boss' },
   {

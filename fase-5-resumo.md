@@ -139,3 +139,50 @@ Situação: **pronto para validação do dono** (02/12/2026).
 - "Fechado" ainda não cria o show: isso vem no bloco D, junto com o contrato.
 
 **Próximo passo:** o dono valida o bloco B no navegador; depois vem o bloco C.
+
+## Bloco C: simulador, proposta, filtros salvos e busca de dobra
+
+### O que foi feito
+
+- **Simulador** (`/crm/simulador`), novo pacote `@djboss/simulador`:
+  - Rota (origem, cidade do show, segunda cidade se for dobra) com distância digitada à mão, ida e volta.
+  - Carro: km/l, preço do litro e a data do preço, mais até 8 praças de pedágio. Aéreo ou ônibus: passagem por pessoa e a data da cotação.
+  - Alimentação sempre em linha própria, com a marcação "contratante cobre". Aba Outros com até 8 custos avulsos (valor por pessoa quando informado). Sem hospedagem.
+  - Cachê, comissão (20% de padrão) e imposto pela alíquota da Configuração.
+  - Rateio do custo fixo do mês ÷ shows do mês (verdes e amarelos) mais este, e a margem com o marcador da Configuração (mesmas regras da Fase 3).
+  - Rota com pedágios e custos de Outros podem ser salvos com nome e reaproveitados ("Usar").
+  - A análise interna só aparece para quem tem Financeiro. O vendedor vê as entradas e a proposta, e só escolhe clientes da carteira. A Produção não tem acesso.
+- **Proposta em PDF** (botão "Baixar proposta"): leva só nome de exibição, contratante, data, cidade, cachê e o que está incluído. Nunca leva custos, margem, comissão, rateio ou marcador.
+- **Filtros combinados** na lista do CRM: dia de funcionamento, "sem show há N meses", estágio, além de cidade, UF e etiqueta. Podem ser salvos com nome ("Meus filtros") e apagados. Cada filtro é de quem salvou e sempre respeita a carteira.
+- **Busca de dobra** (`/crm/dobras`): a partir de um show confirmado, lista as casas da carteira dentro do raio, abertas no dia da semana do show e sem show recente.
+  - Com Financeiro, km/l e preço do litro: ordena pela margem do simulador, com o marcador.
+  - Casas sem localização aparecem numa lista à parte. Há botão para localizar as cidades e um campo para corrigir à mão.
+- **Localização**: cada cidade é buscada uma vez no OpenStreetMap, e só o nome da cidade e a UF saem do sistema.
+- **Configuração**: novo item "raio da busca de dobra" (padrão 300 km).
+- Abas do CRM: Clientes, Funil, Cachês, Painel, Simulador e Dobras.
+
+### Banco de dados
+
+- A migração `0012_crm_simulador` foi aplicada no djboss-dev.
+  - Tabelas novas: simulação, rota salva, modelo de Outros, filtro salvo e localização de cidade.
+  - Simulação, rota, modelo e localização não podem ser apagados (rota e modelo são só retirados da lista). Filtro salvo pode ser apagado pelo dono dele. Todas têm auditoria e RLS.
+
+### Testes
+
+- **335 testes passando**, 35 novos, que cobrem:
+  - margem e marcador exatamente em 60% e 50%, em centavos inteiros;
+  - a proposta sem nenhum dado interno, no objeto e no texto do PDF;
+  - "sem show há 6 meses";
+  - carteira isolada na busca de dobra e nos filtros salvos;
+  - localização com um mapa simulado (nenhuma chamada real ao OpenStreetMap nos testes).
+- Também passaram a verificação de tipos e o build de produção.
+- Não testei no navegador: a sessão está deslogada, e eu não digito senha nem código. As telas precisam da validação do dono.
+
+### Pendências do bloco C
+
+- **Alimentação coberta pelo contratante**: a linha fica marcada, mas continua somando nos custos (leitura conservadora). Se a intenção for zerar, é uma troca de uma linha. O dono decide.
+- A margem da busca de dobra é uma **estimativa**: usa a distância em linha reta × 2, uma pessoa e o cachê do último show confirmado da casa. A tela avisa isso.
+- O formulário do simulador tem 8 linhas fixas de pedágio e 8 de Outros. Se faltar, dá para aumentar.
+- O arquivo `AGENTS.md` na pasta não é deste trabalho e não foi incluído no commit.
+
+**Próximo passo:** o dono valida o bloco C no navegador; depois vem o bloco D.
