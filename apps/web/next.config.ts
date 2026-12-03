@@ -16,6 +16,9 @@ const nextConfig: NextConfig = {
     },
   },
   async headers() {
+    // Política de conteúdo: só o próprio site, o Supabase (São Paulo) e a Pluggy (autorização de bancos).
+    // 'unsafe-eval' só no desenvolvimento (recarga do Next); 'unsafe-inline' fica até migrar para nonce.
+    const dev = process.env.NODE_ENV !== 'production';
     const csp = [
       "default-src 'self'",
       "base-uri 'self'",
@@ -25,13 +28,12 @@ const nextConfig: NextConfig = {
       "img-src 'self' data: blob: https://*.supabase.co",
       "font-src 'self' data:",
       "style-src 'self' 'unsafe-inline'",
-      // Next.js App Router usa scripts inline/hidratação; unsafe-inline mantém compatibilidade.
-      // Evoluir para nonce/hash em etapa dedicada.
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.supabase.co",
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.anthropic.com https://*.pluggy.ai https://cdn.pluggy.ai https://api.brasilapi.com.br",
-      "frame-src 'self' https://*.supabase.co https://connect.pluggy.ai",
+      `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ''} https://cdn.pluggy.ai`,
+      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.pluggy.ai",
+      'frame-src https://*.pluggy.ai',
       "worker-src 'self' blob:",
-      'upgrade-insecure-requests',
+      "manifest-src 'self'",
+      ...(dev ? [] : ['upgrade-insecure-requests']),
     ].join('; ');
 
     return [
@@ -43,7 +45,7 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=()' },
           { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
-          { key: 'Content-Security-Policy-Report-Only', value: csp },
+          { key: 'Content-Security-Policy', value: csp },
         ],
       },
       {
