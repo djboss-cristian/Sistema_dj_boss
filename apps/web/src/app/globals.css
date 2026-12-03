@@ -180,7 +180,7 @@ a, button, input, select, textarea, summary {
 }
 
 @utility botao {
-  @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 text-base font-semibold disabled:cursor-not-allowed disabled:opacity-60;
+  @apply inline-flex min-h-12 items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 text-base font-semibold disabled:cursor-not-allowed disabled:opacity-60;
 }
 
 @layer components {

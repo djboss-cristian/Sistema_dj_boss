@@ -185,7 +185,7 @@ function Mes({
             const dobra = shows.some((e) => e.dobra);
             const alerta = shows.some((e) => e.alertas.length > 0);
             return (
-              <div key={d} className={`min-h-28 border-b border-r border-borda p-1.5 ${fora ? 'bg-fundo/60' : 'bg-superficie'}`}>
+              <div key={d} className={`min-h-28 min-w-0 border-b border-r border-borda p-1.5 ${fora ? 'bg-fundo/60' : 'bg-superficie'}`}>
                 <div className="flex items-center justify-between gap-1">
                   <Link
                     href={link({ vista: 'dia', data: d })}
@@ -197,7 +197,7 @@ function Mes({
                     {Number(d.slice(8, 10))}
                   </Link>
                   {alerta ? (
-                    <span className="rounded-full bg-vermelho/10 px-1.5 text-[0.7rem] font-semibold text-vermelho" title="Conflito de horário ou deslocamento">
+                    <span className="whitespace-nowrap rounded-full bg-vermelho/10 px-1.5 text-[0.7rem] font-semibold text-vermelho" title="Conflito de horário ou deslocamento">
                       ⚠ Conflito
                     </span>
                   ) : (
@@ -205,19 +205,19 @@ function Mes({
                   )}
                 </div>
                 {/* No máximo 2 por dia na grade, para não sobrepor; o resto abre na vista do dia. */}
-                <ul className="mt-1 grid gap-1">
+                <ul className="mt-1 grid min-w-0 gap-1">
                   {shows.slice(0, 2).map((e) => (
-                    <li key={e.id}>
+                    <li key={e.id} className="min-w-0">
                       <Link
                         href={`/eventos/${e.id}`}
-                        className={`flex items-center gap-1.5 truncate rounded-full bg-superficie-2 px-2 py-0.5 text-xs font-semibold hover:bg-acento-suave ${
+                        className={`flex min-w-0 items-center gap-1.5 overflow-hidden rounded-full bg-superficie-2 px-2 py-0.5 text-xs font-semibold hover:bg-acento-suave ${
                           e.status === 'cinza' ? 'text-cinza line-through' : ''
                         }`}
                         title={`${e.rotulo} · ${e.cidade} · ${NOMES_STATUS[e.status]}`}
                       >
                         <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${COR_STATUS[e.status].ponto}`} />
                         <span className="sr-only">{NOMES_STATUS[e.status]}: </span>
-                        <span className="truncate">
+                        <span className="min-w-0 truncate">
                           {e.inicio ? `${e.inicio} ` : ''}
                           {e.nome}
                         </span>
