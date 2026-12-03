@@ -75,7 +75,7 @@ export default async function PaginaAgenda({ searchParams }: { searchParams: Pro
           <Link href={link({ data: p.anterior })} className="botao-secundario min-w-0 px-3" aria-label="Período anterior">
             ‹
           </Link>
-          <h2 className="min-w-0 flex-1 text-center text-xl font-bold sm:min-w-56">{titulo}</h2>
+          <h2 className="min-w-0 flex-1 text-center text-xl font-semibold sm:min-w-56">{titulo}</h2>
           <Link href={link({ data: p.proximo })} className="botao-secundario min-w-0 px-3" aria-label="Próximo período">
             ›
           </Link>
@@ -83,7 +83,7 @@ export default async function PaginaAgenda({ searchParams }: { searchParams: Pro
             Hoje
           </Link>
         </div>
-        <nav aria-label="Modo de visualização" className="grid grid-cols-3 gap-1 rounded-xl border border-borda p-1">
+        <nav aria-label="Modo de visualização" className="segmento self-start lg:self-auto">
           {(
             [
               ['mes', 'Mês'],
@@ -95,7 +95,6 @@ export default async function PaginaAgenda({ searchParams }: { searchParams: Pro
               key={v}
               href={link({ vista: v })}
               aria-current={vista === v ? 'page' : undefined}
-              className="flex min-h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold text-texto-suave aria-[current=page]:bg-couro aria-[current=page]:text-sobre-couro"
             >
               {t}
             </Link>
@@ -171,7 +170,7 @@ function Mes({
   return (
     <>
       {/* Telas grandes: grade do mês. */}
-      <div className="hidden overflow-hidden rounded-2xl border border-borda sm:block">
+      <div className="hidden overflow-hidden rounded-card border border-borda shadow-suave sm:block">
         <div className="grid grid-cols-7 border-b border-borda bg-superficie-2 text-center text-sm font-semibold text-texto-suave">
           {['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map((d) => (
             <div key={d} className="py-2">
@@ -191,35 +190,47 @@ function Mes({
                   <Link
                     href={link({ vista: 'dia', data: d })}
                     className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-sm font-semibold hover:bg-superficie-2 ${
-                      d === hoje ? 'bg-couro text-sobre-couro hover:bg-couro-forte' : fora ? 'text-texto-suave/60' : ''
+                      d === hoje ? 'bg-acento text-sobre-acento hover:bg-acento-forte' : fora ? 'text-texto-suave/60' : ''
                     }`}
                     aria-label={`Ver o dia ${dataBR(d)}`}
                   >
                     {Number(d.slice(8, 10))}
                   </Link>
                   {alerta ? (
-                    <span className="text-xs font-bold text-vermelho" title="Conflito de horário ou deslocamento">
-                      Conflito
+                    <span className="rounded-full bg-vermelho/10 px-1.5 text-[0.7rem] font-semibold text-vermelho" title="Conflito de horário ou deslocamento">
+                      ⚠ Conflito
                     </span>
                   ) : (
-                    dobra && <span className="text-xs font-semibold text-texto-suave">Dobra</span>
+                    dobra && <span className="rounded-full bg-destaque/10 px-1.5 text-[0.7rem] font-semibold text-destaque">Dobra</span>
                   )}
                 </div>
+                {/* No máximo 2 por dia na grade, para não sobrepor; o resto abre na vista do dia. */}
                 <ul className="mt-1 grid gap-1">
-                  {shows.map((e) => (
+                  {shows.slice(0, 2).map((e) => (
                     <li key={e.id}>
                       <Link
                         href={`/eventos/${e.id}`}
-                        className={`block truncate rounded-md border-l-4 bg-superficie-2 px-1.5 py-0.5 text-xs font-semibold hover:bg-borda/60 ${COR_STATUS[e.status].borda} ${
+                        className={`flex items-center gap-1.5 truncate rounded-full bg-superficie-2 px-2 py-0.5 text-xs font-semibold hover:bg-acento-suave ${
                           e.status === 'cinza' ? 'text-cinza line-through' : ''
                         }`}
-                        title={`${e.rotulo} · ${e.cidade}`}
+                        title={`${e.rotulo} · ${e.cidade} · ${NOMES_STATUS[e.status]}`}
                       >
-                        {e.inicio ? `${e.inicio} ` : ''}
-                        {e.nome}
+                        <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${COR_STATUS[e.status].ponto}`} />
+                        <span className="sr-only">{NOMES_STATUS[e.status]}: </span>
+                        <span className="truncate">
+                          {e.inicio ? `${e.inicio} ` : ''}
+                          {e.nome}
+                        </span>
                       </Link>
                     </li>
                   ))}
+                  {shows.length > 2 && (
+                    <li>
+                      <Link href={link({ vista: 'dia', data: d })} className="block px-2 text-xs font-semibold text-acento hover:underline">
+                        +{shows.length - 2} {shows.length - 2 === 1 ? 'show' : 'shows'}
+                      </Link>
+                    </li>
+                  )}
                 </ul>
               </div>
             );
@@ -265,13 +276,13 @@ function Dia({ dia, shows, hoje, href, compacto = false }: { dia: string; shows:
   const cabecalho = (
     <>
       {nomeDiaSemana(dia)} {diaMes(dia)}
-      {dia === hoje && <span className="ml-2 rounded-full bg-couro px-2 py-0.5 text-xs text-sobre-couro">Hoje</span>}
-      {shows.some((e) => e.dobra) && <span className="ml-2 text-xs font-semibold text-texto-suave">Dobra</span>}
+      {dia === hoje && <span className="ml-2 rounded-full bg-acento px-2 py-0.5 text-xs text-sobre-acento">Hoje</span>}
+      {shows.some((e) => e.dobra) && <span className="ml-2 rounded-full bg-destaque/10 px-2 py-0.5 text-xs font-semibold text-destaque">Dobra</span>}
     </>
   );
   return (
     <section aria-label={dataBR(dia)} className={compacto ? 'min-w-0' : ''}>
-      <h3 className="mb-1.5 text-base font-bold">
+      <h3 className="mb-1.5 text-base font-semibold">
         {href ? (
           <Link href={href} className="hover:underline">
             {cabecalho}
@@ -281,7 +292,7 @@ function Dia({ dia, shows, hoje, href, compacto = false }: { dia: string; shows:
         )}
       </h3>
       {shows.length === 0 ? (
-        <p className="text-sm text-texto-suave">Sem show.</p>
+        <p className="rounded-2xl border border-dashed border-borda px-3 py-3 text-sm text-texto-suave">Sem show.</p>
       ) : (
         <ul className="grid gap-2">
           {shows.map((e) => (

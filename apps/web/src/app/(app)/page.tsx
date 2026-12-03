@@ -77,7 +77,7 @@ export default async function PainelDoDia() {
       />
 
       {novos.length > 0 && (
-        <div role="alert" className="mb-6 rounded-2xl border-2 border-amarelo bg-amarelo/10 p-4">
+        <div role="alert" className="alerta alerta-amarelo mb-6">
           <p className="font-semibold">Sua conta foi acessada de um aparelho novo</p>
           <ul className="mt-1 text-sm text-texto-suave">
             {novos.map((a) => (
@@ -91,7 +91,7 @@ export default async function PainelDoDia() {
       )}
 
       {revisarAcessos && (
-        <Link href="/usuarios" className="mb-6 block rounded-2xl border-2 border-amarelo/70 bg-amarelo/10 p-4 hover:bg-amarelo/15">
+        <Link href="/usuarios" className="alerta alerta-amarelo mb-6 block">
           <span className="block font-semibold">Revisão mensal de acessos</span>
           <span className="block text-sm text-texto-suave">
             Confira quem está ativo e as permissões de cada pessoa. Desligue quem não trabalha mais com você. Toque para abrir Usuários.
@@ -108,8 +108,8 @@ export default async function PainelDoDia() {
               key={c.conexaoId}
               escopo={c.escopo}
               destino="/financeiro/bancos"
-              className={`rounded-2xl border-2 p-4 text-left ${
-                c.situacao === 'vencido' ? 'border-vermelho/60 bg-vermelho/10 hover:bg-vermelho/15' : 'border-amarelo/70 bg-amarelo/10 hover:bg-amarelo/15'
+              className={`alerta ${
+                c.situacao === 'vencido' ? 'alerta-vermelho' : 'alerta-amarelo'
               }`}
             >
               <span className={`block font-semibold ${c.situacao === 'vencido' ? 'text-vermelho' : ''}`}>
@@ -151,7 +151,7 @@ export default async function PainelDoDia() {
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <section className="painel" aria-label="Próximos shows">
             <div className="flex items-baseline justify-between gap-3">
-              <h2 className="text-xl font-bold">Próximos 7 dias</h2>
+              <h2 className="text-xl font-semibold">Próximos 7 dias</h2>
               <Link href="/eventos" className="text-sm font-semibold text-texto-suave hover:underline">
                 Agenda ›
               </Link>
@@ -171,7 +171,7 @@ export default async function PainelDoDia() {
 
           <div className="grid content-start gap-4">
             {alertasRepasse.length > 0 && (
-              <Link href="/financeiro/recebimentos" className="rounded-2xl border-2 border-vermelho/60 bg-vermelho/10 p-4 hover:bg-vermelho/15">
+              <Link href="/financeiro/recebimentos" className="alerta alerta-vermelho block">
                 <p className="font-semibold text-vermelho">Recebimento de quarta sem correspondência</p>
                 <ul className="mt-1 text-sm text-texto-suave">
                   {alertasRepasse.map((a) => (
@@ -185,7 +185,7 @@ export default async function PainelDoDia() {
               </Link>
             )}
             <section className="painel" aria-label="Reservas com prazo">
-              <h2 className="text-xl font-bold">Reservas com prazo</h2>
+              <h2 className="text-xl font-semibold">Reservas com prazo</h2>
               {shows.reservasVencendo.length === 0 ? (
                 <p className="mt-2 text-texto-suave">Nenhuma reserva com prazo vencido ou vencendo nos próximos 3 dias.</p>
               ) : (
@@ -208,7 +208,7 @@ export default async function PainelDoDia() {
           {crm.holds.length > 0 && (
             <section className="painel" aria-label="Datas seguradas vencendo">
               <div className="flex items-baseline justify-between gap-3">
-                <h2 className="text-xl font-bold">Holds vencendo</h2>
+                <h2 className="text-xl font-semibold">Holds vencendo</h2>
                 <Link href="/crm/funil" className="text-sm font-semibold text-texto-suave hover:underline">
                   Funil ›
                 </Link>
@@ -231,7 +231,7 @@ export default async function PainelDoDia() {
           {crm.parados.length > 0 && (
             <section className="painel" aria-label="Negociações paradas">
               <div className="flex items-baseline justify-between gap-3">
-                <h2 className="text-xl font-bold">Negociações paradas</h2>
+                <h2 className="text-xl font-semibold">Negociações paradas</h2>
                 <Link href="/crm/funil" className="text-sm font-semibold text-texto-suave hover:underline">
                   Funil ›
                 </Link>
@@ -256,7 +256,7 @@ export default async function PainelDoDia() {
       {(lembretes.posVenda.length > 0 || lembretes.parcerias.length > 0) && (
         <section className="painel mt-4" aria-label="Pós-venda e parcerias">
           <div className="flex items-baseline justify-between gap-3">
-            <h2 className="text-xl font-bold">Pós-venda e parcerias</h2>
+            <h2 className="text-xl font-semibold">Pós-venda e parcerias</h2>
             <Link href="/crm/reativacao" className="text-sm font-semibold text-texto-suave hover:underline">
               Reativação ›
             </Link>
@@ -295,7 +295,7 @@ function CartaoResumo({ r, aberto }: { r: ResumoSemanal; aberto: boolean }) {
   if (!r.resultados && !r.contas && !r.shows && r.alertas.length === 0) return null;
   return (
     <details open={aberto} className="painel mb-6">
-      <summary className="cursor-pointer text-xl font-bold">
+      <summary className="cursor-pointer text-xl font-semibold">
         Resumo da semana <span className="text-base font-normal text-texto-suave">({diaMes(r.semana.de)} a {diaMes(r.semana.ate)})</span>
       </summary>
       <div className="mt-3 grid gap-4 md:grid-cols-2">
@@ -388,7 +388,7 @@ function PainelDoCaixa({ escopo, resumo, saldoCentavos, hoje }: { escopo: Escopo
   return (
     <section className="grid content-start gap-3 rounded-3xl border border-borda bg-superficie-2/50 p-3 sm:p-4" aria-label={nomeDoEscopo(escopo)}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-1">
-        <h2 className="text-2xl font-bold">{escopo === 'pj' ? 'Empresa (PJ)' : 'Pessoal (PF)'}</h2>
+        <h2 className="text-2xl font-semibold">{escopo === 'pj' ? 'Empresa (PJ)' : 'Pessoal (PF)'}</h2>
         <p className="text-sm text-texto-suave">
           Saldo realizado: <Saldo centavos={saldoCentavos} className="font-semibold text-texto" />
         </p>
@@ -399,7 +399,7 @@ function PainelDoCaixa({ escopo, resumo, saldoCentavos, hoje }: { escopo: Escopo
             <AbrirNoCaixa
               escopo={escopo}
               destino="/financeiro/lancamentos?periodo=tudo&status=pendente_valor"
-              className="rounded-2xl border-2 border-amarelo/70 bg-amarelo/10 p-3 text-left hover:bg-amarelo/15"
+              className="alerta alerta-amarelo p-3"
             >
               <span className="block font-semibold">
                 {resumo.itensSemValor === 1 ? '1 despesa sem valor' : `${resumo.itensSemValor} despesas sem valor`}
@@ -411,7 +411,7 @@ function PainelDoCaixa({ escopo, resumo, saldoCentavos, hoje }: { escopo: Escopo
             <AbrirNoCaixa
               escopo={escopo}
               destino="/financeiro/orcamento"
-              className="rounded-2xl border-2 border-vermelho/60 bg-vermelho/10 p-3 text-left hover:bg-vermelho/15"
+              className="alerta alerta-vermelho p-3"
             >
               <span className="block font-semibold text-vermelho">Orçamento atingido</span>
               <span className="block text-sm text-texto-suave">{resumo.orcamentosAtingidos.map((o) => `${o.nome} (${o.percentual}%)`).join(', ')}</span>
@@ -463,7 +463,7 @@ function Lista({
   return (
     <section className="painel" aria-label={titulo}>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-xl font-bold">{titulo}</h2>
+        <h2 className="text-xl font-semibold">{titulo}</h2>
         {itens.length > 0 && <Valor centavos={total} className="font-semibold" />}
       </div>
       {itens.length === 0 ? (

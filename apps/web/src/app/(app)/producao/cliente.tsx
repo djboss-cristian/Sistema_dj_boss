@@ -59,7 +59,7 @@ export function EnviarAnexo({ eventoId, tipo }: { eventoId: string; tipo: string
       </button>
       <p aria-live="polite" className="min-h-5 text-sm">
         {estado.erro && <span className="font-semibold text-vermelho">{estado.erro}</span>}
-        {estado.ok && !estado.erro && <span className="font-semibold text-pasto">{estado.ok}</span>}
+        {estado.ok && !estado.erro && <span className="font-semibold text-verde">{estado.ok}</span>}
       </p>
     </form>
   );

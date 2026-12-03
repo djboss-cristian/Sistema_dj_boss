@@ -3,10 +3,10 @@ import { NOMES_STATUS, type EventoNaAgenda, type StatusEvento } from '@djboss/ev
 import { Valor } from '../financeiro/componentes';
 
 /** Cores fixas do sistema: verde confirmado, amarelo reserva, cinza cancelado. */
-export const COR_STATUS: Record<StatusEvento, { selo: string; borda: string }> = {
-  verde: { selo: 'border-verde/50 bg-verde/10 text-verde', borda: 'border-l-verde' },
-  amarelo: { selo: 'border-amarelo/60 bg-amarelo/10 text-amarelo', borda: 'border-l-amarelo' },
-  cinza: { selo: 'border-cinza/50 text-cinza', borda: 'border-l-cinza' },
+export const COR_STATUS: Record<StatusEvento, { selo: string; borda: string; ponto: string }> = {
+  verde: { selo: 'border-verde/40 bg-verde/10 text-verde', borda: 'border-l-verde', ponto: 'bg-verde' },
+  amarelo: { selo: 'border-amarelo/40 bg-amarelo/10 text-amarelo', borda: 'border-l-amarelo', ponto: 'bg-amarelo' },
+  cinza: { selo: 'border-cinza/40 text-cinza', borda: 'border-l-cinza', ponto: 'bg-cinza' },
 };
 
 export function SeloEvento({ status }: { status: StatusEvento }) {
@@ -25,7 +25,7 @@ export function LinhaShow({ e, mostrarCache = true }: { e: EventoNaAgenda; mostr
   return (
     <Link
       href={`/eventos/${e.id}`}
-      className={`block rounded-xl border border-l-4 border-borda bg-superficie p-3 hover:bg-superficie-2 ${COR_STATUS[e.status].borda}`}
+      className={`block rounded-2xl border border-l-4 border-borda bg-superficie p-3 shadow-suave hover:bg-superficie-2 ${COR_STATUS[e.status].borda}`}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className={`font-semibold ${e.status === 'cinza' ? 'text-cinza line-through' : ''}`}>{e.rotulo}</p>
@@ -39,15 +39,15 @@ export function LinhaShow({ e, mostrarCache = true }: { e: EventoNaAgenda; mostr
       <div className="mt-1 flex flex-wrap gap-1.5">
         <SeloEvento status={e.status} />
         {e.dobra && (
-          <span className="inline-flex rounded-full border border-dourado/60 px-2 py-0.5 text-xs font-semibold text-texto">Dobra</span>
+          <span className="inline-flex rounded-full border border-destaque/40 bg-destaque/10 px-2 py-0.5 text-xs font-semibold text-destaque">Dobra</span>
         )}
         {e.status === 'amarelo' && e.prazoReserva && (
           <span className="text-xs text-texto-suave">Reserva até {e.prazoReserva.slice(8, 10)}/{e.prazoReserva.slice(5, 7)}</span>
         )}
       </div>
       {e.alertas.map((a, i) => (
-        <p key={i} className="mt-1 text-sm font-semibold text-vermelho">
-          {a.mensagem}
+        <p key={i} className="mt-1.5 rounded-xl bg-vermelho/10 px-2 py-1 text-sm font-semibold text-vermelho">
+          ⚠ {a.mensagem}
         </p>
       ))}
     </Link>

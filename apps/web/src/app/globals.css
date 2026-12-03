@@ -205,6 +205,19 @@ a, button, input, select, textarea, summary {
   .painel {
     @apply rounded-card border border-borda bg-superficie p-4 shadow-suave sm:p-5;
   }
+  /* Alertas do Painel e das telas: cor de status suave, borda fina, sempre com título em texto. */
+  .alerta {
+    @apply rounded-card border p-4 text-left;
+  }
+  .alerta-amarelo {
+    @apply border-amarelo/35 bg-amarelo/10 hover:bg-amarelo/15;
+  }
+  .alerta-vermelho {
+    @apply border-vermelho/35 bg-vermelho/10 hover:bg-vermelho/15;
+  }
+  .alerta-acento {
+    @apply border-acento/30 bg-acento-suave hover:bg-acento/15;
+  }
   /* Rótulo curto em pílula; .chip-ativo é o selecionado. */
   .chip {
     @apply inline-flex min-h-9 items-center gap-1.5 rounded-full border border-borda bg-superficie px-3 text-sm font-semibold text-texto-suave hover:bg-superficie-2 hover:text-texto;
