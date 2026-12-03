@@ -26,6 +26,8 @@ Testado:
   - importar de novo deu 0 novos e 2 sem mudança, e o show de agosto apareceu como antes do corte;
   - a página do show histórico mostra a origem e não tem telefone nem e-mail.
 
+Conferido com a planilha real (só a estrutura, nada gravado): 82 linhas, das quais 79 entram e 3 dão erro. Para isso, a importação passou a entender "Blocked" e "Confirmed", aceitar reserva sem cidade ("A definir") e show fora do Brasil (país na coluna UF). 3 testes novos.
+
 Pendências deste bloco: itens 24, 25 e 26 de `pendencias.md`.
 
 ## Bloco B — Open Finance e conciliação

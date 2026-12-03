@@ -58,7 +58,13 @@
    - show com recebimento já pago não tem cachê, data ou status alterados pela importação (aparece como erro na prévia).
    (03/12/2026)
 
-25\. Arquivo real exportado do System One (.xlsx ou .csv): testado só com arquivo fictício. Com o arquivo real, conferir os nomes das colunas e o texto dos status. Colunas de telefone, e-mail, documento e responsável são descartadas antes de qualquer gravação, mas a importação de contatos continua dependendo do parecer jurídico (item 11). (03/12/2026)
+25\. Arquivo real exportado do System One: em 03/12/2026 a planilha "Shows System One.xlsx" (82 linhas) foi lida só para conferir a estrutura, sem gravar nada no banco e sem mostrar nomes, cidades ou contatos. Resultado: 79 linhas entram e 3 dão erro (1 show confirmado sem cachê e 2 linhas vazias). Regras padrão até o dono decidir:
+   - "Blocked" (data bloqueada) entra como reserva (amarelo);
+   - reserva, data bloqueada ou cancelamento sem cidade entra com a cidade "A definir"; show confirmado continua exigindo cidade;
+   - país na coluna UF (ex.: Paraguai, Argentina) vai junto da cidade, e a UF fica vazia;
+   - o cachê é a coluna "Valor bruto (R$)"; "Vendas", "Custos", "Valor líquido", "Ajuda de custo", "Data fim", "Line-up" e logística não são importados;
+   - "Contratante / contato", "Endereço", "Telefone" e "E-mail" são descartados por serem de contato.
+   A importação de verdade desses dados continua dependendo do parecer jurídico (item 11). (03/12/2026)
 
 26\. Proteção contra duas importações do System One ao mesmo tempo: usa trava do Postgres. O banco dos testes (PGlite) executa uma coisa por vez, então essa trava só será provada de verdade no banco real. (03/12/2026)
 

@@ -20,6 +20,8 @@ import { NOMES_STATUS, type StatusEvento } from './regras';
 /** Repetidos a partir desta data são atualizados; antes dela, ficam como estão (pendência do dono). */
 export const CORTE_SYSTEM_ONE = '2026-11-01';
 export const LIMITE_LINHAS_SYSTEM_ONE = 2000;
+/** Cidade usada quando reserva, data bloqueada ou cancelamento vem sem cidade. */
+export const CIDADE_A_DEFINIR = 'A definir';
 
 export const CAMPOS_SYSTEM_ONE = [
   { campo: 'codigo', rotulo: 'Código do show', obrigatorio: false },
@@ -172,7 +174,8 @@ export function lerStatus(texto: string): StatusEvento | null {
   const t = normalizar(texto);
   if (!t) return null;
   if (/cancel|desmarc|suspens/.test(t)) return 'cinza';
-  if (/(reserv|opcao|pre |pendent|aguard|proposta|negocia|hold)/.test(`${t} `)) return 'amarelo';
+  // "Blocked"/"Bloqueado" no System One é data segurada para o artista: vale como reserva (pendência do dono).
+  if (/(reserv|opcao|pre |pendent|aguard|proposta|negocia|hold|block|bloque)/.test(`${t} `)) return 'amarelo';
   if (/(confirm|fechad|realiz|vendid|contratad|ok\b)/.test(t)) return 'verde';
   return null;
 }
@@ -241,19 +244,26 @@ function lerLinha(l: string[], mapa: MapaColunas): ShowLido {
   if (!data) throw new Error(v('data') ? `Data inválida: "${v('data')}".` : 'Linha sem data.');
   const nome = v('nome');
   if (!nome) throw new Error('Linha sem nome do show.');
-  const cidade = v('cidade');
-  if (!cidade) throw new Error('Linha sem cidade.');
   const status = lerStatus(v('status'));
   if (!status) throw new Error(`Status "${v('status')}" não reconhecido. Use confirmado, reserva ou cancelado.`);
+  // Data bloqueada ou reserva ainda sem cidade entra como "A definir"; show confirmado precisa da cidade.
+  const cidade = v('cidade') || (status === 'verde' ? '' : CIDADE_A_DEFINIR);
+  if (!cidade) throw new Error('Linha sem cidade.');
   const cacheCentavos = lerValor(v('cache'));
   if (status === 'verde' && cacheCentavos == null) throw new Error('Show confirmado precisa do cachê.');
-  const uf = v('uf').toUpperCase();
+  let uf = v('uf').toUpperCase();
+  let cidadeFinal = cidade;
+  // Show fora do Brasil: o System One põe o país na coluna UF ("Paraguai"). O país vai junto da cidade.
+  if (uf && !/^[A-Z]{2}$/.test(uf) && /^\p{L}[\p{L} ]{2,}$/u.test(v('uf'))) {
+    cidadeFinal = `${cidade} (${v('uf')})`;
+    uf = '';
+  }
   if (uf && !/^[A-Z]{2}$/.test(uf)) throw new Error(`UF inválida: "${v('uf')}". Use 2 letras.`);
   return {
     codigo: v('codigo') || null,
     data,
     nome,
-    cidade,
+    cidade: cidadeFinal,
     uf: uf || null,
     local: v('local') || null,
     contratante: v('contratante') || null,

@@ -81,6 +81,42 @@ describe('leitura das células', () => {
     expect(lerStatus('Opção')).toBe('amarelo');
     expect(lerStatus('???')).toBeNull();
   });
+
+  it('entende os status em inglês da exportação do System One', () => {
+    expect(lerStatus('Confirmed')).toBe('verde');
+    expect(lerStatus('Blocked')).toBe('amarelo');
+    expect(lerStatus('Bloqueado')).toBe('amarelo');
+    expect(lerStatus('Booking Cancelado')).toBe('cinza');
+    expect(lerStatus('Reserva Cancelada')).toBe('cinza');
+  });
+});
+
+describe('show fora do Brasil', () => {
+  it('país na coluna UF vai junto da cidade e a UF fica vazia; UF estranha continua com erro', async () => {
+    const t = tabela(linha('S1-400', '10/01/2027', 'Show Internacional', 'Cidade Exemplo', 'Confirmed', '20.000,00'));
+    t[1]![4] = 'Paraguai';
+    const t2 = tabela(linha('S1-401', '11/01/2027', 'UF errada', 'Cidade Exemplo', 'Confirmed', '1.000,00'));
+    t2[1]![4] = 'P1';
+    const p = await previaSystemOne(c.db, c.dono, t, mapaDe(t));
+    expect(p.linhas[0]!.situacao).toBe('novo');
+    expect(p.linhas[0]!.show).toMatchObject({ cidade: 'Cidade Exemplo (Paraguai)', uf: null });
+    const p2 = await previaSystemOne(c.db, c.dono, t2, mapaDe(t2));
+    expect(p2.linhas[0]!.motivo).toMatch(/UF/);
+  });
+});
+
+describe('linha sem cidade', () => {
+  it('reserva e cancelado sem cidade entram como "A definir"; confirmado continua exigindo cidade', async () => {
+    const t = tabela(
+      linha('S1-300', '20/12/2026', 'Data bloqueada', '', 'Blocked', ''),
+      linha('S1-301', '21/12/2026', 'Reserva caiu', '', 'Reserva Cancelada', ''),
+      linha('S1-302', '22/12/2026', 'Confirmado sem cidade', '', 'Confirmed', '5.000,00'),
+    );
+    const p = await previaSystemOne(c.db, c.dono, t, mapaDe(t));
+    expect(p.linhas.map((l) => l.situacao)).toEqual(['novo', 'novo', 'erro']);
+    expect(p.linhas[0]!.show?.cidade).toBe('A definir');
+    expect(p.linhas[2]!.motivo).toMatch(/cidade/i);
+  });
 });
 
 describe('colunas de contato da agência', () => {
