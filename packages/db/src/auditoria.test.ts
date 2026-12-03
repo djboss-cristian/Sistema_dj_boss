@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { criarBancoDeTeste, mensagemDeErro } from './teste';
-import { auditoria, caixa, usuario } from './schema';
+import { auditoria, caixa, pessoa, usuario } from './schema';
 import type { Db } from './cliente';
 
 let db: Db;
@@ -64,6 +64,35 @@ describe('auditoria', () => {
 
   it('não permite esvaziar a auditoria', async () => {
     expect(await mensagemDeErro(db.execute(sql`truncate auditoria`))).toMatch(/imutável/);
+  });
+});
+
+describe('auditoria de pessoas', () => {
+  it('grava pix, contato de emergência e nascimento sem o valor, e mantém o nome', async () => {
+    const id = await comoUsuario(donoId, async (tx) => {
+      const [p] = await tx
+        .insert(pessoa)
+        .values({
+          nomeCompleto: 'Pessoa Exemplo',
+          pix: 'chave-pix-ficticia',
+          emergenciaNome: 'Contato Exemplo',
+          emergenciaTelefone: '5511900000000',
+          nascimento: '2000-01-01',
+          fotoCaminho: 'fotos/exemplo.jpg',
+        })
+        .returning();
+      return p!.id;
+    });
+    const [registro] = await db
+      .select()
+      .from(auditoria)
+      .where(sql`${auditoria.registroId} = ${id} and ${auditoria.acao} = 'INSERT'`);
+    const depois = registro!.depois as Record<string, unknown>;
+    expect(depois.nome_completo).toBe('Pessoa Exemplo');
+    for (const campo of ['pix', 'emergencia_nome', 'emergencia_telefone', 'nascimento', 'foto_caminho']) {
+      expect(depois).not.toHaveProperty(campo);
+    }
+    expect(JSON.stringify(registro)).not.toContain('chave-pix-ficticia');
   });
 });
 

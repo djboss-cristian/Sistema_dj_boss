@@ -183,6 +183,13 @@
       "when": 1796330000000,
       "tag": "0025_pessoas",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796331000000,
+      "tag": "0026_auditoria_pii_pessoas",
+      "breakpoints": true
     }
   ]
 }
