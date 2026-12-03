@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "seed": "tsx --env-file-if-exists=../../apps/web/.env.local src/seed.ts"
+    "seed": "tsx --env-file-if-exists=../../apps/web/.env.local src/seed.ts",
+    "preparar:producao": "tsx --env-file=../../apps/web/.env.producao.local src/preparar-producao.ts"
   },
   "exports": {
     ".": "./src/index.ts",

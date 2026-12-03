@@ -13,7 +13,8 @@
     "migrate": "tsx --env-file-if-exists=../../apps/web/.env.local src/migrar.ts",
     "seed": "tsx --env-file-if-exists=../../apps/web/.env.local src/seed.ts",
     "verificar": "tsx --env-file-if-exists=../../apps/web/.env.local src/verificar.ts",
-    "atividade": "tsx --env-file-if-exists=../../apps/web/.env.local src/atividade.ts"
+    "atividade": "tsx --env-file-if-exists=../../apps/web/.env.local src/atividade.ts",
+    "migrate:producao": "tsx --env-file=../../apps/web/.env.producao.local src/migrar.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",

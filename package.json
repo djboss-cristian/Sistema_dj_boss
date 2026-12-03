@@ -15,6 +15,8 @@
     "build": "npm run build -w @djboss/web",
     "db:generate": "npm run generate -w @djboss/db",
     "db:migrate": "npm run migrate -w @djboss/db",
+    "db:migrate:producao": "npm run migrate:producao -w @djboss/db",
+    "db:preparar:producao": "npm run preparar:producao -w @djboss/financeiro",
     "db:seed": "npm run seed -w @djboss/db && npm run seed -w @djboss/financeiro && npm run seed -w @djboss/eventos"
   },
   "overrides": {
