@@ -1,6 +1,6 @@
 # Fase 7 — Relatórios e exportações
 
-Status: pronta para validação (03/12/2026). Blocos A, B e C feitos.
+Status: aprovada pelo dono em 03/12/2026. Blocos A, B e C feitos.
 
 ## Bloco A — Relatórios (pronto)
 
