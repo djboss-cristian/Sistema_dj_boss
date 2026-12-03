@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { evento, lancamento } from '@djboss/db/schema';
+import { cliente, evento, lancamento } from '@djboss/db/schema';
 import { mensagemDeErro } from '@djboss/db/teste';
 import { AcessoNegado, definirPermissao } from '@djboss/core';
 import {
@@ -39,6 +39,19 @@ describe('ligação com o financeiro', () => {
     expect(cache).toMatchObject({ tipo: 'receita', valorCentavos: 1000000, competencia: '2027-03-01', vencimento: '2027-03-10', status: 'previsto' });
     expect(comissao).toMatchObject({ tipo: 'despesa', valorCentavos: 200000, competencia: '2027-03-01', vencimento: '2027-03-10', tipoDespesa: 'por_evento' });
     expect(cache.caixaId).toBe(c.caixas.pj);
+  });
+
+  it('a receita do cachê leva o contratante (cliente do CRM), também quando ele é escolhido depois', async () => {
+    const [cli] = await c.db
+      .insert(cliente)
+      .values({ nome: 'Casa Exemplo Contratante', carteiraVendedorId: c.dono.usuarioId, cadastradoPor: c.dono.usuarioId })
+      .returning();
+    const comCliente = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Com cliente', clienteId: cli!.id });
+    expect((await ativos(comCliente)).find((l) => l.origemEvento === 'cache')!.clienteId).toBe(cli!.id);
+    expect((await ativos(comCliente)).find((l) => l.origemEvento === 'comissao')!.clienteId).toBeNull();
+    const depois = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Cliente depois' });
+    await editarEvento(c.db, c.dono, depois, { clienteId: cli!.id });
+    expect((await ativos(depois)).find((l) => l.origemEvento === 'cache')!.clienteId).toBe(cli!.id);
   });
 
   it('comissão com centavos ímpares arredonda e a soma fecha com o cachê', async () => {

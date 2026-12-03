@@ -8,6 +8,7 @@ export function CamposEvento({
   mostrarCache,
   mostrarComissao = false,
   vendedores,
+  clientes,
   hoje,
 }: {
   e?: EventoDetalhado;
@@ -16,6 +17,8 @@ export function CamposEvento({
   mostrarComissao?: boolean;
   /** Só para quem vê todos os shows (escolhe quem fechou). */
   vendedores?: { id: string; nome: string }[];
+  /** Clientes da carteira (só para quem tem CRM). Sem a lista, o contratante fica só como texto. */
+  clientes?: { id: string; nome: string; cidade: string | null }[];
   hoje: string;
 }) {
   return (
@@ -30,10 +33,24 @@ export function CamposEvento({
         <Campo rotulo="Cidade" nome="cidade" defaultValue={e?.cidade} required />
         <Campo rotulo="UF" nome="uf" defaultValue={e?.uf ?? ''} maxLength={2} className="campo uppercase" />
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Campo rotulo="Casa / local" nome="local" defaultValue={e?.local ?? ''} />
+      <Campo rotulo="Casa / local" nome="local" defaultValue={e?.local ?? ''} />
+      {clientes ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Escolha
+            rotulo="Contratante (cliente do CRM)"
+            nome="clienteId"
+            defaultValue={e?.clienteId ?? ''}
+            opcoes={[
+              { valor: '', texto: 'Nenhum / não cadastrado' },
+              ...clientes.map((c) => ({ valor: c.id, texto: c.cidade ? `${c.nome} (${c.cidade})` : c.nome })),
+            ]}
+            ajuda="A receita do cachê fica ligada a este cliente."
+          />
+          <Campo rotulo="Contratante (texto)" nome="contratante" defaultValue={e?.contratante ?? ''} ajuda="Só se não estiver no CRM." />
+        </div>
+      ) : (
         <Campo rotulo="Contratante" nome="contratante" defaultValue={e?.contratante ?? ''} />
-      </div>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Escolha
           rotulo="Status"

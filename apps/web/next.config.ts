@@ -1,7 +1,7 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  transpilePackages: ['@djboss/core', '@djboss/db', '@djboss/financeiro', '@djboss/eventos', '@djboss/producao'],
+  transpilePackages: ['@djboss/core', '@djboss/crm', '@djboss/db', '@djboss/financeiro', '@djboss/eventos', '@djboss/producao'],
   poweredByHeader: false,
   experimental: {
     // Comprovantes até 5 MB e anexos da produção (rider, fotos de palco) até 10 MB, com folga para o envio.

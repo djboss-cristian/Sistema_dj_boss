@@ -1,0 +1,16 @@
+{
+  "name": "@djboss/crm",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@djboss/core": "*",
+    "@djboss/db": "*",
+    "drizzle-orm": "^0.45.4",
+    "read-excel-file": "^9.3.20",
+    "zod": "^4.6.7"
+  }
+}

@@ -38,6 +38,7 @@ function dadosDoEvento(f: FormData): EdicaoEvento {
     observacoes: texto(f, 'observacoes'),
     ...(f.has('cache') && { cacheCentavos: cache ? paraCentavos(cache) : null }),
     ...(f.has('vendedorId') && { vendedorId: texto(f, 'vendedorId') }),
+    ...(f.has('clienteId') && { clienteId: texto(f, 'clienteId') }),
     ...(f.has('comissao') && { comissaoBp: bpDePercentual(texto(f, 'comissao')) ?? COMISSAO_PADRAO_BP }),
   };
 }

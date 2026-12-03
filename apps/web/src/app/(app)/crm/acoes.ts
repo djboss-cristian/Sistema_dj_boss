@@ -1,0 +1,160 @@
+'use server';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import {
+  adicionarContato,
+  aplicarConsultaCnpj,
+  criarCliente,
+  criarEtiqueta,
+  definirEtiquetas,
+  editarCliente,
+  importarClientes,
+  lerPlanilha,
+  previaImportacao,
+  removerContato,
+  transferirCarteira,
+  type PreviaImportacao,
+} from '@djboss/crm';
+import { db } from '@/lib/db';
+import { rodar, texto, type Resultado } from '@/lib/acao';
+import { obterAcesso } from '@/lib/sessao';
+
+const revalidar = () => revalidatePath('/', 'layout');
+
+function contatoDoFormulario(f: FormData) {
+  return {
+    responsavel: texto(f, 'responsavel'),
+    cargo: texto(f, 'cargo'),
+    whatsapp: texto(f, 'whatsapp'),
+    email: texto(f, 'email'),
+    instagram: texto(f, 'instagram'),
+    outros: texto(f, 'outros'),
+  };
+}
+
+export async function criarClienteAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  let id = '';
+  const contato = contatoDoFormulario(f);
+  const temContato = Object.values(contato).some(Boolean);
+  const r = await rodar(async () => {
+    id = await criarCliente(db(), await obterAcesso(), {
+      nome: texto(f, 'nome'),
+      cidade: texto(f, 'cidade'),
+      uf: texto(f, 'uf'),
+      cnpj: texto(f, 'cnpj'),
+      tipoPessoa: texto(f, 'cnpj') ? 'pj' : null,
+      ...(temContato && { contato }),
+    });
+    revalidar();
+  });
+  if (r.erro) return r;
+  redirect(`/crm/${id}`);
+}
+
+export async function editarClienteAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await editarCliente(db(), await obterAcesso(), texto(f, 'id'), {
+      nome: texto(f, 'nome'),
+      fantasia: texto(f, 'fantasia'),
+      razaoSocial: texto(f, 'razaoSocial'),
+      tipoPessoa: texto(f, 'tipoPessoa') as 'pf' | 'pj' | '',
+      cnpj: texto(f, 'cnpj'),
+      endereco: texto(f, 'endereco'),
+      cidade: texto(f, 'cidade'),
+      uf: texto(f, 'uf'),
+      capacidade: texto(f, 'capacidade'),
+      diasFuncionamento: f.getAll('dias').map(String),
+      observacoes: texto(f, 'observacoes'),
+    });
+    revalidar();
+    return 'Cadastro salvo.';
+  });
+}
+
+export async function consultarCnpjAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await aplicarConsultaCnpj(db(), await obterAcesso(), texto(f, 'id'));
+    revalidar();
+    return 'Dados da Receita atualizados.';
+  });
+}
+
+export async function adicionarContatoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await adicionarContato(db(), await obterAcesso(), texto(f, 'clienteId'), contatoDoFormulario(f));
+    revalidar();
+    return 'Contato adicionado.';
+  });
+}
+
+export async function removerContatoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await removerContato(db(), await obterAcesso(), texto(f, 'id'));
+    revalidar();
+    return 'Contato removido (fica guardado no histórico).';
+  });
+}
+
+export async function definirEtiquetasAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await definirEtiquetas(db(), await obterAcesso(), texto(f, 'clienteId'), f.getAll('etiquetas').map(String));
+    revalidar();
+    return 'Etiquetas salvas.';
+  });
+}
+
+export async function criarEtiquetaAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await criarEtiqueta(db(), await obterAcesso(), { nome: texto(f, 'nome'), grupo: texto(f, 'grupo'), cor: texto(f, 'cor') });
+    revalidar();
+    return 'Etiqueta criada.';
+  });
+}
+
+export async function transferirCarteiraAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await transferirCarteira(db(), await obterAcesso(), texto(f, 'clienteId'), texto(f, 'para'), texto(f, 'motivo'));
+    revalidar();
+    return 'Cliente transferido.';
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Importação: prévia (não grava) e confirmação
+// ---------------------------------------------------------------------------
+
+export type EstadoImportacao = Resultado & { previa?: PreviaImportacao; tabela?: string };
+
+export async function previaImportacaoAcao(_: EstadoImportacao, f: FormData): Promise<EstadoImportacao> {
+  let previa: PreviaImportacao | undefined;
+  let tabela: string[][] = [];
+  const r = await rodar(async () => {
+    const arquivo = f.get('planilha');
+    if (!(arquivo instanceof File) || arquivo.size === 0) throw new Error('Escolha a planilha (.xlsx ou .csv).');
+    if (arquivo.size > 5 * 1024 * 1024) throw new Error('Planilha grande demais: no máximo 5 MB.');
+    tabela = await lerPlanilha(arquivo.name, new Uint8Array(await arquivo.arrayBuffer()));
+    previa = await previaImportacao(db(), await obterAcesso(), tabela);
+    return 'Confira a prévia antes de importar.';
+  });
+  return r.erro ? r : { ...r, previa, tabela: JSON.stringify(tabela) };
+}
+
+export async function importarClientesAcao(_: EstadoImportacao, f: FormData): Promise<EstadoImportacao> {
+  return rodar(async () => {
+    let tabela: unknown;
+    try {
+      tabela = JSON.parse(texto(f, 'tabela'));
+    } catch {
+      tabela = null;
+    }
+    if (!Array.isArray(tabela) || !tabela.every((l) => Array.isArray(l) && l.every((c) => typeof c === 'string'))) {
+      throw new Error('Envie a planilha de novo para ver a prévia.');
+    }
+    const r = await importarClientes(db(), await obterAcesso(), tabela as string[][]);
+    revalidar();
+    const partes = [`${r.importados} ${r.importados === 1 ? 'cliente importado' : 'clientes importados'}`];
+    if (r.duplicados) partes.push(`${r.duplicados} já cadastrados (pulados)`);
+    if (r.erros) partes.push(`${r.erros} com erro (pulados)`);
+    return `${partes.join(', ')}.`;
+  });
+}

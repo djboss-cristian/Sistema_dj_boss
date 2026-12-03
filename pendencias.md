@@ -22,7 +22,7 @@
 
 10\. Modelo de contrato (.docx), quando o dono tiver.
 
-11\. Parecer jurídico sobre dados da agência (contatos de contratantes e casas) antes de qualquer importação.
+11\. Parecer jurídico sobre dados da agência (contatos de contratantes e casas) antes de qualquer importação. (02/12/2026: a importação de planilha do CRM está pronta e foi testada só com planilha fictícia. A consulta de CNPJ na BrasilAPI também só foi testada com resposta simulada. Nenhum dado real entra até o parecer.)
 
 12\. Skills instaladas no Code (confirmar na Fase 0).
 

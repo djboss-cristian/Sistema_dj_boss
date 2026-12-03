@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@djboss/core": "*",
+    "@djboss/crm": "*",
     "@djboss/db": "*",
     "@djboss/eventos": "*",
     "@djboss/financeiro": "*",

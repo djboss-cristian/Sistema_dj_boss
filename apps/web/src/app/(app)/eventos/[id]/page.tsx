@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { tem } from '@djboss/core';
+import { contratanteDoShow, opcoesDeCliente } from '@djboss/crm';
 import {
   margemDoEvento,
   NOMES_DESLOCAMENTO,
@@ -54,6 +55,12 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
   const vendedor = pessoas.find((p) => p.id === e.vendedorId)?.nome;
   const verCache = e.cacheCentavos != null || veTodosOsShows(acesso) || e.vendedorId === acesso.usuarioId;
   const verFicha = await podeVerFicha(db(), acesso, id);
+  const contratante = await contratanteDoShow(db(), acesso, e.clienteId);
+  let clientes = editar && tem(acesso, 'crm', 'ver') ? await opcoesDeCliente(db(), acesso) : undefined;
+  // Cliente de outra carteira já ligado ao show: continua na lista para não ser apagado ao salvar.
+  if (clientes && e.clienteId && contratante && !clientes.some((c) => c.id === e.clienteId)) {
+    clientes = [{ id: e.clienteId, nome: contratante.nome, cidade: null }, ...clientes];
+  }
 
   const dados: [string, React.ReactNode][] = [
     ['Data', dataBR(e.data)],
@@ -61,7 +68,18 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
     ['Cidade', `${e.cidade}${e.uf ? `/${e.uf}` : ''}`],
   ];
   if (e.local) dados.push(['Casa / local', e.local]);
-  if (e.contratante) dados.push(['Contratante', e.contratante]);
+  if (contratante) {
+    dados.push([
+      'Contratante',
+      contratante.podeAbrir ? (
+        <Link key="ct" href={`/crm/${e.clienteId}`} className="font-semibold underline">
+          {contratante.nome}
+        </Link>
+      ) : (
+        contratante.nome
+      ),
+    ]);
+  } else if (e.contratante) dados.push(['Contratante', e.contratante]);
   if (e.cacheCentavos != null) dados.push(['Cachê', <Valor key="c" centavos={e.cacheCentavos} />]);
   if (vendedor) dados.push(['Quem fechou', vendedor]);
   if (e.status === 'amarelo' && e.prazoReserva) {
@@ -299,7 +317,7 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
               <summary className="cursor-pointer text-lg font-bold">{aberto ? 'Corrigir dados' : 'Reativar show'}</summary>
               <Formulario acao={editarEventoAcao} rotulo="Salvar alterações" limparAoSalvar={false} className="mt-3 grid gap-4">
                 <input type="hidden" name="id" value={e.id} />
-                <CamposEvento e={e} mostrarCache={verCache} mostrarComissao={e.financeiro != null} vendedores={veTodosOsShows(acesso) ? pessoas : undefined} hoje={hoje} />
+                <CamposEvento e={e} mostrarCache={verCache} mostrarComissao={e.financeiro != null} vendedores={veTodosOsShows(acesso) ? pessoas : undefined} clientes={clientes} hoje={hoje} />
               </Formulario>
             </details>
 

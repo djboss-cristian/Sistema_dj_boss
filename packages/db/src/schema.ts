@@ -200,13 +200,70 @@ export const cartao = pgTable(
 // Carteiras (ficha mínima de cliente; o CRM completo vem na Fase 5)
 // ---------------------------------------------------------------------------
 
-export const cliente = pgTable('cliente', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  nome: text('nome').notNull(),
-  carteiraVendedorId: uuid('carteira_vendedor_id').notNull().references(() => usuario.id),
-  cadastradoPor: uuid('cadastrado_por').notNull().references(() => usuario.id),
-  criadoEm: criadoEm(),
-});
+/** Casa ou contratante. Só o nome é obrigatório (Fase 5: ficha completa). */
+export const cliente = pgTable(
+  'cliente',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nome: text('nome').notNull(),
+    carteiraVendedorId: uuid('carteira_vendedor_id').notNull().references(() => usuario.id),
+    cadastradoPor: uuid('cadastrado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+    // Identificação
+    razaoSocial: text('razao_social'),
+    fantasia: text('fantasia'),
+    tipoPessoa: varchar('tipo_pessoa', { length: 2 }),
+    /** Só os 14 dígitos. */
+    cnpj: varchar('cnpj', { length: 14 }),
+    // Dados públicos da Receita (consulta de CNPJ)
+    situacaoCadastral: text('situacao_cadastral'),
+    atividadePrincipal: text('atividade_principal'),
+    dataAbertura: date('data_abertura', { mode: 'string' }),
+    consultaCnpjEm: timestamp('consulta_cnpj_em', { withTimezone: true }),
+    // Local
+    endereco: text('endereco'),
+    cidade: text('cidade'),
+    uf: varchar('uf', { length: 2 }),
+    capacidade: integer('capacidade'),
+    /** Dias que a casa abre: seg, ter, qua, qui, sex, sab, dom. */
+    diasFuncionamento: text('dias_funcionamento').array().notNull().default(sql`'{}'::text[]`),
+    observacoes: text('observacoes'),
+    /** Veio da importação de planilha só com nome e telefone. */
+    cadastroIncompleto: boolean('cadastro_incompleto').notNull().default(false),
+    atualizadoPor: uuid('atualizado_por').references(() => usuario.id),
+    atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('cliente_cnpj').on(t.cnpj).where(sql`${t.cnpj} is not null`),
+    check('cliente_cnpj_digitos', sql`${t.cnpj} is null or ${t.cnpj} ~ '^[0-9]{14}$'`),
+    check('cliente_tipo_pessoa', sql`${t.tipoPessoa} is null or ${t.tipoPessoa} in ('pf', 'pj')`),
+    check('cliente_capacidade', sql`${t.capacidade} is null or ${t.capacidade} > 0`),
+    check('cliente_nome', sql`length(trim(${t.nome})) > 0`),
+  ],
+);
+
+/** Contatos do cliente. WhatsApp gravado como 55 + DDD + número. Removido fica marcado. */
+export const clienteContato = pgTable(
+  'cliente_contato',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    clienteId: uuid('cliente_id').notNull().references(() => cliente.id),
+    responsavel: text('responsavel'),
+    cargo: text('cargo'),
+    whatsapp: varchar('whatsapp', { length: 13 }),
+    email: text('email'),
+    instagram: text('instagram'),
+    outros: text('outros'),
+    removido: boolean('removido').notNull().default(false),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    index('cliente_contato_cliente').on(t.clienteId),
+    index('cliente_contato_whatsapp').on(t.whatsapp),
+    check('cliente_contato_whatsapp_digitos', sql`${t.whatsapp} is null or ${t.whatsapp} ~ '^55[0-9]{10,11}$'`),
+  ],
+);
 
 export const transferenciaCarteira = pgTable('transferencia_carteira', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -446,11 +503,32 @@ export const anexo = pgTable('anexo', {
   criadoEm: criadoEm(),
 });
 
-export const etiqueta = pgTable('etiqueta', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  nome: text('nome').notNull().unique(),
-  criadoEm: criadoEm(),
-});
+/** Etiqueta do financeiro (sem grupo) ou do CRM (com grupo: tipo de evento, origem, temperatura...). */
+export const etiqueta = pgTable(
+  'etiqueta',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nome: text('nome').notNull().unique(),
+    criadoEm: criadoEm(),
+    grupo: text('grupo'),
+    /** Cor em hexadecimal, ex.: #2f6b3a. */
+    cor: varchar('cor', { length: 7 }).notNull().default('#6b5e52'),
+    /** Etiqueta escondida das listas (nada é apagado). */
+    arquivada: boolean('arquivada').notNull().default(false),
+  },
+  (t) => [check('etiqueta_cor', sql`${t.cor} ~ '^#[0-9a-fA-F]{6}$'`)],
+);
+
+export const clienteEtiqueta = pgTable(
+  'cliente_etiqueta',
+  {
+    clienteId: uuid('cliente_id').notNull().references(() => cliente.id),
+    etiquetaId: uuid('etiqueta_id').notNull().references(() => etiqueta.id),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [primaryKey({ columns: [t.clienteId, t.etiquetaId] })],
+);
 
 export const lancamentoEtiqueta = pgTable(
   'lancamento_etiqueta',

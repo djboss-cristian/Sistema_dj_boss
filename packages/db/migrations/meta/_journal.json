@@ -71,6 +71,13 @@
       "when": 1796254083120,
       "tag": "0009_producao_status_secao",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796255443169,
+      "tag": "0010_crm_clientes",
+      "breakpoints": true
     }
   ]
 }

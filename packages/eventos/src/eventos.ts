@@ -219,11 +219,13 @@ async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Promise<v
     }
     const mudouValorOuData = l.valorCentavos !== d.valor || l.vencimento !== vencimento || l.competencia !== competencia;
     if (l.status === 'pago' && mudouValorOuData) throw new Error(JA_REPASSADO);
-    if (mudouValorOuData || l.descricao !== d.descricao) {
+    const clienteId = d.tipo === 'receita' ? e.clienteId : null;
+    if (mudouValorOuData || l.descricao !== d.descricao || l.clienteId !== clienteId) {
       await tx
         .update(lancamento)
         .set({
           descricao: d.descricao,
+          clienteId,
           ...(l.status !== 'pago' && { valorCentavos: d.valor, competencia, vencimento }),
           atualizadoPor: ator.usuarioId,
           atualizadoEm: new Date(),
