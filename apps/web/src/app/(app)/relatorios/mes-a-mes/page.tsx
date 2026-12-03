@@ -63,7 +63,51 @@ export default async function PaginaMesAMes({ searchParams }: { searchParams: Pr
         />
       </section>
 
-      <section className="painel overflow-x-auto p-0">
+      {/* Mobile: cards por categoria */}
+      <ul className="grid gap-3 sm:hidden" aria-label="Mês a mês por categoria">
+        {r.categorias.map((c) => (
+          <li key={`${c.tipo}:${c.categoriaId}`} className="painel">
+            <h3 className="font-semibold">{c.nome} <span className="text-xs text-texto-suave">({c.tipo === 'receita' ? 'entrada' : 'saída'})</span></h3>
+            <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
+              {c.valores.map((v, i) => (
+                <div key={i} className="text-center">
+                  <dt className="text-texto-suave">{mesCurto(r.meses[i]!.mes)}</dt>
+                  <dd className="font-semibold text-right">{v === 0 ? '—' : <Valor centavos={v} />}</dd>
+                </div>
+              ))}
+              <div className="col-span-3 text-right border-t border-borda pt-2">
+                <dt className="text-texto-suave">Total</dt>
+                <dd className="font-bold"><Valor centavos={c.totalCentavos} /></dd>
+              </div>
+            </dl>
+          </li>
+        ))}
+        {/* Resumo geral (entradas, saídas, resultado) */}
+        {[
+          { texto: 'Entradas', valores: r.meses.map((m) => m.entradasCentavos), total: total.e },
+          { texto: 'Saídas', valores: r.meses.map((m) => m.saidasCentavos), total: total.s },
+          { texto: 'Resultado', valores: r.meses.map((m) => m.resultadoCentavos), total: total.e - total.s },
+        ].map((l) => (
+          <li key={l.texto} className="painel bg-superficie-2">
+            <h3 className="font-semibold">{l.texto}</h3>
+            <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
+              {l.valores.map((v, i) => (
+                <div key={i} className="text-center">
+                  <dt className="text-texto-suave">{mesCurto(r.meses[i]!.mes)}</dt>
+                  <dd className={`font-semibold ${v < 0 ? 'text-vermelho' : ''} text-right`}>{v === 0 ? '—' : <Valor centavos={v} />}</dd>
+                </div>
+              ))}
+              <div className="col-span-3 text-right border-t border-borda pt-2">
+                <dt className="text-texto-suave">Total</dt>
+                <dd className="font-bold"><Valor centavos={l.total} /></dd>
+              </div>
+            </dl>
+          </li>
+        ))}
+      </ul>
+
+      {/* Desktop: tabela */}
+      <section className="painel hidden overflow-x-auto p-0 sm:block">
         <table className="w-full min-w-[64rem] text-sm">
           <caption className="px-4 pt-4 text-left text-lg font-bold">Por categoria · {nomeDoEscopo(escopo)}</caption>
           <thead>

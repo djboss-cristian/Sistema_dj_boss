@@ -48,45 +48,64 @@ function Comparacao({ r }: { r: ResultadoConsorcio }) {
       nota: 'compra só no fim do prazo',
     },
   ];
+
+  const renderLinha = (l: typeof linhas[0]) => (
+    <>
+      <p className="font-semibold">{l.nome}</p>
+      <p className="text-xs text-texto-suave">{l.nota}</p>
+      <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
+        <div><dt className="text-texto-suave">Por mês</dt><dd className="font-semibold"><Valor centavos={l.parcela} /></dd></div>
+        <div><dt className="text-texto-suave">Total pago</dt><dd className="font-semibold"><Valor centavos={l.total} /></dd></div>
+        <div><dt className="text-texto-suave">Além do valor da van</dt><dd className="font-semibold">{l.alem < 0 ? <> <Valor centavos={-l.alem} /> <span className="font-normal text-texto-suave">de rendimento</span> </> : <Valor centavos={l.alem} />}</dd></div>
+      </dl>
+    </>
+  );
+
   return (
-    <section className="painel overflow-x-auto p-0">
-      <table className="w-full min-w-[38rem] text-sm">
-        <caption className="px-4 pt-4 text-left text-lg font-bold">Comparação no mesmo prazo</caption>
-        <thead>
-          <tr className="border-b border-borda text-left text-texto-suave">
-            <th scope="col" className="px-4 py-3 font-semibold">Opção</th>
-            <th scope="col" className="px-3 py-3 text-right font-semibold">Por mês</th>
-            <th scope="col" className="px-3 py-3 text-right font-semibold">Total pago</th>
-            <th scope="col" className="px-4 py-3 text-right font-semibold">Além do valor da van</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-borda">
-          {linhas.map((l) => (
-            <tr key={l.nome}>
-              <th scope="row" className="px-4 py-3 text-left">
-                <span className="font-semibold">{l.nome}</span>
-                <span className="block text-xs font-normal text-texto-suave">{l.nota}</span>
-              </th>
-              <td className="px-3 py-3 text-right">
-                <Valor centavos={l.parcela} />
-              </td>
-              <td className="px-3 py-3 text-right">
-                <Valor centavos={l.total} />
-              </td>
-              <td className="px-4 py-3 text-right font-semibold">
-                {l.alem < 0 ? (
-                  <>
-                    <Valor centavos={-l.alem} /> <span className="font-normal text-texto-suave">de rendimento</span>
-                  </>
-                ) : (
-                  <Valor centavos={l.alem} />
-                )}
-              </td>
+    <>
+      {/* Mobile: cards */}
+      <ul className="grid gap-3 sm:hidden" aria-label="Comparação no mesmo prazo">
+        {linhas.map((l) => (
+          <li key={l.nome} className="painel border-t border-borda pt-2">
+            {renderLinha(l)}
+          </li>
+        ))}
+      </ul>
+
+      {/* Desktop: tabela */}
+      <section className="hidden painel overflow-x-auto p-0 sm:block">
+        <table className="w-full min-w-[38rem] text-sm">
+          <caption className="px-4 pt-4 text-left text-lg font-bold">Comparação no mesmo prazo</caption>
+          <thead>
+            <tr className="border-b border-borda text-left text-texto-suave">
+              <th scope="col" className="px-4 py-3 font-semibold">Opção</th>
+              <th scope="col" className="px-3 py-3 text-right font-semibold">Por mês</th>
+              <th scope="col" className="px-3 py-3 text-right font-semibold">Total pago</th>
+              <th scope="col" className="px-4 py-3 text-right font-semibold">Além do valor da van</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+          </thead>
+          <tbody className="divide-y divide-borda">
+            {linhas.map((l) => (
+              <tr key={l.nome}>
+                <th scope="row" className="px-4 py-3 text-left">
+                  <span className="font-semibold">{l.nome}</span>
+                  <span className="block text-xs font-normal text-texto-suave">{l.nota}</span>
+                </th>
+                <td className="px-3 py-3 text-right"><Valor centavos={l.parcela} /></td>
+                <td className="px-3 py-3 text-right"><Valor centavos={l.total} /></td>
+                <td className="px-4 py-3 text-right font-semibold">
+                  {l.alem < 0 ? (
+                    <> <Valor centavos={-l.alem} /> <span className="font-normal text-texto-suave">de rendimento</span> </>
+                  ) : (
+                    <Valor centavos={l.alem} />
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </>
   );
 }
 

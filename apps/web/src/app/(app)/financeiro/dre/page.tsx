@@ -73,7 +73,37 @@ export default async function PaginaDre({ searchParams }: { searchParams: Promis
           <h2 id="dre-meses" className="mb-3 text-xl font-bold">
             Mês a mês
           </h2>
-          <div className="painel overflow-x-auto p-0">
+          {/* Mobile: cards */}
+          <ul className="grid gap-3 sm:hidden" aria-label="DRE mês a mês">
+            {d.meses.map((m) => (
+              <li key={m.mes} className="painel">
+                <div className="flex items-center justify-between gap-2">
+                  <Link href={`/financeiro/dre?mes=${m.mes.slice(0, 7)}`} className="font-semibold hover:underline">
+                    {mesCurto(m.mes)}
+                  </Link>
+                </div>
+                <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
+                  <div>
+                    <dt className="text-texto-suave">Receitas</dt>
+                    <dd className="font-semibold"><Valor centavos={m.receitasCentavos} /></dd>
+                  </div>
+                  <div>
+                    <dt className="text-texto-suave">Custos + despesas</dt>
+                    <dd className="font-semibold"><Valor centavos={m.custosCentavos + m.despesasCentavos} /></dd>
+                  </div>
+                  <div className="text-right">
+                    <dt className="text-texto-suave">Resultado</dt>
+                    <dd className={`font-bold ${m.resultadoCentavos < 0 ? 'text-vermelho' : 'text-verde'}`}>
+                      <Valor centavos={Math.abs(m.resultadoCentavos)} sinal={m.resultadoCentavos < 0 ? '-' : undefined} />
+                    </dd>
+                  </div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+
+          {/* Desktop: tabela */}
+          <div className="painel hidden overflow-x-auto p-0 sm:block">
             <table className="w-full min-w-[36rem] text-sm">
               <thead>
                 <tr className="border-b border-borda text-left text-texto-suave">

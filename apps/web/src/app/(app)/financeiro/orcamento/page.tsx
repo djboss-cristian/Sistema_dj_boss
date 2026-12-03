@@ -40,7 +40,76 @@ export default async function PaginaOrcamento({ searchParams }: { searchParams: 
         </p>
       )}
 
-      <ul className="grid gap-3 sm:grid-cols-2">
+      {/* Mobile: cards */}
+      <ul className="grid gap-3 sm:hidden">
+        {despesas.map((c, i) => {
+          const l = limites.find((x) => x.categoriaId === c.id);
+          const gasto = custo.porCategoria.find((x) => x.categoriaId === c.id)?.totalCentavos ?? 0;
+          const limite = l ? l.limiteCentavos * meses : null;
+          const percentual = limite ? Math.floor((gasto * 100) / limite) : 0;
+          const atingido = limite != null && gasto >= limite;
+          const cor = !limite ? 'bg-cinza' : atingido ? 'bg-vermelho' : percentual >= 80 ? 'bg-amarelo' : 'bg-verde';
+          return (
+            <li key={c.id} className={`painel ${atingido ? 'border-vermelho/60' : ''}`}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold">{c.nome}</p>
+                  <p className="text-sm">
+                    <Valor centavos={gasto} className="font-semibold" />
+                    {limite != null && (
+                      <span className="text-texto-suave">
+                        {' '}
+                        de <Valor centavos={limite} />
+                      </span>
+                    )}
+                  </p>
+                </div>
+                {podeEditar && <SetasCategoria id={c.id} nome={c.nome} primeira={i === 0} ultima={i === despesas.length - 1} />}
+              </div>
+              {limite != null ? (
+                <>
+                  <div
+                    className="mt-2 h-2 overflow-hidden rounded-full bg-superficie-2"
+                    role="progressbar"
+                    aria-valuenow={percentual}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={`${percentual}% do limite de ${c.nome}`}
+                  >
+                    <div className={`h-full ${cor}`} style={{ width: `${Math.min(100, percentual)}%` }} />
+                  </div>
+                  <p className={`mt-1 text-sm ${atingido ? 'font-semibold text-vermelho' : 'text-texto-suave'}`}>
+                    {atingido ? `Limite atingido (${percentual}%).` : `${percentual}% do limite.`}
+                  </p>
+                </>
+              ) : (
+                <p className="ajuda mt-1">Sem limite definido.</p>
+              )}
+              {podeEditar && (
+                <>
+                  <details className="mt-2 text-sm">
+                    <summary className="cursor-pointer font-semibold underline">{l ? 'Mudar limite' : 'Definir limite'}</summary>
+                    <Formulario acao={salvarOrcamentoAcao} rotulo="Salvar limite" limparAoSalvar={false} className="mt-3 grid gap-3">
+                      <input type="hidden" name="categoriaId" value={c.id} />
+                      <Campo
+                        rotulo="Limite por mês (R$)"
+                        nome="limite"
+                        inputMode="decimal"
+                        defaultValue={valorParaCampo(l?.limiteCentavos)}
+                        ajuda="Deixe vazio para tirar o limite."
+                      />
+                    </Formulario>
+                  </details>
+                  <EditarCategoria id={c.id} nome={c.nome} />
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {/* Desktop: grid */}
+      <ul className="hidden sm:grid gap-3 sm:grid-cols-2">
         {despesas.map((c, i) => {
           const l = limites.find((x) => x.categoriaId === c.id);
           const gasto = custo.porCategoria.find((x) => x.categoriaId === c.id)?.totalCentavos ?? 0;

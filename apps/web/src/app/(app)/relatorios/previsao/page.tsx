@@ -64,23 +64,46 @@ export default async function PaginaPrevisao() {
         />
       </section>
 
-      <section className="painel overflow-x-auto p-0">
+      {/* Mobile: cards */}
+      <ul className="grid gap-3 sm:hidden" aria-label="Previsão mês a mês">
+        {r.meses.map((m, i) => (
+          <li key={m.mes} className={`painel ${i === 0 ? 'ring-1 ring-couro/40' : ''}`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold">{mesCurto(m.mes)}</span>
+              {i === 0 && <span className="text-xs text-texto-suave">este mês</span>}
+            </div>
+            <span className="text-xs text-texto-suave">Histórico: {BASE[m.historico.base]}</span>
+            <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
+              <div>
+                <dt className="text-texto-suave">Entradas</dt>
+                <dd className="font-semibold"><Valor centavos={m.provavel.entradasCentavos} /></dd>
+                <dd className="text-xs text-texto-suave">lançado <Valor centavos={m.lancado.entradasCentavos} /></dd>
+              </div>
+              <div>
+                <dt className="text-texto-suave">Saídas</dt>
+                <dd className="font-semibold"><Valor centavos={m.provavel.saidasCentavos} /></dd>
+                <dd className="text-xs text-texto-suave">lançado <Valor centavos={m.lancado.saidasCentavos} /></dd>
+              </div>
+              <div className="text-right">
+                <dt className="text-texto-suave">Saldo final</dt>
+                <dd className="font-bold"><Saldo centavos={m.saldoFinalCentavos} /></dd>
+                <dd className="text-xs text-texto-suave">entre <Saldo centavos={m.saldoMinimoCentavos} /> e <Saldo centavos={m.saldoMaximoCentavos} /></dd>
+              </div>
+            </dl>
+          </li>
+        ))}
+      </ul>
+
+      {/* Desktop: tabela */}
+      <section className="hidden overflow-x-auto p-0 sm:block">
         <table className="w-full min-w-[46rem] text-sm">
           <caption className="px-4 pt-4 text-left text-lg font-bold">Mês a mês</caption>
           <thead>
             <tr className="border-b border-borda text-left text-texto-suave">
-              <th scope="col" className="px-4 py-3 font-semibold">
-                Mês
-              </th>
-              <th scope="col" className="px-3 py-3 text-right font-semibold">
-                Entradas prováveis
-              </th>
-              <th scope="col" className="px-3 py-3 text-right font-semibold">
-                Saídas prováveis
-              </th>
-              <th scope="col" className="px-4 py-3 text-right font-semibold">
-                Saldo no fim do mês
-              </th>
+              <th scope="col" className="px-4 py-3 font-semibold">Mês</th>
+              <th scope="col" className="px-3 py-3 text-right font-semibold">Entradas prováveis</th>
+              <th scope="col" className="px-3 py-3 text-right font-semibold">Saídas prováveis</th>
+              <th scope="col" className="px-4 py-3 text-right font-semibold">Saldo no fim do mês</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-borda">
@@ -93,21 +116,15 @@ export default async function PaginaPrevisao() {
                 </th>
                 <td className="px-3 py-3 text-right">
                   <Valor centavos={m.provavel.entradasCentavos} />
-                  <span className="block text-xs text-texto-suave">
-                    lançado <Valor centavos={m.lancado.entradasCentavos} />
-                  </span>
+                  <span className="block text-xs text-texto-suave">lançado <Valor centavos={m.lancado.entradasCentavos} /></span>
                 </td>
                 <td className="px-3 py-3 text-right">
                   <Valor centavos={m.provavel.saidasCentavos} />
-                  <span className="block text-xs text-texto-suave">
-                    lançado <Valor centavos={m.lancado.saidasCentavos} />
-                  </span>
+                  <span className="block text-xs text-texto-suave">lançado <Valor centavos={m.lancado.saidasCentavos} /></span>
                 </td>
                 <td className="px-4 py-3 text-right">
                   <Saldo centavos={m.saldoFinalCentavos} className="font-bold" />
-                  <span className="block text-xs text-texto-suave">
-                    entre <Saldo centavos={m.saldoMinimoCentavos} /> e <Saldo centavos={m.saldoMaximoCentavos} />
-                  </span>
+                  <span className="block text-xs text-texto-suave">entre <Saldo centavos={m.saldoMinimoCentavos} /> e <Saldo centavos={m.saldoMaximoCentavos} /></span>
                 </td>
               </tr>
             ))}

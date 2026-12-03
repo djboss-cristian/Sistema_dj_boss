@@ -74,7 +74,43 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
         Saldo antes de {mesPorExtenso(de).toLowerCase()}: <Saldo centavos={fluxo.saldoInicialCentavos} className="font-semibold text-texto" />
       </p>
 
-      <div className="painel overflow-x-auto p-0">
+      {/* Mobile: cards */}
+      <ul className="grid gap-3 sm:hidden" aria-label={`Fluxo de caixa de ${caixa.nome}`}>
+        {fluxo.meses.map((m) => {
+          const entradas = m.entradasRealizadas + m.entradasPrevistas;
+          const saidas = m.saidasRealizadas + m.saidasPrevistas;
+          const atual = m.mes === mesAtual;
+          return (
+            <li key={m.mes} className={`painel ${atual ? 'ring-1 ring-couro/40' : ''}`}>
+              <div className="flex items-center justify-between gap-2">
+                <Link href={`/financeiro/lancamentos?mes=${m.mes.slice(0, 7)}&caixa=${caixa.id}`} className="font-semibold hover:underline">
+                  {mesCurto(m.mes)}
+                </Link>
+                {atual && <span className="text-xs text-texto-suave">este mês</span>}
+              </div>
+              <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
+                <div>
+                  <dt className="text-texto-suave">Entradas</dt>
+                  <dd className="font-semibold text-verde"><Valor centavos={entradas} /></dd>
+                  {m.entradasPrevistas > 0 && <dd className="text-xs text-texto-suave"><Valor centavos={m.entradasPrevistas} /> prev.</dd>}
+                </div>
+                <div>
+                  <dt className="text-texto-suave">Saídas</dt>
+                  <dd className="font-semibold"><Valor centavos={saidas} /></dd>
+                  {m.saidasPrevistas > 0 && <dd className="text-xs text-texto-suave"><Valor centavos={m.saidasPrevistas} /> prev.</dd>}
+                </div>
+                <div className="text-right">
+                  <dt className="text-texto-suave">Saldo</dt>
+                  <dd className="font-bold"><Saldo centavos={m.saldoFinal} /></dd>
+                </div>
+              </dl>
+            </li>
+          );
+        })}
+      </ul>
+
+      {/* Desktop: tabela */}
+      <div className="painel hidden overflow-x-auto p-0 sm:block">
         <table className="w-full min-w-[38rem] text-sm">
           <caption className="sr-only">Fluxo de caixa de {caixa.nome}</caption>
           <thead>

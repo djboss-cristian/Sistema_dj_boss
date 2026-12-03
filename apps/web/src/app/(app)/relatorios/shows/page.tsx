@@ -16,47 +16,46 @@ const pct = (bp: number | null) => (bp == null ? '—' : `${(bp / 100).toLocaleS
 
 function TabelaGrupo({ titulo, primeiraColuna, linhas, comValores }: { titulo: string; primeiraColuna: string; linhas: Agrupamento[]; comValores: boolean }) {
   return (
-    <section className="painel overflow-x-auto p-0">
-      <table className="w-full text-sm">
-        <caption className="px-4 pt-4 text-left text-lg font-bold">{titulo}</caption>
-        <thead>
-          <tr className="border-b border-borda text-left text-texto-suave">
-            <th scope="col" className="px-4 py-3 font-semibold">
-              {primeiraColuna}
-            </th>
-            <th scope="col" className="px-3 py-3 text-right font-semibold">
-              Shows
-            </th>
-            {comValores && (
-              <th scope="col" className="px-4 py-3 text-right font-semibold">
-                Cachê
-              </th>
+    <section className="painel mt-6">
+      {/* Mobile: cards */}
+      <ul className="grid gap-3 sm:hidden" aria-label={titulo}>
+        {linhas.length === 0 && <li className="painel text-texto-suave">Nenhum show confirmado no período.</li>}
+        {linhas.map((l) => (
+          <li key={l.nome} className="painel">
+            <p className="font-semibold">{l.nome}</p>
+            <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">
+              <div><dt className="text-texto-suave">Shows</dt><dd className="font-semibold tabular-nums">{l.quantidade}</dd></div>
+              {comValores && <div><dt className="text-texto-suave">Cachê</dt><dd className="font-semibold"><Valor centavos={l.cacheCentavos} /></dd></div>}
+            </dl>
+          </li>
+        ))}
+      </ul>
+
+      {/* Desktop: tabela */}
+      <div className="hidden overflow-x-auto p-0 sm:block">
+        <table className="w-full text-sm">
+          <caption className="px-4 pt-4 text-left text-lg font-bold">{titulo}</caption>
+          <thead>
+            <tr className="border-b border-borda text-left text-texto-suave">
+              <th scope="col" className="px-4 py-3 font-semibold">{primeiraColuna}</th>
+              <th scope="col" className="px-3 py-3 text-right font-semibold">Shows</th>
+              {comValores && <th scope="col" className="px-4 py-3 text-right font-semibold">Cachê</th>}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-borda">
+            {linhas.length === 0 && (
+              <tr><td colSpan={3} className="px-4 py-3 text-texto-suave">Nenhum show confirmado no período.</td></tr>
             )}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-borda">
-          {linhas.length === 0 && (
-            <tr>
-              <td colSpan={3} className="px-4 py-3 text-texto-suave">
-                Nenhum show confirmado no período.
-              </td>
-            </tr>
-          )}
-          {linhas.map((l) => (
-            <tr key={l.nome}>
-              <th scope="row" className="px-4 py-2 text-left font-normal">
-                {l.nome}
-              </th>
-              <td className="px-3 py-2 text-right tabular-nums">{l.quantidade}</td>
-              {comValores && (
-                <td className="px-4 py-2 text-right">
-                  <Valor centavos={l.cacheCentavos} />
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+            {linhas.map((l) => (
+              <tr key={l.nome}>
+                <th scope="row" className="px-4 py-2 text-left font-normal">{l.nome}</th>
+                <td className="px-3 py-2 text-right tabular-nums">{l.quantidade}</td>
+                {comValores && <td className="px-4 py-2 text-right"><Valor centavos={l.cacheCentavos} /></td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
@@ -130,31 +129,41 @@ export default async function PaginaShows({ searchParams }: { searchParams: Prom
         )}
       </div>
 
-      <section className="painel mt-6 overflow-x-auto p-0">
+      {/* Mobile: cards */}
+      <ul className="mt-6 grid gap-3 sm:hidden" aria-label="Shows confirmados">
+        {r.shows.length === 0 && <li className="painel text-texto-suave">Nenhum show confirmado em {nome.toLowerCase()}.</li>}
+        {r.shows.map((s) => (
+          <li key={s.id} className="painel">
+            <p className="text-sm text-texto-suave tabular-nums">{dataBR(s.data)}</p>
+            <p className="font-semibold">
+              <Link href={`/eventos/${s.id}`} className="hover:underline">{s.nome}</Link>
+            </p>
+            <p className="text-sm text-texto-suave">{s.contratante} · {s.cidade}</p>
+            {r.comValores && (
+              <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
+                <div><dt className="text-texto-suave">Cachê</dt><dd className="font-semibold"><Valor centavos={s.cacheCentavos} /></dd></div>
+                <div><dt className="text-texto-suave">Resultado</dt><dd className={`font-semibold ${(s.resultadoCentavos ?? 0) < 0 ? 'text-vermelho' : ''}`}>{s.resultadoCentavos == null ? '—' : <Valor centavos={s.resultadoCentavos} />}</dd></div>
+                <div><dt className="text-texto-suave">Margem</dt><dd className="font-semibold tabular-nums">{pct(s.margemBp)}</dd></div>
+              </dl>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      {/* Desktop: tabela */}
+      <section className="painel mt-6 hidden overflow-x-auto p-0 sm:block">
         <table className="w-full min-w-[44rem] text-sm">
           <caption className="px-4 pt-4 text-left text-lg font-bold">Shows confirmados</caption>
           <thead>
             <tr className="border-b border-borda text-left text-texto-suave">
-              <th scope="col" className="px-4 py-3 font-semibold">
-                Data
-              </th>
-              <th scope="col" className="px-3 py-3 font-semibold">
-                Show
-              </th>
-              <th scope="col" className="px-3 py-3 font-semibold">
-                Cidade
-              </th>
+              <th scope="col" className="px-4 py-3 font-semibold">Data</th>
+              <th scope="col" className="px-3 py-3 font-semibold">Show</th>
+              <th scope="col" className="px-3 py-3 font-semibold">Cidade</th>
               {r.comValores && (
                 <>
-                  <th scope="col" className="px-3 py-3 text-right font-semibold">
-                    Cachê
-                  </th>
-                  <th scope="col" className="px-3 py-3 text-right font-semibold">
-                    Resultado
-                  </th>
-                  <th scope="col" className="px-4 py-3 text-right font-semibold">
-                    Margem
-                  </th>
+                  <th scope="col" className="px-3 py-3 text-right font-semibold">Cachê</th>
+                  <th scope="col" className="px-3 py-3 text-right font-semibold">Resultado</th>
+                  <th scope="col" className="px-4 py-3 text-right font-semibold">Margem</th>
                 </>
               )}
             </tr>
@@ -171,17 +180,13 @@ export default async function PaginaShows({ searchParams }: { searchParams: Prom
               <tr key={s.id}>
                 <td className="px-4 py-2 whitespace-nowrap tabular-nums">{dataBR(s.data)}</td>
                 <th scope="row" className="px-3 py-2 text-left font-semibold">
-                  <Link href={`/eventos/${s.id}`} className="hover:underline">
-                    {s.nome}
-                  </Link>
+                  <Link href={`/eventos/${s.id}`} className="hover:underline">{s.nome}</Link>
                   <span className="block text-xs font-normal text-texto-suave">{s.contratante}</span>
                 </th>
                 <td className="px-3 py-2">{s.cidade}</td>
                 {r.comValores && (
                   <>
-                    <td className="px-3 py-2 text-right">
-                      <Valor centavos={s.cacheCentavos} />
-                    </td>
+                    <td className="px-3 py-2 text-right"><Valor centavos={s.cacheCentavos} /></td>
                     <td className={`px-3 py-2 text-right ${(s.resultadoCentavos ?? 0) < 0 ? 'text-vermelho' : ''}`}>
                       {s.resultadoCentavos == null ? '—' : <Valor centavos={s.resultadoCentavos} />}
                     </td>

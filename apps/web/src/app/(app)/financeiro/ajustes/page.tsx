@@ -52,48 +52,92 @@ export default async function PaginaAjustes() {
           Nenhum ajuste ainda. Numa parcela atrasada, use <strong>Pagar com juros</strong> (em Lançamentos) para lançar juros, multa ou desconto.
         </p>
       ) : (
-        <div className="painel overflow-x-auto p-0">
-          <table className="w-full text-sm">
-            <caption className="sr-only">Ajustes de cada parcela</caption>
-            <thead className="text-left text-texto-suave">
-              <tr className="border-b border-borda">
-                <th scope="col" className="px-4 py-2 font-semibold">Data</th>
-                <th scope="col" className="px-4 py-2 font-semibold">Parcela de origem</th>
-                <th scope="col" className="px-4 py-2 font-semibold">Tipo</th>
-                <th scope="col" className="px-4 py-2 text-right font-semibold">Valor</th>
-                <th scope="col" className="px-4 py-2 text-right font-semibold">Valor base da parcela</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-borda">
-              {ajustes.map((a) => (
-                <tr key={a.id}>
-                  <td className="whitespace-nowrap px-4 py-2">{dataBR(a.data)}</td>
-                  <td className="px-4 py-2">
-                    <Link href={`/financeiro/lancamentos/${a.parcelaId}`} className="font-semibold underline">
-                      {a.parcelaDescricao}
-                    </Link>
-                    <span className="block text-xs text-texto-suave">
+        <>
+          {/* Mobile: cards */}
+          <ul className="grid gap-3 sm:hidden" aria-label="Ajustes e juros">
+            {ajustes.map((a) => (
+              <li key={a.id} className="painel">
+                <dl className="grid gap-2 text-sm">
+                  <div>
+                    <dt className="text-texto-suave">Data</dt>
+                    <dd className="font-semibold">{dataBR(a.data)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-texto-suave">Parcela de origem</dt>
+                    <dd className="font-semibold">
+                      <Link href={`/financeiro/lancamentos/${a.parcelaId}`} className="underline">{a.parcelaDescricao}</Link>
+                    </dd>
+                    <dd className="text-xs text-texto-suave">
                       {[a.parcela && `Parcela ${a.parcela}`, mesPorExtenso(a.parcelaCompetencia), `vence ${dataBR(a.parcelaVencimento)}`, a.caixaNome]
                         .filter(Boolean)
                         .join(' · ')}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2">
-                    <Link href={`/financeiro/lancamentos/${a.id}`} className="underline">
-                      {NOMES_AJUSTE[a.tipo]}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-2 text-right font-semibold">
-                    <Valor centavos={a.valorCentavos} />
-                  </td>
-                  <td className="px-4 py-2 text-right text-texto-suave">
-                    <Valor centavos={a.parcelaValorCentavos} />
-                  </td>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-texto-suave">Tipo</dt>
+                    <dd>
+                      <Link href={`/financeiro/lancamentos/${a.id}`} className="underline">
+                        {NOMES_AJUSTE[a.tipo]}
+                      </Link>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-texto-suave">Valor</dt>
+                    <dd className="font-semibold"><Valor centavos={a.valorCentavos} /></dd>
+                  </div>
+                  <div>
+                    <dt className="text-texto-suave">Valor base da parcela</dt>
+                    <dd className="text-texto-suave"><Valor centavos={a.parcelaValorCentavos} /></dd>
+                  </div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+
+          {/* Desktop: tabela */}
+          <div className="painel hidden overflow-x-auto p-0 sm:block">
+            <table className="w-full text-sm">
+              <caption className="sr-only">Ajustes de cada parcela</caption>
+              <thead className="text-left text-texto-suave">
+                <tr className="border-b border-borda">
+                  <th scope="col" className="px-4 py-2 font-semibold">Data</th>
+                  <th scope="col" className="px-4 py-2 font-semibold">Parcela de origem</th>
+                  <th scope="col" className="px-4 py-2 font-semibold">Tipo</th>
+                  <th scope="col" className="px-4 py-2 text-right font-semibold">Valor</th>
+                  <th scope="col" className="px-4 py-2 text-right font-semibold">Valor base da parcela</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-borda">
+                {ajustes.map((a) => (
+                  <tr key={a.id}>
+                    <td className="whitespace-nowrap px-4 py-2">{dataBR(a.data)}</td>
+                    <td className="px-4 py-2">
+                      <Link href={`/financeiro/lancamentos/${a.parcelaId}`} className="font-semibold underline">
+                        {a.parcelaDescricao}
+                      </Link>
+                      <span className="block text-xs text-texto-suave">
+                        {[a.parcela && `Parcela ${a.parcela}`, mesPorExtenso(a.parcelaCompetencia), `vence ${dataBR(a.parcelaVencimento)}`, a.caixaNome]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2">
+                      <Link href={`/financeiro/lancamentos/${a.id}`} className="underline">
+                        {NOMES_AJUSTE[a.tipo]}
+                      </Link>
+                    </td>
+                    <td className="px-4 py-2 text-right font-semibold">
+                      <Valor centavos={a.valorCentavos} />
+                    </td>
+                    <td className="px-4 py-2 text-right text-texto-suave">
+                      <Valor centavos={a.parcelaValorCentavos} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </>
   );

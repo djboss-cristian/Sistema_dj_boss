@@ -119,23 +119,44 @@ export default async function PaginaRelatorios({ searchParams }: { searchParams:
         </p>
       )}
 
-      <section className="painel mt-6 overflow-x-auto p-0">
+      {/* Mobile: cards */}
+      <div className="mt-6 grid gap-3 sm:hidden" aria-label={`Por categoria · ${nomeDoEscopo(escopo)}`}>
+        {[
+          { titulo: 'Entradas', linhas: receitas },
+          { titulo: 'Saídas', linhas: despesas },
+        ].map((grupo) => (
+          <section key={grupo.titulo} className="painel">
+            <h2 className="text-lg font-bold">{grupo.titulo}</h2>
+            {grupo.linhas.length === 0 ? (
+              <p className="text-sm text-texto-suave">Nada nos três períodos.</p>
+            ) : (
+              <ul className="mt-2 grid gap-2">
+                {grupo.linhas.map((c) => (
+                  <li key={c.categoriaId} className="border-t border-borda pt-2">
+                    <p className="font-semibold">{c.nome}</p>
+                    <dl className="grid grid-cols-3 gap-2 text-sm">
+                      <div><dt className="text-texto-suave">{rotuloCurto(r.intervalo)}</dt><dd className="font-semibold"><Valor centavos={c.atualCentavos} /></dd></div>
+                      <div><dt className="text-texto-suave">{nomes.anterior}</dt><dd className="text-texto-suave"><Valor centavos={c.anteriorCentavos} /></dd></div>
+                      <div><dt className="text-texto-suave">Ano passado</dt><dd className="text-texto-suave"><Valor centavos={c.anoPassadoCentavos} /></dd></div>
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ))}
+      </div>
+
+      {/* Desktop: tabela */}
+      <section className="painel mt-6 hidden overflow-x-auto p-0 sm:block">
         <table className="w-full min-w-[40rem] text-sm">
           <caption className="px-4 pt-4 text-left text-lg font-bold">Por categoria · {nomeDoEscopo(escopo)}</caption>
           <thead>
             <tr className="border-b border-borda text-left text-texto-suave">
-              <th scope="col" className="px-4 py-3 font-semibold">
-                Categoria
-              </th>
-              <th scope="col" className="px-3 py-3 text-right font-semibold">
-                {rotuloCurto(r.intervalo)}
-              </th>
-              <th scope="col" className="px-3 py-3 text-right font-semibold">
-                {nomes.anterior}
-              </th>
-              <th scope="col" className="px-4 py-3 text-right font-semibold">
-                Ano passado
-              </th>
+              <th scope="col" className="px-4 py-3 font-semibold">Categoria</th>
+              <th scope="col" className="px-3 py-3 text-right font-semibold">{rotuloCurto(r.intervalo)}</th>
+              <th scope="col" className="px-3 py-3 text-right font-semibold">{nomes.anterior}</th>
+              <th scope="col" className="px-4 py-3 text-right font-semibold">Ano passado</th>
             </tr>
           </thead>
           {[
@@ -144,31 +165,17 @@ export default async function PaginaRelatorios({ searchParams }: { searchParams:
           ].map((grupo) => (
             <tbody key={grupo.titulo} className="divide-y divide-borda">
               <tr className="bg-superficie-2">
-                <th scope="rowgroup" colSpan={4} className="px-4 py-2 text-left font-semibold">
-                  {grupo.titulo}
-                </th>
+                <th scope="rowgroup" colSpan={4} className="px-4 py-2 text-left font-semibold">{grupo.titulo}</th>
               </tr>
               {grupo.linhas.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="px-4 py-3 text-texto-suave">
-                    Nada nos três períodos.
-                  </td>
-                </tr>
+                <tr><td colSpan={4} className="px-4 py-3 text-texto-suave">Nada nos três períodos.</td></tr>
               )}
               {grupo.linhas.map((c) => (
                 <tr key={c.categoriaId}>
-                  <th scope="row" className="px-4 py-3 text-left font-normal">
-                    {c.nome}
-                  </th>
-                  <td className="px-3 py-3 text-right font-semibold">
-                    <Valor centavos={c.atualCentavos} />
-                  </td>
-                  <td className="px-3 py-3 text-right text-texto-suave">
-                    <Valor centavos={c.anteriorCentavos} />
-                  </td>
-                  <td className="px-4 py-3 text-right text-texto-suave">
-                    <Valor centavos={c.anoPassadoCentavos} />
-                  </td>
+                  <th scope="row" className="px-4 py-3 text-left font-normal">{c.nome}</th>
+                  <td className="px-3 py-3 text-right font-semibold"><Valor centavos={c.atualCentavos} /></td>
+                  <td className="px-3 py-3 text-right text-texto-suave"><Valor centavos={c.anteriorCentavos} /></td>
+                  <td className="px-4 py-3 text-right text-texto-suave"><Valor centavos={c.anoPassadoCentavos} /></td>
                 </tr>
               ))}
             </tbody>

@@ -83,47 +83,67 @@ export default async function PaginaComercial({ searchParams }: { searchParams: 
         </div>
       </div>
 
-      <section className="painel overflow-x-auto p-0">
+      {/* Mobile: cards */}
+      <ul className="grid gap-3 sm:hidden" aria-label="Resultado comercial por vendedor">
+        {r.vendedores.length === 0 && <li className="painel text-texto-suave">Nenhuma negociação para mostrar.</li>}
+        {r.vendedores.map((v) => (
+          <li key={v.vendedorId} className="painel">
+            <p className="font-semibold">{v.nome}</p>
+            <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">
+              <div><dt className="text-texto-suave">Novas</dt><dd className="font-semibold tabular-nums">{v.novas}</dd></div>
+              <div><dt className="text-texto-suave">Propostas</dt><dd className="font-semibold tabular-nums">{v.propostas}</dd></div>
+              <div><dt className="text-texto-suave">Fechadas</dt><dd className="font-semibold">{v.fechadas}{v.valorFechadoCentavos > 0 && <span className="block text-xs text-texto-suave"><Valor centavos={v.valorFechadoCentavos} /></span>}</dd></div>
+              <div><dt className="text-texto-suave">Perdidas</dt><dd className="font-semibold tabular-nums">{v.perdidas}</dd></div>
+              <div><dt className="text-texto-suave">Taxa de fechamento</dt><dd className="font-semibold tabular-nums">{taxa(v.taxaFechamentoBp)}</dd></div>
+              <div>
+                <dt className="text-texto-suave">Em aberto</dt>
+                <dd className="font-semibold tabular-nums">{v.abertas.lead + v.abertas.qualificado + v.abertas.proposta + v.abertas.negociacao}</dd>
+                <dd className="text-xs text-texto-suave">{v.abertas.lead} lead · {v.abertas.qualificado} qualif. · {v.abertas.proposta} prop. · {v.abertas.negociacao} negoc.</dd>
+                {v.valorEmAbertoCentavos > 0 && <dd className="text-xs text-texto-suave"><Valor centavos={v.valorEmAbertoCentavos} /> em jogo</dd>}
+              </div>
+            </dl>
+          </li>
+        ))}
+        {r.vendedores.length > 1 && (
+          <li className="painel bg-superficie-2 font-semibold">
+            <p>Total</p>
+            <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">
+              <div><dt className="text-texto-suave">Novas</dt><dd className="tabular-nums">{r.total.novas}</dd></div>
+              <div><dt className="text-texto-suave">Propostas</dt><dd className="tabular-nums">{r.total.propostas}</dd></div>
+              <div><dt className="text-texto-suave">Fechadas</dt><dd>{r.total.fechadas}</dd></div>
+              <div><dt className="text-texto-suave">Perdidas</dt><dd className="tabular-nums">{r.total.perdidas}</dd></div>
+              <div><dt className="text-texto-suave">Taxa de fechamento</dt><dd className="tabular-nums">{taxa(r.total.taxaFechamentoBp)}</dd></div>
+              <div>
+                <dt className="text-texto-suave">Em aberto</dt>
+                <dd className="tabular-nums">{r.total.abertas.lead + r.total.abertas.qualificado + r.total.abertas.proposta + r.total.abertas.negociacao}</dd>
+              </div>
+            </dl>
+          </li>
+        )}
+      </ul>
+
+      {/* Desktop: tabela */}
+      <section className="hidden overflow-x-auto p-0 sm:block">
         <table className="w-full min-w-[48rem] text-sm">
           <caption className="sr-only">Resultado comercial por vendedor</caption>
           <thead>
             <tr className="border-b border-borda text-left text-texto-suave">
-              <th scope="col" className="px-4 py-3 font-semibold">
-                Vendedor
-              </th>
-              <th scope="col" className="px-3 py-3 text-right font-semibold">
-                Novas
-              </th>
-              <th scope="col" className="px-3 py-3 text-right font-semibold">
-                Propostas
-              </th>
-              <th scope="col" className="px-3 py-3 text-right font-semibold">
-                Fechadas
-              </th>
-              <th scope="col" className="px-3 py-3 text-right font-semibold">
-                Perdidas
-              </th>
-              <th scope="col" className="px-3 py-3 text-right font-semibold" title="Fechadas ÷ (fechadas + perdidas)">
-                Taxa de fechamento
-              </th>
-              <th scope="col" className="px-4 py-3 text-right font-semibold">
-                Em aberto agora
-              </th>
+              <th scope="col" className="px-4 py-3 font-semibold">Vendedor</th>
+              <th scope="col" className="px-3 py-3 text-right font-semibold">Novas</th>
+              <th scope="col" className="px-3 py-3 text-right font-semibold">Propostas</th>
+              <th scope="col" className="px-3 py-3 text-right font-semibold">Fechadas</th>
+              <th scope="col" className="px-3 py-3 text-right font-semibold">Perdidas</th>
+              <th scope="col" className="px-3 py-3 text-right font-semibold" title="Fechadas ÷ (fechadas + perdidas)">Taxa de fechamento</th>
+              <th scope="col" className="px-4 py-3 text-right font-semibold">Em aberto agora</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-borda">
             {r.vendedores.length === 0 && (
-              <tr>
-                <td colSpan={7} className="px-4 py-3 text-texto-suave">
-                  Nenhuma negociação para mostrar.
-                </td>
-              </tr>
+              <tr><td colSpan={7} className="px-4 py-3 text-texto-suave">Nenhuma negociação para mostrar.</td></tr>
             )}
             {r.vendedores.map((v) => (
               <tr key={v.vendedorId}>
-                <th scope="row" className="px-4 py-3 text-left font-semibold">
-                  {v.nome}
-                </th>
+                <th scope="row" className="px-4 py-3 text-left font-semibold">{v.nome}</th>
                 <Celulas l={v} />
               </tr>
             ))}
@@ -131,9 +151,7 @@ export default async function PaginaComercial({ searchParams }: { searchParams: 
           {r.vendedores.length > 1 && (
             <tfoot className="border-t-2 border-borda bg-superficie-2 font-semibold">
               <tr>
-                <th scope="row" className="px-4 py-3 text-left">
-                  Total
-                </th>
+                <th scope="row" className="px-4 py-3 text-left">Total</th>
                 <Celulas l={r.total} />
               </tr>
             </tfoot>
