@@ -130,6 +130,37 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     unidade: 'dias',
     ajuda: 'A autorização do Open Finance tem validade. Dentro desse prazo, o Painel do dia e a tela Bancos avisam para renovar.',
   },
+  {
+    chave: 'assistente_limite_mensal',
+    rotulo: 'Assistente: limite mensal de consultas',
+    tipo: 'numero',
+    padrao: 300,
+    min: 1,
+    max: 100000,
+    unidade: 'consultas',
+    ajuda: 'Limite mensal para toda a empresa (não por pessoa). O administrador muda aqui. Sem ANTHROPIC_API_KEY, o assistente fica desligado.',
+  },
+  {
+    chave: 'assistente_modelo',
+    rotulo: 'Assistente: modelo da IA',
+    tipo: 'escolha',
+    opcoes: [
+      { valor: 'claude-opus-5-5', texto: 'Claude Opus 5.5 (padrão, cerca de US$ 0,01 a 0,02 por pergunta)' },
+      { valor: 'claude-sonnet-5-5', texto: 'Claude Sonnet 5.5 (custo menor)' },
+      { valor: 'claude-haiku-5-5', texto: 'Claude Haiku 5.5 (mais rápido e barato)' },
+    ],
+    ajuda: 'Modelo da Anthropic usado pelo assistente. A variável de ambiente ANTHROPIC_MODEL tem prioridade sobre esta configuração.',
+  },
+  {
+    chave: 'assistente_quota_em_falha',
+    rotulo: 'Assistente: política de quota em falha pós-confirmação',
+    tipo: 'escolha',
+    opcoes: [
+      { valor: 'consumir', texto: 'Consumir quota mesmo se falhar (padrão, mais simples)' },
+      { valor: 'estornar', texto: 'Estornar quota se a execução falhar após confirmar' },
+    ],
+    ajuda: 'Se a busca falhar após o usuário confirmar: "consumir" mantém a quota gasta (simples, evita abuso de tentativas); "estornar" devolve a quota (mais generoso, mas pode permitir tentativas repetidas).',
+  },
   { chave: 'nome_documentos', rotulo: 'Nome para documentos', tipo: 'texto', padrao: 'Christian André' },
   { chave: 'nome_exibicao', rotulo: 'Nome de exibição', tipo: 'texto', padrao: 'DJ Boss' },
   {

@@ -16,6 +16,7 @@ const NOME_MODULO: Record<Modulo, string> = {
   eventos: 'Eventos e agenda',
   producao: 'Produção',
   relatorios: 'Relatórios',
+  assistente: 'Assistente',
 };
 const NOME_PAPEL = { dono: 'Dono', financeiro: 'Responsável financeiro', vendedor: 'Vendedor', producao: 'Produção' };
 const NIVEIS = [

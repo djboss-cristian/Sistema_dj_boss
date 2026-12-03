@@ -141,6 +141,41 @@
       "when": 1796307357317,
       "tag": "0019_ajustes_correcao_balao",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796314615644,
+      "tag": "0020_colossal_terrax",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796315576408,
+      "tag": "0021_petite_gamora",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796316000000,
+      "tag": "0022_assistente_auditoria_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796317000000,
+      "tag": "0023_auditoria_redacao_pii",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796329311776,
+      "tag": "0024_fresh_morg",
+      "breakpoints": true
     }
   ]
 }

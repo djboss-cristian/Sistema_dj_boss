@@ -12,6 +12,7 @@ const ROTULOS: Record<ItemMenu, { texto: string; href: string }> = {
   configuracao: { texto: 'Configuração', href: '/configuracao' },
   usuarios: { texto: 'Usuários', href: '/usuarios' },
   relatorios: { texto: 'Relatórios', href: '/relatorios' },
+  assistente: { texto: 'Assistente', href: '/assistente' },
 };
 
 /** Recebe só as abas que a pessoa pode ver (calculadas no servidor). */

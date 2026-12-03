@@ -1,0 +1,20 @@
+{
+  "name": "@djboss/assistente",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./claude": "./src/claude.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "@djboss/core": "*",
+    "@djboss/crm": "*",
+    "@djboss/db": "*",
+    "@djboss/eventos": "*",
+    "@djboss/financeiro": "*",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^4.6.7"
+  }
+}

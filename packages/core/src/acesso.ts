@@ -3,7 +3,7 @@ import type { Db } from '@djboss/db';
 import { delegacao, permissaoModulo, usuario } from '@djboss/db/schema';
 
 export type Papel = 'dono' | 'financeiro' | 'vendedor' | 'producao';
-export type Modulo = 'financeiro' | 'crm' | 'eventos' | 'producao' | 'relatorios';
+export type Modulo = 'financeiro' | 'crm' | 'eventos' | 'producao' | 'relatorios' | 'assistente';
 export type Nivel = 'nenhum' | 'ver' | 'editar';
 export type ItemMenu =
   | 'painel'
@@ -13,9 +13,10 @@ export type ItemMenu =
   | 'producao'
   | 'configuracao'
   | 'usuarios'
-  | 'relatorios';
+  | 'relatorios'
+  | 'assistente';
 
-export const MODULOS: readonly Modulo[] = ['financeiro', 'crm', 'eventos', 'producao', 'relatorios'];
+export const MODULOS: readonly Modulo[] = ['financeiro', 'crm', 'eventos', 'producao', 'relatorios', 'assistente'];
 
 export interface Acesso {
   usuarioId: string;
@@ -40,13 +41,14 @@ const SEM_ACESSO: Record<Modulo, Nivel> = {
   eventos: 'nenhum',
   producao: 'nenhum',
   relatorios: 'nenhum',
+  assistente: 'nenhum',
 };
 
 /** Permissões que cada papel recebe ao ser criado. O dono ajusta depois, pessoa a pessoa. */
 export const PERMISSOES_PADRAO: Record<Exclude<Papel, 'dono'>, Partial<Record<Modulo, Nivel>>> = {
-  financeiro: { financeiro: 'editar', relatorios: 'ver' },
-  vendedor: { crm: 'editar', eventos: 'ver' },
-  producao: { eventos: 'ver', producao: 'editar' },
+  financeiro: { financeiro: 'editar', relatorios: 'ver', assistente: 'ver' },
+  vendedor: { crm: 'editar', eventos: 'ver', assistente: 'ver' },
+  producao: { eventos: 'ver', producao: 'editar', assistente: 'ver' },
 };
 
 export function ehAdministrador(acesso: Acesso): boolean {
@@ -102,6 +104,7 @@ export function itensDoMenu(acesso: Acesso): ItemMenu[] {
   if (tem(acesso, 'financeiro', 'editar')) itens.push('configuracao');
   if (ehAdministrador(acesso)) itens.push('usuarios');
   if (tem(acesso, 'relatorios', 'ver')) itens.push('relatorios');
+  if (tem(acesso, 'assistente', 'ver')) itens.push('assistente');
   return itens;
 }
 

@@ -25,7 +25,7 @@ import {
 // ---------------------------------------------------------------------------
 
 export const papelEnum = pgEnum('papel', ['dono', 'financeiro', 'vendedor', 'producao']);
-export const moduloEnum = pgEnum('modulo', ['financeiro', 'crm', 'eventos', 'producao', 'relatorios']);
+export const moduloEnum = pgEnum('modulo', ['financeiro', 'crm', 'eventos', 'producao', 'relatorios', 'assistente']);
 export const nivelEnum = pgEnum('nivel', ['nenhum', 'ver', 'editar']);
 export const tipoCaixaEnum = pgEnum('tipo_caixa', ['operacional_pj', 'pessoal_pf', 'reserva']);
 export const statusConfigEnum = pgEnum('status_config', ['a_preencher', 'preenchido']);
@@ -1298,3 +1298,32 @@ export const posVenda = pgTable(
     check('pos_venda_feedback', sql`length(trim(${t.feedback})) > 0`),
   ],
 );
+
+// ---------------------------------------------------------------------------
+// Assistente com IA (Fase 8)
+// ---------------------------------------------------------------------------
+
+/** Registro imutável de cada pergunta feita ao assistente com IA. */
+export const assistenteRegistro = pgTable('assistente_registro', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  usuarioId: uuid('usuario_id').notNull().references(() => usuario.id),
+  pergunta: text('pergunta').notNull(),
+  modulo: text('modulo').notNull(),
+  filtrosEntendidos: text('filtros_entendidos').notNull(),
+  oQueFicouDeFora: text('o_que_ficou_de_fora'),
+  tokensUsados: integer('tokens_usados').notNull().default(0),
+  /** Critérios validados (ids já resolvidos), guardados até a pessoa confirmar a busca. */
+  criterios: jsonb('criterios'),
+  /** entendida | sem_acesso | nao_entendi | limite. Só "entendida" conta no limite. */
+  situacao: text('situacao').notNull().default('entendida'),
+  criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Controle de limite mensal de consultas da IA para a empresa toda. */
+export const limiteMensalAssistente = pgTable('limite_mensal_assistente', {
+  /** Mês no formato AAAA-MM-01 */
+  mes: text('mes').primaryKey(),
+  consultasRealizadas: integer('consultas_realizadas').notNull().default(0),
+  limiteMaximo: integer('limite_maximo').notNull().default(300),
+  atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
+});

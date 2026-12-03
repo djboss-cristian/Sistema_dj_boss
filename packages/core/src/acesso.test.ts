@@ -42,6 +42,7 @@ describe('permissões por módulo', () => {
       eventos: 'editar',
       producao: 'editar',
       relatorios: 'editar',
+      assistente: 'editar',
     });
   });
 
@@ -53,6 +54,7 @@ describe('permissões por módulo', () => {
       eventos: 'nenhum',
       producao: 'nenhum',
       relatorios: 'ver',
+      assistente: 'ver',
     });
   });
 
@@ -97,7 +99,7 @@ describe('menu', () => {
     expect(menu).not.toContain('financeiro');
     expect(menu).not.toContain('configuracao');
     expect(menu).not.toContain('usuarios');
-    expect(menu).toEqual(['painel', 'eventos', 'crm']);
+    expect(menu).toEqual(['painel', 'eventos', 'crm', 'assistente']);
   });
 
   it('dono vê todas as abas, inclusive Usuários', () => {
@@ -110,13 +112,14 @@ describe('menu', () => {
       'configuracao',
       'usuarios',
       'relatorios',
+      'assistente',
     ]);
   });
 
   it('Configuração aparece para quem edita o financeiro', async () => {
     const fin = await novo('financeiro', 'menu-fin@exemplo.test');
     // Quem tem Financeiro vê todos os shows (para conferir repasses), então vê a agenda.
-    expect(itensDoMenu(fin)).toEqual(['painel', 'financeiro', 'eventos', 'configuracao', 'relatorios']);
+    expect(itensDoMenu(fin)).toEqual(['painel', 'financeiro', 'eventos', 'configuracao', 'relatorios', 'assistente']);
   });
 });
 
