@@ -176,6 +176,13 @@
       "when": 1796329311776,
       "tag": "0024_fresh_morg",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796330000000,
+      "tag": "0025_pessoas",
+      "breakpoints": true
     }
   ]
 }

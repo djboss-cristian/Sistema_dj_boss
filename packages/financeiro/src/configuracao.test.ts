@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { asc } from 'drizzle-orm';
+import { grupoPessoa } from '@djboss/db/schema';
 import { AcessoNegado } from '@djboss/core';
 import { montarCenario } from './teste-apoio';
 import { custoMensal, garantirConfiguracaoInicial, itensDeConfiguracao, lerConfiguracao, listarLancamentos, salvarConfiguracao } from './index';
@@ -20,6 +22,12 @@ describe('configuração', () => {
     expect(await item('marcador_simulador')).toMatchObject({ status: 'preenchido', valor: { boaBp: 6000, ressalvaBp: 5000 } });
     expect(await item('nome_documentos')).toMatchObject({ status: 'preenchido', valor: 'Christian André' });
     expect(await item('nome_exibicao')).toMatchObject({ status: 'preenchido', valor: 'DJ Boss' });
+  });
+
+  it('cria os 5 grupos iniciais de pessoas, uma vez só e na ordem', async () => {
+    await garantirConfiguracaoInicial(c.db, c.dono, { hoje });
+    const grupos = await c.db.select().from(grupoPessoa).orderBy(asc(grupoPessoa.ordem));
+    expect(grupos.map((g) => g.nome)).toEqual(['Artistas', 'Vendedores', 'Equipe técnica', 'Dançarinas', 'Produção']);
   });
 
   it('itens sem valor viram lançamentos pendentes de valor (uma vez só)', async () => {

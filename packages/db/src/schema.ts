@@ -156,6 +156,59 @@ export const configuracao = pgTable('configuracao', {
 });
 
 // ---------------------------------------------------------------------------
+// Pessoas
+// ---------------------------------------------------------------------------
+
+export const grupoPessoa = pgTable('grupo_pessoa', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  nome: text('nome').notNull(),
+  ordem: integer('ordem').notNull().default(0),
+  arquivado: boolean('arquivado').notNull().default(false),
+  criadoEm: criadoEm(),
+});
+
+export const funcao = pgTable('funcao', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  nome: text('nome').notNull().unique(),
+  valorPadraoCentavos: bigint('valor_padrao_centavos', { mode: 'number' }),
+  arquivado: boolean('arquivado').notNull().default(false),
+  criadoEm: criadoEm(),
+});
+
+export const pessoa = pgTable(
+  'pessoa',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nomeCompleto: text('nome_completo').notNull(),
+    nomeArtistico: text('nome_artistico'),
+    funcaoId: uuid('funcao_id').references(() => funcao.id),
+    grupoId: uuid('grupo_id').references(() => grupoPessoa.id),
+    cpf: varchar('cpf', { length: 11 }),
+    rg: text('rg'),
+    nascimento: date('nascimento'),
+    email: text('email'),
+    whatsapp: varchar('whatsapp', { length: 13 }),
+    endereco: text('endereco'),
+    emergenciaNome: text('emergencia_nome'),
+    emergenciaTelefone: text('emergencia_telefone'),
+    pix: text('pix'),
+    observacoes: text('observacoes'),
+    fotoCaminho: text('foto_caminho'),
+    usuarioId: uuid('usuario_id').unique().references(() => usuario.id),
+    apagadoEm: timestamp('apagado_em', { withTimezone: true }),
+    apagadoPor: uuid('apagado_por').references(() => usuario.id),
+    criadoPor: uuid('criado_por').references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('pessoa_cpf', sql`${t.cpf} is null or ${t.cpf} ~ '^[0-9]{11}$'`),
+    check('pessoa_whatsapp', sql`${t.whatsapp} is null or ${t.whatsapp} ~ '^55[1-9][0-9]{9,10}$'`),
+    index('pessoa_grupo').on(t.grupoId),
+    index('pessoa_funcao').on(t.funcaoId),
+  ],
+);
+
+// ---------------------------------------------------------------------------
 // Financeiro (cadastros da Fase 1)
 // ---------------------------------------------------------------------------
 

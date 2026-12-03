@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '@djboss/db';
-import { caixa, categoria, configuracao, despesaModelo, subcategoria } from '@djboss/db/schema';
+import { caixa, categoria, configuracao, despesaModelo, grupoPessoa, subcategoria } from '@djboss/db/schema';
 import { executarComo, exigir, type Acesso } from '@djboss/core';
 import { atualizarValorRecorrente, criarDespesaRecorrente } from './recorrentes';
 import { hojeEmSaoPaulo, mesDe } from './regras';
@@ -291,6 +291,9 @@ async function idsDaCategoria(tx: Db, nome: string, sub?: string) {
   return { categoriaId: cat.id, subcategoriaId: s?.id ?? null };
 }
 
+/** Grupos de pessoas criados na primeira vez, nesta ordem. */
+export const GRUPOS_INICIAIS = ['Artistas', 'Vendedores', 'Equipe técnica', 'Dançarinas', 'Produção'];
+
 /**
  * Cria, uma vez, as despesas fixas que a Configuração alimenta (contador, internet...), sem valor:
  * elas aparecem como "pendente de valor" até o dono preencher.
@@ -300,6 +303,10 @@ export async function garantirConfiguracaoInicial(db: Db, acesso: Acesso, opcoes
   const hoje = opcoes.hoje ?? hojeEmSaoPaulo();
   const [pj] = await db.select().from(caixa).where(and(eq(caixa.tipo, 'operacional_pj'), eq(caixa.ativo, true)));
   if (!pj) throw new Error('Crie o caixa Operacional PJ antes.');
+  for (const [i, nome] of GRUPOS_INICIAIS.entries()) {
+    const [existe] = await db.select().from(grupoPessoa).where(eq(grupoPessoa.nome, nome));
+    if (!existe) await db.insert(grupoPessoa).values({ nome, ordem: i + 1 });
+  }
   for (const d of ITENS_CONFIGURACAO) {
     if (d.tipo !== 'valor_mensal') continue;
     const [existe] = await db.select().from(despesaModelo).where(eq(despesaModelo.chaveConfiguracao, d.chave));
