@@ -3,18 +3,28 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import {
   adicionarContato,
+  anotar,
   aplicarConsultaCnpj,
   criarCliente,
   criarEtiqueta,
+  criarHold,
+  criarNegociacao,
   definirEtiquetas,
   editarCliente,
+  editarNegociacao,
+  ETAPAS,
   importarClientes,
   lerPlanilha,
+  liberarHold,
+  moverEtapa,
   previaImportacao,
   removerContato,
   transferirCarteira,
+  type Etapa,
+  type Origem,
   type PreviaImportacao,
 } from '@djboss/crm';
+import { hojeEmSaoPaulo, paraCentavos } from '@djboss/financeiro';
 import { db } from '@/lib/db';
 import { rodar, texto, type Resultado } from '@/lib/acao';
 import { obterAcesso } from '@/lib/sessao';
@@ -116,6 +126,73 @@ export async function transferirCarteiraAcao(_: Resultado, f: FormData): Promise
     await transferirCarteira(db(), await obterAcesso(), texto(f, 'clienteId'), texto(f, 'para'), texto(f, 'motivo'));
     revalidar();
     return 'Cliente transferido.';
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Funil e holds
+// ---------------------------------------------------------------------------
+
+function dadosDaNegociacao(f: FormData) {
+  const valor = texto(f, 'valor');
+  return {
+    titulo: texto(f, 'titulo'),
+    origem: (texto(f, 'origem') || 'outro') as Origem,
+    dataDesejada: texto(f, 'dataDesejada'),
+    tipoEvento: texto(f, 'tipoEvento'),
+    valorCentavos: valor ? paraCentavos(valor) : null,
+    observacoes: texto(f, 'observacoes'),
+  };
+}
+
+export async function criarNegociacaoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  let id = '';
+  const r = await rodar(async () => {
+    id = await criarNegociacao(db(), await obterAcesso(), { clienteId: texto(f, 'clienteId'), ...dadosDaNegociacao(f) });
+    revalidar();
+  });
+  if (r.erro) return r;
+  redirect(`/crm/negociacao/${id}`);
+}
+
+export async function editarNegociacaoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await editarNegociacao(db(), await obterAcesso(), texto(f, 'id'), dadosDaNegociacao(f));
+    revalidar();
+    return 'Negociação salva.';
+  });
+}
+
+export async function moverEtapaAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const etapa = texto(f, 'etapa') as Etapa;
+    await moverEtapa(db(), await obterAcesso(), texto(f, 'id'), etapa, texto(f, 'motivo'));
+    revalidar();
+    return `Movida para ${ETAPAS.find((e) => e.valor === etapa)?.texto ?? etapa}.`;
+  });
+}
+
+export async function anotarAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await anotar(db(), await obterAcesso(), texto(f, 'id'), texto(f, 'texto'));
+    revalidar();
+    return 'Anotação registrada.';
+  });
+}
+
+export async function criarHoldAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await criarHold(db(), await obterAcesso(), texto(f, 'negociacaoId'), { data: texto(f, 'data'), validade: texto(f, 'validade') }, hojeEmSaoPaulo());
+    revalidar();
+    return 'Data segurada (hold).';
+  });
+}
+
+export async function liberarHoldAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await liberarHold(db(), await obterAcesso(), texto(f, 'id'), texto(f, 'motivo'));
+    revalidar();
+    return 'Data liberada.';
   });
 }
 

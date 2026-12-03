@@ -78,6 +78,13 @@
       "when": 1796255443169,
       "tag": "0010_crm_clientes",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796256965281,
+      "tag": "0011_crm_funil",
+      "breakpoints": true
     }
   ]
 }

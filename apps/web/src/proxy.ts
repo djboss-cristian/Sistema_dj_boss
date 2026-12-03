@@ -1,8 +1,11 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
-/** /ficha-grupo: link do PDF da versão do grupo (sem login; vale até 7 dias depois do show). */
-const PUBLICAS = ['/entrar', '/configuracao-pendente', '/offline', '/ficha-grupo'];
+/**
+ * /ficha-grupo: link do PDF da versão do grupo (sem login; vale até 7 dias depois do show).
+ * /lead: formulário público de pedido de orçamento (limite por origem e campo isca em @djboss/crm).
+ */
+const PUBLICAS = ['/entrar', '/configuracao-pendente', '/offline', '/ficha-grupo', '/lead'];
 
 /**
  * Renova a sessão do Supabase a cada requisição e manda quem não entrou para /entrar.

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { aparelhosRecentes, dataHora, tem } from '@djboss/core';
+import { alertasDoCrm } from '@djboss/crm';
 import { alertasDeRepasse, podeVerAgenda, resumoDeEventos } from '@djboss/eventos';
 import { formatarReais, hojeEmSaoPaulo, resumoDoPainel, type ItemAPagar } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
@@ -20,17 +21,18 @@ export default async function PainelDoDia() {
   const primeiroNome = acesso.nome.split(' ')[0];
   const verFinanceiro = tem(acesso, 'financeiro', 'ver');
   const hoje = hojeEmSaoPaulo();
-  const [resumo, shows, alertasRepasse] = await Promise.all([
+  const [resumo, shows, alertasRepasse, crm] = await Promise.all([
     verFinanceiro ? resumoDoPainel(db(), acesso, hoje) : null,
     podeVerAgenda(acesso) ? resumoDeEventos(db(), acesso, hoje) : null,
     alertasDeRepasse(db(), acesso, hoje),
+    tem(acesso, 'crm', 'ver') ? alertasDoCrm(db(), acesso, { hoje }) : null,
   ]);
 
   return (
     <>
       <CabecalhoPagina
         titulo={`Olá, ${primeiroNome}`}
-        ajuda="O que precisa de atenção hoje: contas, shows dos próximos 7 dias, reservas com prazo e repasses."
+        ajuda="O que precisa de atenção hoje: contas, shows dos próximos 7 dias, reservas com prazo, repasses, holds e negociações paradas."
         acao={
           tem(acesso, 'financeiro', 'editar') && (
             <Link href="/financeiro/novo" className="botao-principal w-full sm:w-auto">
@@ -148,6 +150,56 @@ export default async function PainelDoDia() {
               )}
             </section>
           </div>
+        </div>
+      )}
+
+      {crm && (crm.holds.length > 0 || crm.parados.length > 0) && (
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          {crm.holds.length > 0 && (
+            <section className="painel" aria-label="Datas seguradas vencendo">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="text-xl font-bold">Holds vencendo</h2>
+                <Link href="/crm/funil" className="text-sm font-semibold text-texto-suave hover:underline">
+                  Funil ›
+                </Link>
+              </div>
+              <ul className="mt-2 divide-y divide-borda">
+                {crm.holds.map((h) => (
+                  <li key={h.id}>
+                    <Link href={`/crm/negociacao/${h.negociacaoId}`} className="block py-2 hover:underline">
+                      <span className="font-semibold">{h.titulo}</span> <span className="text-texto-suave">· {h.clienteNome}</span>
+                      <span className={`block text-sm ${h.vencido ? 'font-semibold text-vermelho' : 'text-texto-suave'}`}>
+                        Show {diaMes(h.data)} ·{' '}
+                        {h.vencido ? `hold venceu em ${diaMes(h.validade)}: confirme ou libere` : h.validade === hoje ? 'hold vence hoje' : `hold vale até ${diaMes(h.validade)}`}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {crm.parados.length > 0 && (
+            <section className="painel" aria-label="Negociações paradas">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="text-xl font-bold">Negociações paradas</h2>
+                <Link href="/crm/funil" className="text-sm font-semibold text-texto-suave hover:underline">
+                  Funil ›
+                </Link>
+              </div>
+              <ul className="mt-2 divide-y divide-borda">
+                {crm.parados.map((n) => (
+                  <li key={n.id}>
+                    <Link href={`/crm/negociacao/${n.id}`} className="flex items-baseline justify-between gap-3 py-2 hover:underline">
+                      <span className="min-w-0">
+                        <span className="font-semibold">{n.titulo}</span> <span className="text-texto-suave">· {n.clienteNome}</span>
+                      </span>
+                      <span className="shrink-0 text-sm font-semibold text-amarelo">{n.dias} dias</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
       )}
     </>

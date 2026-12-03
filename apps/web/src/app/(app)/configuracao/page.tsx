@@ -115,6 +115,20 @@ function CamposDoItem({ item }: { item: ItemConfiguracao }) {
       </div>
     );
   }
+  if (d.tipo === 'numero') {
+    return (
+      <Campo
+        rotulo={`Quantidade (${d.unidade})`}
+        nome="valor"
+        type="number"
+        min={d.min}
+        max={d.max}
+        step={1}
+        defaultValue={typeof item.valor === 'number' ? item.valor : d.padrao}
+        required
+      />
+    );
+  }
   if (d.tipo === 'percentual') {
     const v = (item.valor ?? {}) as { aliquotaBp?: number | null };
     return (

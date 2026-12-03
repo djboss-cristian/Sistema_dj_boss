@@ -2,7 +2,16 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ehAdministrador, formatarTelefone, linkWaze, linkWhatsApp } from '@djboss/core';
-import { DIAS_SEMANA, faixaDeCapacidade, formatarCnpj, listarEtiquetas, obterFicha, pessoasComCarteira } from '@djboss/crm';
+import {
+  DIAS_SEMANA,
+  ETAPAS,
+  faixaDeCapacidade,
+  formatarCnpj,
+  listarEtiquetas,
+  negociacoesDoCliente,
+  obterFicha,
+  pessoasComCarteira,
+} from '@djboss/crm';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
@@ -30,9 +39,10 @@ export default async function PaginaCliente({ params }: { params: Promise<{ id: 
   const c = f.cliente;
   const admin = ehAdministrador(acesso);
   const editar = f.podeEditar;
-  const [grupos, pessoas] = await Promise.all([
+  const [grupos, pessoas, negociacoes] = await Promise.all([
     editar ? listarEtiquetas(db(), acesso) : Promise.resolve([]),
     admin ? pessoasComCarteira(db(), acesso) : Promise.resolve([]),
+    negociacoesDoCliente(db(), acesso, id),
   ]);
   const marcadas = new Set(f.etiquetas.map((e) => e.id));
   const local = [c.endereco, c.cidade && `${c.cidade}${c.uf ? `/${c.uf}` : ''}`].filter(Boolean).join(', ');
@@ -198,6 +208,36 @@ export default async function PaginaCliente({ params }: { params: Promise<{ id: 
                     </div>
                   ))}
               </dl>
+            )}
+          </section>
+
+          <section className="painel" aria-labelledby="t-negociacoes">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="t-negociacoes" className="text-xl font-bold">
+                Negociações
+              </h2>
+              {editar && (
+                <Link href={`/crm/funil?cliente=${c.id}`} className="botao-secundario">
+                  Nova negociação
+                </Link>
+              )}
+            </div>
+            {negociacoes.length === 0 ? (
+              <p className="mt-2 text-texto-suave">Nenhuma negociação com este cliente.</p>
+            ) : (
+              <ul className="mt-3 divide-y divide-borda">
+                {negociacoes.map((n) => (
+                  <li key={n.id}>
+                    <Link href={`/crm/negociacao/${n.id}`} className="grid gap-1 py-2 hover:underline sm:grid-cols-[1fr_auto] sm:items-center sm:gap-4">
+                      <span className="font-semibold">
+                        {n.titulo}
+                        {n.dataDesejada && <span className="font-normal text-texto-suave"> · {dataBR(n.dataDesejada)}</span>}
+                      </span>
+                      <span className="text-sm">{ETAPAS.find((e) => e.valor === n.etapa)?.texto}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
 

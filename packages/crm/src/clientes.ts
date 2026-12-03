@@ -103,10 +103,10 @@ export type NovoContato = z.input<typeof esquemaContato>;
 // Carteira
 // ---------------------------------------------------------------------------
 
-const daCarteira = (a: Acesso, c: { carteiraVendedorId: string }) => ehAdministrador(a) || c.carteiraVendedorId === a.usuarioId;
+export const daCarteira = (a: Acesso, c: { carteiraVendedorId: string }) => ehAdministrador(a) || c.carteiraVendedorId === a.usuarioId;
 
 /** Cliente visível para quem pede (carteira própria ou administrador); senão, acesso negado. */
-async function clienteDaCarteira(db: Db, a: Acesso, id: string): Promise<Cliente> {
+export async function clienteDaCarteira(db: Db, a: Acesso, id: string): Promise<Cliente> {
   const [c] = await db.select().from(cliente).where(eq(cliente.id, id));
   if (!c || !daCarteira(a, c)) throw new AcessoNegado('Este cliente não está na sua carteira.');
   return c;

@@ -27,7 +27,9 @@ export type DefinicaoItem =
   | (ItemBase & { tipo: 'lista'; colunas: ColunaLista[]; exemplo: LinhaLista[] })
   | (ItemBase & { tipo: 'valor_mensal'; descricao: string; categoria: string; subcategoria?: string; referencia?: string })
   | (ItemBase & { tipo: 'marcador'; padrao: { boaBp: number; ressalvaBp: number } })
-  | (ItemBase & { tipo: 'percentual' });
+  | (ItemBase & { tipo: 'percentual' })
+  /** Número inteiro com padrão (prazos em dias, raio em km). */
+  | (ItemBase & { tipo: 'numero'; padrao: number; min: number; max: number; unidade: string });
 
 /** Tipos de quarto da room list. */
 export const TIPOS_DE_QUARTO = [
@@ -87,6 +89,26 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     tipo: 'marcador',
     padrao: { boaBp: 6000, ressalvaBp: 5000 },
     ajuda: 'Margem a partir do primeiro limite: vale a pena. Entre os dois: com ressalva. Abaixo do segundo: não vale.',
+  },
+  {
+    chave: 'crm_lead_parado_dias',
+    rotulo: 'CRM: lead parado depois de',
+    tipo: 'numero',
+    padrao: 7,
+    min: 1,
+    max: 90,
+    unidade: 'dias',
+    ajuda: 'Negociação aberta sem nenhuma movimentação por esse tempo avisa o vendedor no Painel do dia.',
+  },
+  {
+    chave: 'crm_aviso_hold_dias',
+    rotulo: 'CRM: avisar do hold antes de vencer',
+    tipo: 'numero',
+    padrao: 2,
+    min: 0,
+    max: 30,
+    unidade: 'dias',
+    ajuda: 'O Painel do dia mostra a opção de data que vence dentro desse prazo (e as já vencidas).',
   },
   { chave: 'nome_documentos', rotulo: 'Nome para documentos', tipo: 'texto', padrao: 'Christian André' },
   { chave: 'nome_exibicao', rotulo: 'Nome de exibição', tipo: 'texto', padrao: 'DJ Boss' },
@@ -162,7 +184,7 @@ export async function itensDeConfiguracao(db: Db, acesso: Acesso): Promise<ItemC
   const gravados = await db.select().from(configuracao);
   return ITENS_CONFIGURACAO.map((d) => {
     const g = gravados.find((x) => x.chave === d.chave);
-    const padrao = d.tipo === 'texto' ? d.padrao : d.tipo === 'marcador' ? d.padrao : undefined;
+    const padrao = d.tipo === 'texto' || d.tipo === 'marcador' || d.tipo === 'numero' ? d.padrao : undefined;
     const exemplo = d.tipo === 'texto_longo' || d.tipo === 'lista' ? d.exemplo : undefined;
     return {
       chave: d.chave,
@@ -185,7 +207,8 @@ export async function lerConfiguracao(db: Db, chave: string): Promise<unknown> {
   if (d.tipo === 'valor_mensal' || d.tipo === 'percentual' || d.tipo === 'marcador') throw new Error('Item financeiro: use itensDeConfiguracao.');
   const [g] = await db.select().from(configuracao).where(eq(configuracao.chave, chave));
   if (g) return g.valor;
-  return d.tipo === 'texto' ? (d.padrao ?? null) : d.tipo === 'texto_longo' || d.tipo === 'lista' ? d.exemplo : null;
+  if (d.tipo === 'texto' || d.tipo === 'numero') return d.padrao ?? null;
+  return d.tipo === 'texto_longo' || d.tipo === 'lista' ? d.exemplo : null;
 }
 
 /** Linhas da lista: tira espaços, descarta linhas vazias, confere opções. */
@@ -297,6 +320,9 @@ export async function salvarConfiguracao(
     if (v.aliquotaBp == null) status = 'a_preencher';
   } else if (d.tipo === 'lista') {
     gravar = validarLista(d, valor);
+  } else if (d.tipo === 'numero') {
+    const faixa = `${d.rotulo}: de ${d.min} a ${d.max} ${d.unidade}.`;
+    gravar = validar(z.number({ message: 'Informe um número inteiro.' }).int('Informe um número inteiro.').min(d.min, faixa).max(d.max, faixa), valor);
   } else if (d.tipo === 'texto_longo') {
     gravar = validar(esquemas.texto, valor).slice(0, 8000);
   } else {

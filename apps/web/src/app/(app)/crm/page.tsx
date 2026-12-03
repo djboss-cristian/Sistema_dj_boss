@@ -5,7 +5,7 @@ import { listarClientes, listarEtiquetas } from '@djboss/crm';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
 import { exigirModulo } from '@/lib/sessao';
-import { BarraCompletude, Etiqueta } from './componentes';
+import { AbasCrm, BarraCompletude, Etiqueta } from './componentes';
 
 export const metadata: Metadata = { title: 'CRM' };
 
@@ -53,6 +53,8 @@ export default async function PaginaCrm({ searchParams }: { searchParams: Promis
           )
         }
       />
+
+      <AbasCrm atual="/crm" />
 
       <form className="painel mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_5rem_1.5fr]" role="search" aria-label="Filtrar clientes">
         <label className="block">

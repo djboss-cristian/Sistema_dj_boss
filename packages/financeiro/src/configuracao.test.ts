@@ -93,6 +93,15 @@ describe('configuração', () => {
     expect(await lerConfiguracao(c.db, 'flight_list')).toEqual([{ nome: 'Artista', origem: 'GRU' }]);
   });
 
+  it('prazos do CRM: já vêm com o padrão (lead parado 7 dias, aviso de hold 2 dias) e aceitam só números inteiros na faixa', async () => {
+    expect(await lerConfiguracao(c.db, 'crm_lead_parado_dias')).toBe(7);
+    expect(await lerConfiguracao(c.db, 'crm_aviso_hold_dias')).toBe(2);
+    await salvarConfiguracao(c.db, c.financeiro, 'crm_lead_parado_dias', 10, { hoje });
+    expect(await lerConfiguracao(c.db, 'crm_lead_parado_dias')).toBe(10);
+    await expect(salvarConfiguracao(c.db, c.financeiro, 'crm_lead_parado_dias', 0, { hoje })).rejects.toThrow(/de 1 a 90/);
+    await expect(salvarConfiguracao(c.db, c.financeiro, 'crm_aviso_hold_dias', 2.5, { hoje })).rejects.toThrow(/número inteiro/);
+  });
+
   it('recusa valores inválidos', async () => {
     await expect(salvarConfiguracao(c.db, c.financeiro, 'regime_tributario', 'outro', { hoje })).rejects.toThrow();
     await expect(

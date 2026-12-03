@@ -276,6 +276,104 @@ export const transferenciaCarteira = pgTable('transferencia_carteira', {
 });
 
 // ---------------------------------------------------------------------------
+// CRM (Fase 5, bloco B): funil, holds e formulário público de lead
+// ---------------------------------------------------------------------------
+
+export const etapaNegociacaoEnum = pgEnum('etapa_negociacao', ['lead', 'qualificado', 'proposta', 'negociacao', 'fechado', 'perdido']);
+export const origemLeadEnum = pgEnum('origem_lead', ['formulario', 'indicacao', 'instagram', 'whatsapp', 'prospeccao', 'outro']);
+
+/** Negociação de um cliente. Quem vê segue a carteira do cliente. */
+export const negociacao = pgTable(
+  'negociacao',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    clienteId: uuid('cliente_id').notNull().references(() => cliente.id),
+    titulo: text('titulo').notNull(),
+    etapa: etapaNegociacaoEnum('etapa').notNull().default('lead'),
+    etapaDesde: timestamp('etapa_desde', { withTimezone: true }).notNull().defaultNow(),
+    origem: origemLeadEnum('origem').notNull().default('outro'),
+    dataDesejada: date('data_desejada', { mode: 'string' }),
+    tipoEvento: text('tipo_evento'),
+    /** Cachê proposto, em centavos. */
+    valorCentavos: centavos('valor_centavos'),
+    motivoPerda: text('motivo_perda'),
+    observacoes: text('observacoes'),
+    /** Última movimentação (etapa, edição, anotação, hold): base do alerta de lead parado. */
+    ultimaAtividadeEm: timestamp('ultima_atividade_em', { withTimezone: true }).notNull().defaultNow(),
+    /** Quando saiu de "lead" pela primeira vez: base do tempo de resposta. */
+    primeiraRespostaEm: timestamp('primeira_resposta_em', { withTimezone: true }),
+    /** Show criado ao fechar a venda (bloco D). */
+    eventoId: uuid('evento_id').references(() => evento.id),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+    atualizadoPor: uuid('atualizado_por').references(() => usuario.id),
+    atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
+  },
+  (t) => [
+    index('negociacao_cliente').on(t.clienteId),
+    index('negociacao_etapa').on(t.etapa),
+    check('negociacao_titulo', sql`length(trim(${t.titulo})) > 0`),
+    check('negociacao_valor', sql`${t.valorCentavos} is null or ${t.valorCentavos} > 0`),
+    check('negociacao_perdido_motivo', sql`${t.etapa} <> 'perdido' or length(trim(coalesce(${t.motivoPerda}, ''))) > 0`),
+  ],
+);
+
+/** Histórico da negociação: troca de etapa (com data) e anotações. Só aceita inserção. */
+export const negociacaoHistorico = pgTable(
+  'negociacao_historico',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    negociacaoId: uuid('negociacao_id').notNull().references(() => negociacao.id),
+    /** 'etapa' ou 'nota'. */
+    tipo: varchar('tipo', { length: 5 }).notNull(),
+    de: etapaNegociacaoEnum('de'),
+    para: etapaNegociacaoEnum('para'),
+    texto: text('texto'),
+    usuarioId: uuid('usuario_id').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    index('negociacao_historico_negociacao').on(t.negociacaoId),
+    check('negociacao_historico_tipo', sql`${t.tipo} in ('etapa', 'nota')`),
+  ],
+);
+
+/** Opção de data (hold): segura a data até a validade. Não é show e não entra na agenda como confirmado. */
+export const hold = pgTable(
+  'hold',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    negociacaoId: uuid('negociacao_id').notNull().references(() => negociacao.id),
+    data: date('data', { mode: 'string' }).notNull(),
+    validade: date('validade', { mode: 'string' }).notNull(),
+    /** 'ativo', 'liberado' (com motivo) ou 'convertido' (virou show, bloco D). */
+    situacao: varchar('situacao', { length: 10 }).notNull().default('ativo'),
+    motivoLiberacao: text('motivo_liberacao'),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+    atualizadoPor: uuid('atualizado_por').references(() => usuario.id),
+    atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
+  },
+  (t) => [
+    index('hold_negociacao').on(t.negociacaoId),
+    index('hold_data').on(t.data),
+    check('hold_situacao', sql`${t.situacao} in ('ativo', 'liberado', 'convertido')`),
+    check('hold_validade', sql`${t.validade} <= ${t.data}`),
+  ],
+);
+
+/** Envios do formulário público, para o limite por origem. O IP nunca é guardado: só um resumo (hash) do dia. */
+export const envioPublico = pgTable(
+  'envio_publico',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    chave: varchar('chave', { length: 64 }).notNull(),
+    criadoEm: criadoEm(),
+  },
+  (t) => [index('envio_publico_chave').on(t.chave, t.criadoEm)],
+);
+
+// ---------------------------------------------------------------------------
 // Financeiro (Fase 2): categorias, despesas recorrentes, faturas e lançamentos
 // ---------------------------------------------------------------------------
 

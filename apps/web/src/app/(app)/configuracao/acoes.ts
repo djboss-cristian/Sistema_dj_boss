@@ -26,6 +26,8 @@ export async function salvarConfiguracaoAcao(_: Resultado, f: FormData): Promise
     } else if (item.tipo === 'lista') {
       const n = Math.min(Number(texto(f, 'linhas')) || 0, 100);
       valor = Array.from({ length: n }, (_, i) => Object.fromEntries(item.colunas.map((c) => [c.chave, texto(f, `l_${i}_${c.chave}`)])));
+    } else if (item.tipo === 'numero') {
+      valor = Number(texto(f, 'valor').replace(',', '.'));
     } else if (item.tipo === 'percentual') {
       valor = { aliquotaBp: bpDePercentual(texto(f, 'valor')) };
     } else {

@@ -97,3 +97,45 @@ Situação: **pronto para validação do dono** (02/12/2026).
 - Os leads do formulário público (bloco B) vão para a carteira do dono, como registrado no plano.
 
 **Próximo passo:** o dono valida o bloco A no navegador; depois vem o bloco B (funil, holds e entrada de leads).
+
+## Bloco B: funil, holds e entrada de leads
+
+### O que foi feito
+
+- **Funil** (`/crm/funil`): seis colunas (Lead, Qualificado, Proposta enviada, Negociação, Fechado, Perdido).
+  - Muda de etapa arrastando o cartão ou pelo seletor "Mover para" (celular e teclado).
+  - Cada mudança fica no histórico com data, hora e quem mudou.
+  - "Perdido" sempre pede o motivo. Reabrir uma perdida limpa o motivo, mas o histórico guarda.
+  - Fechadas e perdidas saem do quadro 60 dias depois da última mudança.
+- **Negociação** (`/crm/negociacao/[id]`): dados (título, origem, data desejada, tipo de evento, valor proposto), botões de etapa, anotações e histórico.
+- **Holds**: segurar uma data com validade. Hold não é show: não entra na agenda nem no financeiro. Liberar pede motivo e o hold fica guardado.
+- **Painel do dia**: "Holds vencendo" (vencendo nos próximos dias ou já vencidos com o show ainda por vir) e "Negociações paradas".
+- **Configuração**: dois itens novos, "dias para negociação parada" (padrão 7) e "dias de aviso antes do hold vencer" (padrão 2).
+- **Cachês por casa** (`/crm/caches`): cachês de shows confirmados por casa e cidade, com último valor e faixa. Quem tem Financeiro vê todos; o vendedor vê só os clientes da carteira dele.
+- **Painel do CRM** (`/crm/painel`): conversão por origem (fechadas ÷ fechadas + perdidas) e tempo mediano até a primeira resposta.
+- **Formulário público** (`/lead`, sem login): nome, cidade, UF, data desejada, tipo de evento e WhatsApp.
+  - Vira cliente (cadastro incompleto) na carteira do dono e negociação na etapa Lead, com origem "Formulário do site".
+  - WhatsApp já cadastrado: a negociação vai para o cliente existente, sem avisar quem enviou.
+  - Proteção: campo isca (robô recebe "enviado" e nada é gravado), limite de 5 envios por hora por origem e 200 por dia no total.
+  - O IP não é guardado: só um resumo (hash) junto com o dia, para contar os envios.
+- Ficha do cliente: nova seção "Negociações" com atalho para abrir uma.
+- Abas no CRM: Clientes, Funil, Cachês, Painel.
+
+### Banco de dados
+
+- A migração `0011_crm_funil` foi aplicada no djboss-dev: tabelas de negociação, histórico, hold e envios públicos.
+- Negociação e hold não podem ser apagados; o histórico não pode ser alterado nem apagado. Todas têm auditoria e RLS.
+
+### Testes
+
+- **300 testes passando**, 23 novos (funil, holds, alertas, cachês, painel, formulário público e configuração).
+- Também passaram a verificação de tipos e o build de produção.
+- No navegador, como "Dono (exemplo)" e com dados fictícios: abrir negociação, mudar etapa, anotar, segurar data e ver o alerta no Painel do dia e o cartão no funil. O formulário `/lead` foi enviado sem login e mostrou a confirmação.
+- Não testados no navegador (a sessão expirou por inatividade e eu não digito senha nem código): arrastar no quadro, janela do motivo de perda, telas de Cachês e Painel do CRM. Estão cobertos pelos testes automáticos na parte de regras.
+
+### Pendências do bloco B
+
+- O link público é `/lead`. Falta o dono decidir onde divulgar (bio, site) depois que o sistema estiver no ar.
+- "Fechado" ainda não cria o show: isso vem no bloco D, junto com o contrato.
+
+**Próximo passo:** o dono valida o bloco B no navegador; depois vem o bloco C.

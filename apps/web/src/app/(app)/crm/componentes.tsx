@@ -1,3 +1,32 @@
+import Link from 'next/link';
+
+const ABAS = [
+  { href: '/crm', texto: 'Clientes' },
+  { href: '/crm/funil', texto: 'Funil' },
+  { href: '/crm/caches', texto: 'Cachês' },
+  { href: '/crm/painel', texto: 'Painel' },
+] as const;
+
+/** Navegação entre as telas do CRM. */
+export function AbasCrm({ atual }: { atual: (typeof ABAS)[number]['href'] }) {
+  return (
+    <nav aria-label="Telas do CRM" className="mb-4 flex flex-wrap gap-2">
+      {ABAS.map((a) => (
+        <Link
+          key={a.href}
+          href={a.href}
+          aria-current={a.href === atual ? 'page' : undefined}
+          className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${
+            a.href === atual ? 'border-couro bg-couro text-sobre-couro' : 'border-borda hover:bg-superficie-2'
+          }`}
+        >
+          {a.texto}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 /** Etiqueta colorida: a cor vem do cadastro; o texto fica sempre legível sobre ela. */
 export function Etiqueta({ nome, cor }: { nome: string; cor: string }) {
   const r = parseInt(cor.slice(1, 3), 16);
