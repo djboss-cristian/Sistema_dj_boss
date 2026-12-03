@@ -4,7 +4,9 @@ import { DIA_PADRAO, itensDeConfiguracao, type ItemConfiguracao } from '@djboss/
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
-import { dataHora } from '@djboss/core';
+import { dataHora, ehAdministrador } from '@djboss/core';
+import { modeloDeContratoAtivo } from '@djboss/crm';
+import { enviarModeloContratoAcao } from '../crm/acoes-venda';
 import { valorParaCampo } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
 import { salvarConfiguracaoAcao } from './acoes';
@@ -15,6 +17,7 @@ export default async function PaginaConfiguracao() {
   const acesso = await exigirModulo('financeiro', 'editar');
   const itens = await itensDeConfiguracao(db(), acesso);
   const faltam = itens.filter((i) => i.status === 'a_preencher').length;
+  const modelo = ehAdministrador(acesso) ? await modeloDeContratoAtivo(db()) : null;
 
   return (
     <>
@@ -25,6 +28,38 @@ export default async function PaginaConfiguracao() {
       <p className={`mb-4 font-semibold ${faltam ? 'text-amarelo' : 'text-verde'}`}>
         {faltam === 0 ? 'Tudo preenchido.' : faltam === 1 ? '1 item a preencher.' : `${faltam} itens a preencher.`}
       </p>
+      {ehAdministrador(acesso) && (
+        <section id="modelo-contrato" className={`painel mb-4 ${modelo ? '' : 'border-amarelo/60'}`} aria-labelledby="t-modelo">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="t-modelo" className="text-lg font-bold">
+              Modelo de contrato
+            </h2>
+            <span className={`shrink-0 text-xs font-semibold ${modelo ? 'text-verde' : 'text-amarelo'}`}>{modelo ? 'Enviado' : 'A enviar'}</span>
+          </div>
+          <p className="ajuda mt-1">
+            Arquivo .docx do Word. Onde o contrato deve trazer os dados do show, escreva os campos entre chaves: {'{contratante}'}, {'{data}'},{' '}
+            {'{cidade}'}, {'{valor}'}, {'{forma_de_pagamento}'} e {'{parcelas}'}. Sem modelo, o sistema avisa e não gera contrato.
+          </p>
+          {modelo && (
+            <p className="mt-2 text-sm">
+              Em uso: <span className="font-semibold">{modelo.nomeArquivo}</span> · enviado em {dataHora(modelo.enviadoEm)}
+            </p>
+          )}
+          <Formulario acao={enviarModeloContratoAcao} rotulo={modelo ? 'Trocar o modelo' : 'Enviar modelo'} rotuloEnviando="Enviando…" variante="secundario" className="mt-3 grid gap-3">
+            <label className="block">
+              <span className="rotulo">Arquivo do modelo (.docx, até 5 MB)</span>
+              <input
+                type="file"
+                name="modelo"
+                required
+                accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                className="campo py-2"
+              />
+            </label>
+          </Formulario>
+          {modelo && <p className="ajuda">Ao trocar, os contratos já gerados continuam guardados como estavam.</p>}
+        </section>
+      )}
       <ul className="grid gap-3 md:grid-cols-2">
         {itens.map((i) => (
           <li key={i.chave} className={`painel ${i.status === 'a_preencher' ? 'border-amarelo/60' : ''}`}>

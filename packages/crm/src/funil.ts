@@ -70,7 +70,7 @@ export type NovaNegociacao = z.input<typeof esquemaNova>;
 export type EdicaoNegociacao = z.input<typeof esquemaEdicao>;
 
 /** Negociação + cliente, conferindo a carteira. */
-async function negociacaoDaCarteira(db: Db, a: Acesso, id: string) {
+export async function negociacaoDaCarteira(db: Db, a: Acesso, id: string) {
   const [r] = await db
     .select({ n: negociacao, carteira: cliente.carteiraVendedorId })
     .from(negociacao)

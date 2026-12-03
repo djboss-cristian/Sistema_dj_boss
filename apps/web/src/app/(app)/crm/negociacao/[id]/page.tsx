@@ -11,7 +11,12 @@ import { dataBR } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
 import { Valor } from '../../../financeiro/componentes';
 import { anotarAcao, criarHoldAcao, editarNegociacaoAcao, liberarHoldAcao, moverEtapaAcao } from '../../acoes';
+import { fecharVendaAcao } from '../../acoes-venda';
+import { VendaDoShow } from '../../venda-do-show';
 import { FormNegociacao } from '../campos';
+import { CamposPagamento } from './pagamento';
+
+const reaisCampo = (c: number | null) => (c ? (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
 
 export const metadata: Metadata = { title: 'Negociação' };
 
@@ -56,7 +61,8 @@ export default async function PaginaNegociacao({ params }: { params: Promise<{ i
             {editar && (
               <div className="mt-3 grid gap-3">
                 <div className="flex flex-wrap gap-2">
-                  {ETAPAS.filter((e) => e.valor !== n.etapa && e.valor !== 'perdido').map((e) => (
+                  {/* "Fechado" é pelo formulário Fechar venda, que cria o show junto. */}
+                  {ETAPAS.filter((e) => e.valor !== n.etapa && e.valor !== 'perdido' && e.valor !== 'fechado').map((e) => (
                     <Formulario key={e.valor} acao={moverEtapaAcao} rotulo={e.texto} rotuloEnviando="Movendo…" variante="secundario" className="grid">
                       <input type="hidden" name="id" value={n.id} />
                       <input type="hidden" name="etapa" value={e.valor} />
@@ -78,6 +84,52 @@ export default async function PaginaNegociacao({ params }: { params: Promise<{ i
               </div>
             )}
           </section>
+
+          {n.eventoId ? (
+            <section className="painel" aria-labelledby="t-venda">
+              <h2 id="t-venda" className="text-xl font-bold">
+                Venda fechada
+              </h2>
+              <p className="ajuda">O show está na agenda e o cachê (ou as parcelas) já está no Financeiro, nos recebimentos de quarta.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Link href={`/eventos/${n.eventoId}`} className="botao-principal min-h-11">
+                  Ver o show
+                </Link>
+                <Link href={`/producao/${n.eventoId}`} className="botao-secundario min-h-11">
+                  Ficha de produção
+                </Link>
+              </div>
+            </section>
+          ) : (
+            editar &&
+            n.etapa !== 'perdido' && (
+              <section className="painel" aria-labelledby="t-fechar">
+                <h2 id="t-fechar" className="text-xl font-bold">
+                  Fechar venda
+                </h2>
+                <p className="ajuda">
+                  Cria o show confirmado na agenda, lança o cachê no Financeiro, abre a ficha de produção e gera o contrato (se houver modelo).
+                </p>
+                <div className="mt-3">
+                  <Formulario acao={fecharVendaAcao} rotulo="Fechar venda e criar o show" rotuloEnviando="Fechando…" limparAoSalvar={false}>
+                    <input type="hidden" name="negociacaoId" value={n.id} />
+                    <Campo rotulo="Nome do show" nome="nome" defaultValue={n.titulo} maxLength={150} />
+                    <div className="grid gap-4 sm:grid-cols-3">
+                      <Campo rotulo="Data do show" nome="data" type="date" required defaultValue={d.holds.find((h) => h.situacao === 'ativo')?.data ?? n.dataDesejada ?? ''} />
+                      <Campo rotulo="Início" nome="inicio" type="time" />
+                      <Campo rotulo="Fim" nome="fim" type="time" />
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-[1fr_6rem]">
+                      <Campo rotulo="Cidade" nome="cidade" required defaultValue={d.cliente.cidade ?? ''} />
+                      <Campo rotulo="UF" nome="uf" maxLength={2} defaultValue={d.cliente.uf ?? ''} />
+                    </div>
+                    <Campo rotulo="Local (opcional)" nome="local" placeholder="Ex.: salão principal" />
+                    <CamposPagamento cacheInicial={reaisCampo(n.valorCentavos)} dataInicial={n.dataDesejada ?? ''} />
+                  </Formulario>
+                </div>
+              </section>
+            )
+          )}
 
           <section className="painel" aria-labelledby="t-dados">
             <h2 id="t-dados" className="text-xl font-bold">
@@ -163,6 +215,8 @@ export default async function PaginaNegociacao({ params }: { params: Promise<{ i
             </p>
             {local && <p className="text-sm text-texto-suave">{local}</p>}
           </section>
+
+          {n.eventoId && <VendaDoShow acesso={acesso} eventoId={n.eventoId} />}
 
           <section className="painel" aria-labelledby="t-holds">
             <h2 id="t-holds" className="text-lg font-bold">

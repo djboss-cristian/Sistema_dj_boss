@@ -8,6 +8,7 @@ import {
   cancelarEvento,
   COMISSAO_PADRAO_BP,
   criarEvento,
+  definirParcelas,
   editarEvento,
   removerDeslocamento,
   removerEquipe,
@@ -17,9 +18,20 @@ import {
 import { paraCentavos } from '@djboss/financeiro';
 import { db } from '@/lib/db';
 import { rodar, texto, type Resultado } from '@/lib/acao';
+import { parcelasDoFormulario } from '@/lib/parcelas';
 import { obterAcesso } from '@/lib/sessao';
 
 const revalidar = () => revalidatePath('/', 'layout');
+
+/** À vista ou parcelado: refaz os recebimentos do cachê (o que já foi recebido não muda). */
+export async function definirParcelasAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const parcelas = parcelasDoFormulario(f);
+    await definirParcelas(db(), await obterAcesso(), texto(f, 'eventoId'), parcelas);
+    revalidar();
+    return parcelas.length ? `Cachê dividido em ${parcelas.length} parcelas.` : 'Cachê à vista.';
+  });
+}
 
 /** Campos do formulário do show. Cachê e vendedor só vão quando o campo existe na tela. */
 function dadosDoEvento(f: FormData): EdicaoEvento {

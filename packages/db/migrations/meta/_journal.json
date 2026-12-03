@@ -99,6 +99,13 @@
       "when": 1796272387119,
       "tag": "0013_financeiro_pj_pf_metas",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796274947038,
+      "tag": "0014_crm_contrato_parcelas",
+      "breakpoints": true
     }
   ]
 }

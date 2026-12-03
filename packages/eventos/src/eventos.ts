@@ -1,12 +1,13 @@
 import { and, asc, eq, exists, gte, ilike, inArray, isNotNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '@djboss/db';
-import { caixa, categoria, deslocamento, evento, eventoEquipe, lancamento, subcategoria, usuario } from '@djboss/db/schema';
+import { caixa, categoria, deslocamento, evento, eventoEquipe, eventoParcela, lancamento, subcategoria, usuario } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, exigir, tem, type Acesso } from '@djboss/core';
 import { mesDe, somarDias, validar } from '@djboss/financeiro';
 import {
   alertasDoDia,
   comissaoCentavos,
+  comissaoPorParcela,
   esperadoDoRepasse,
   quartaDoRepasse,
   rotuloEvento,
@@ -134,9 +135,13 @@ async function referenciasFinanceiras(tx: Db) {
     .from(caixa)
     .where(and(eq(caixa.tipo, 'operacional_pj'), eq(caixa.ativo, true)));
   if (!pj) throw new Error('Cadastre o caixa Operacional PJ no Financeiro antes de confirmar shows.');
+  // Shows são sempre do caixa da empresa (PJ).
   const garantir = async (nome: string, tipo: 'receita' | 'despesa') => {
-    await tx.insert(categoria).values({ nome, tipo }).onConflictDoNothing();
-    const [c] = await tx.select().from(categoria).where(and(eq(categoria.nome, nome), eq(categoria.tipo, tipo)));
+    await tx.insert(categoria).values({ nome, tipo, escopo: 'pj' }).onConflictDoNothing();
+    const [c] = await tx
+      .select()
+      .from(categoria)
+      .where(and(eq(categoria.nome, nome), eq(categoria.tipo, tipo), eq(categoria.escopo, 'pj')));
     return c!.id;
   };
   const shows = await garantir('Shows', 'receita');
@@ -149,10 +154,13 @@ async function referenciasFinanceiras(tx: Db) {
   return { caixaId: pj.id, shows, subCache: subCache!.id, comissao };
 }
 
+const reais = (centavos: number) => (centavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
 /**
  * Mantém o cachê (receita) e a comissão (despesa) de acordo com o show.
  * Verde com cachê: cria ou atualiza. Amarelo ou cinza: cancela com motivo.
- * O que já foi repassado não muda.
+ * Com parcelas, cada parcela tem o seu cachê e a sua comissão (proporcional), no recebimento
+ * da quarta seguinte ao vencimento dela. O que já foi recebido não muda.
  */
 async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Promise<void> {
   const atuais = await tx
@@ -173,32 +181,70 @@ async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Promise<v
     return;
   }
 
+  const parcelas = await parcelasAtivas(tx, e.id);
+  if (parcelas.length) {
+    const soma = parcelas.reduce((s, p) => s + p.valorCentavos, 0);
+    if (soma !== e.cacheCentavos) {
+      throw new Error(
+        `A soma das parcelas (${reais(soma)}) não bate com o cachê (${reais(e.cacheCentavos)}). Mude o cachê junto com as parcelas.`,
+      );
+    }
+  }
+
   const ref = await referenciasFinanceiras(tx);
   const competencia = mesDe(e.data);
-  const vencimento = quartaDoRepasse(e.data);
-  const desejados = [
-    {
-      origem: 'cache' as const,
-      tipo: 'receita' as const,
-      valor: e.cacheCentavos,
-      descricao: `Cachê: ${rotuloEvento(e)}`,
-      categoriaId: ref.shows,
-      subcategoriaId: ref.subCache,
-    },
-    {
-      origem: 'comissao' as const,
-      tipo: 'despesa' as const,
-      valor: comissaoCentavos(e.cacheCentavos, e.comissaoBp),
-      descricao: `Comissão do escritório: ${rotuloEvento(e)}`,
-      categoriaId: ref.comissao,
-      subcategoriaId: null,
-    },
-  ];
+  const fatias = parcelas.length
+    ? parcelas.map((p) => ({ numero: p.numero as number | null, total: p.total as number | null, valor: p.valorCentavos, venc: p.vencimento }))
+    : [{ numero: null, total: null, valor: e.cacheCentavos, venc: e.data }];
+  const comissoes = comissaoPorParcela(e.cacheCentavos, e.comissaoBp, fatias.map((f) => f.valor));
+  const desejados = fatias
+    .flatMap((f, i) => {
+      const sufixo = f.numero ? ` (parcela ${f.numero}/${f.total})` : '';
+      const comum = { parcelaNumero: f.numero, parcelaTotal: f.total, vencimento: quartaDoRepasse(f.venc) };
+      return [
+        {
+          ...comum,
+          origem: 'cache' as const,
+          tipo: 'receita' as const,
+          valor: f.valor,
+          descricao: `Cachê${sufixo}: ${rotuloEvento(e)}`,
+          categoriaId: ref.shows,
+          subcategoriaId: ref.subCache as string | null,
+        },
+        {
+          ...comum,
+          origem: 'comissao' as const,
+          tipo: 'despesa' as const,
+          valor: comissoes[i]!,
+          descricao: `Comissão do escritório${sufixo}: ${rotuloEvento(e)}`,
+          categoriaId: ref.comissao,
+          subcategoriaId: null,
+        },
+      ];
+    })
+    .filter((d) => d.valor > 0);
+
+  // O que não está mais previsto (parcelas refeitas, à vista ↔ parcelado) é cancelado com motivo.
+  const chave = (origem: string | null, numero: number | null) => `${origem}:${numero ?? 0}`;
+  const chavesDesejadas = new Set(desejados.map((d) => chave(d.origem, d.parcelaNumero)));
+  for (const l of atuais) {
+    if (chavesDesejadas.has(chave(l.origemEvento, l.parcelaNumero))) continue;
+    if (l.status === 'pago') throw new Error(JA_REPASSADO);
+    await tx
+      .update(lancamento)
+      .set({
+        status: 'cancelado',
+        motivoCancelamento: 'Forma de pagamento do cachê refeita (parcelas).',
+        canceladoEm: new Date(),
+        canceladoPor: ator.usuarioId,
+      })
+      .where(eq(lancamento.id, l.id));
+  }
 
   for (const d of desejados) {
-    const l = atuais.find((x) => x.origemEvento === d.origem);
+    const { vencimento } = d;
+    const l = atuais.find((x) => chave(x.origemEvento, x.parcelaNumero) === chave(d.origem, d.parcelaNumero));
     if (!l) {
-      if (d.valor <= 0) continue;
       await tx.insert(lancamento).values({
         tipo: d.tipo,
         tipoDespesa: d.tipo === 'despesa' ? 'por_evento' : null,
@@ -213,6 +259,8 @@ async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Promise<v
         clienteId: d.tipo === 'receita' ? e.clienteId : null,
         eventoId: e.id,
         origemEvento: d.origem,
+        parcelaNumero: d.parcelaNumero,
+        parcelaTotal: d.parcelaTotal,
         criadoPor: ator.usuarioId,
       });
       continue;
@@ -220,12 +268,13 @@ async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Promise<v
     const mudouValorOuData = l.valorCentavos !== d.valor || l.vencimento !== vencimento || l.competencia !== competencia;
     if (l.status === 'pago' && mudouValorOuData) throw new Error(JA_REPASSADO);
     const clienteId = d.tipo === 'receita' ? e.clienteId : null;
-    if (mudouValorOuData || l.descricao !== d.descricao || l.clienteId !== clienteId) {
+    if (mudouValorOuData || l.descricao !== d.descricao || l.clienteId !== clienteId || l.parcelaTotal !== d.parcelaTotal) {
       await tx
         .update(lancamento)
         .set({
           descricao: d.descricao,
           clienteId,
+          parcelaTotal: d.parcelaTotal,
           ...(l.status !== 'pago' && { valorCentavos: d.valor, competencia, vencimento }),
           atualizadoPor: ator.usuarioId,
           atualizadoEm: new Date(),
@@ -316,6 +365,117 @@ export async function editarEvento(db: Db, a: Acesso, id: string, dados: EdicaoE
 export async function cancelarEvento(db: Db, a: Acesso, id: string, motivo: string): Promise<void> {
   if (!motivo?.trim()) throw new Error('Informe o motivo do cancelamento.');
   await editarEvento(db, a, id, { status: 'cinza', motivoCancelamento: motivo.trim() });
+}
+
+// ---------------------------------------------------------------------------
+// Parcelas do cachê (venda a prazo)
+// ---------------------------------------------------------------------------
+
+export interface ParcelaDoShow {
+  vencimento: string;
+  valorCentavos: number;
+}
+
+export const esquemaParcelas = z
+  .array(
+    z.object({
+      vencimento: data('Informe o vencimento de cada parcela.'),
+      valorCentavos: z.number('Valor da parcela inválido.').int('Valor da parcela inválido.').positive('Cada parcela precisa de valor maior que zero.'),
+    }),
+  )
+  .refine((l) => l.length === 0 || (l.length >= 2 && l.length <= 24), 'Parcelado vai de 2 a 24 parcelas.');
+
+async function parcelasAtivas(tx: Db, eventoId: string) {
+  return tx
+    .select()
+    .from(eventoParcela)
+    .where(and(eq(eventoParcela.eventoId, eventoId), eq(eventoParcela.ativo, true)))
+    .orderBy(asc(eventoParcela.numero));
+}
+
+/**
+ * Grava as parcelas (ou volta para à vista, com a lista vazia) e refaz o financeiro do show.
+ * As mesmas parcelas de novo não mudam nada; as trocadas ficam guardadas como inativas.
+ */
+async function gravarParcelas(tx: Db, ator: Acesso, e: Evento, lista: ParcelaDoShow[]): Promise<void> {
+  const novas = [...lista].sort((x, y) => x.vencimento.localeCompare(y.vencimento));
+  if (novas.length && e.cacheCentavos == null) throw new Error('Informe o cachê antes de dividir em parcelas.');
+  if (novas.length) {
+    const soma = novas.reduce((s, p) => s + p.valorCentavos, 0);
+    if (soma !== e.cacheCentavos) {
+      throw new Error(`A soma das parcelas (${reais(soma)}) precisa ser igual ao cachê (${reais(e.cacheCentavos!)}).`);
+    }
+  }
+  const atuais = await parcelasAtivas(tx, e.id);
+  const iguais =
+    atuais.length === novas.length &&
+    atuais.every((p, i) => p.vencimento === novas[i]!.vencimento && p.valorCentavos === novas[i]!.valorCentavos && p.total === novas.length);
+  if (!iguais) {
+    if (atuais.length) {
+      await tx.update(eventoParcela).set({ ativo: false }).where(and(eq(eventoParcela.eventoId, e.id), eq(eventoParcela.ativo, true)));
+    }
+    if (novas.length) {
+      await tx.insert(eventoParcela).values(
+        novas.map((p, i) => ({
+          eventoId: e.id,
+          numero: i + 1,
+          total: novas.length,
+          vencimento: p.vencimento,
+          valorCentavos: p.valorCentavos,
+          criadoPor: ator.usuarioId,
+        })),
+      );
+    }
+  }
+  await sincronizarFinanceiro(tx, ator, e);
+}
+
+/** Define as parcelas do cachê de um show. Só quem edita o Financeiro. */
+export async function definirParcelas(db: Db, a: Acesso, eventoId: string, parcelas: ParcelaDoShow[]): Promise<void> {
+  exigir(a, 'financeiro', 'editar');
+  const lista = validar(esquemaParcelas, parcelas);
+  const e = await carregarVisivel(db, a, eventoId);
+  await executarComo(db, a.usuarioId, (tx) => gravarParcelas(tx, a, e, lista));
+}
+
+/** Parcelas ativas do show (vazio = à vista). Quem não vê o cachê não vê as parcelas. */
+export async function listarParcelas(
+  db: Db,
+  a: Acesso,
+  eventoId: string,
+): Promise<{ numero: number; total: number; vencimento: string; valorCentavos: number }[]> {
+  const e = await carregarVisivel(db, a, eventoId);
+  if (!veCache(a, e)) return [];
+  return (await parcelasAtivas(db, eventoId)).map(({ numero, total, vencimento, valorCentavos }) => ({ numero, total, vencimento, valorCentavos }));
+}
+
+/**
+ * Show nascido de uma venda do CRM (origem 'crm', confirmado), com as parcelas do cachê.
+ * Roda dentro da transação de quem chama; a permissão (CRM editar e carteira) é conferida lá.
+ */
+export async function inserirEventoDeVenda(
+  tx: Db,
+  ator: Acesso,
+  dados: NovoEvento & { vendedorId: string },
+  parcelas: ParcelaDoShow[],
+): Promise<string> {
+  const d = validar(esquemaEvento, { ...dados, status: 'verde' });
+  const lista = validar(esquemaParcelas, parcelas);
+  conferir(d);
+  const [e] = await tx
+    .insert(evento)
+    .values({
+      ...d,
+      status: 'verde',
+      cacheCentavos: d.cacheCentavos ?? null,
+      prazoReserva: null,
+      motivoCancelamento: null,
+      origem: 'crm',
+      criadoPor: ator.usuarioId,
+    })
+    .returning();
+  await gravarParcelas(tx, ator, e!, lista);
+  return e!.id;
 }
 
 // ---------------------------------------------------------------------------
@@ -496,6 +656,8 @@ export interface EventoDetalhado extends EventoNaAgenda {
   comissaoBp: number;
   observacoes: string | null;
   motivoCancelamento: string | null;
+  /** 'manual', 'crm' (venda fechada no CRM) ou 'importacao'. */
+  origem: string;
   podeEditar: boolean;
   equipe: { id: string; usuarioId: string | null; nome: string; funcao: string }[];
   deslocamentos: { id: string; tipo: string; origem: string; destino: string; saida: string; chegada: string }[];
@@ -559,6 +721,7 @@ export async function obterEvento(db: Db, a: Acesso, id: string): Promise<Evento
     comissaoBp: e.comissaoBp,
     observacoes: e.observacoes,
     motivoCancelamento: e.motivoCancelamento,
+    origem: e.origem,
     podeEditar: tem(a, 'eventos', 'editar'),
     equipe: equipe.map((p) => ({ id: p.id, usuarioId: p.usuarioId, nome: p.nomeUsuario ?? p.nomeLivre ?? '', funcao: p.funcao })),
     deslocamentos: desl.map((d) => ({ id: d.id, tipo: d.tipo, origem: d.origem, destino: d.destino, saida: d.saida, chegada: d.chegada })),

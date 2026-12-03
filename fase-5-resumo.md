@@ -186,3 +186,73 @@ Situação: **pronto para validação do dono** (02/12/2026).
 - O arquivo `AGENTS.md` na pasta não é deste trabalho e não foi incluído no commit.
 
 **Próximo passo:** o dono valida o bloco C no navegador; depois vem o bloco D.
+
+## Bloco D: contrato, fechar venda, parcelas, pós-venda e reativação
+
+### O que foi feito
+
+- **Fechar venda** (na tela da negociação, botão "Fechar venda e criar o show"):
+  - Cria o show confirmado (origem CRM) no cliente da negociação, com o dono da carteira como vendedor.
+  - Liga o show à negociação, move para "Fechado" com registro no histórico e converte o hold ativo em "Virou show".
+  - Dois cliques ao mesmo tempo, ou o reenvio do formulário, devolvem o mesmo show. Nada é criado duas vezes: a negociação fica travada enquanto a venda é fechada.
+  - O botão "Fechado" saiu da troca rápida de etapa. Fechar agora é sempre pelo formulário, que cria o show junto.
+  - Depois de fechada, a negociação mostra "Ver o show" e "Ficha de produção". A ficha nasce do show na primeira vez que é aberta, já preenchida com os dados dele.
+- **Parcelas a receber** (decisão 2):
+  - "À vista" continua como antes: um cachê e uma comissão, no recebimento da quarta seguinte ao show.
+  - "Parcelado" (de 2 a 24 parcelas) cria um cachê e uma comissão por parcela.
+  - Cada parcela entra no recebimento da quarta seguinte ao vencimento dela. A comissão é proporcional; a última parcela fica com o arredondamento.
+  - A competência continua sendo o mês do show.
+  - A soma das parcelas precisa ser igual ao cachê, e a tela mostra a soma enquanto a pessoa digita. Há o botão "Dividir igual, mês a mês".
+  - Na tela do show aparecem as parcelas. Quem edita o Financeiro pode refazer a forma de pagamento, mas parcela já recebida não muda.
+  - Em Financeiro › Recebimentos, cada parcela aparece na quarta dela, com a marcação "1/3". Registrar o recebimento da quarta paga só a parcela daquela quarta.
+- **Contrato**:
+  - O dono envia o modelo .docx em Configuração › Modelo de contrato. O sistema confere o arquivo e avisa os campos que o modelo não usa.
+  - Campos: {contratante}, {data}, {cidade}, {valor}, {forma_de_pagamento} e {parcelas}. Para tabela de parcelas, há também {#lista_parcelas}…{/lista_parcelas}.
+  - Ao fechar a venda, o contrato é gerado sozinho, se houver modelo. Sem modelo, a venda fecha, o sistema avisa e nenhum contrato é gerado.
+  - "Gerar nova versão" na tela do show e da negociação. Cada geração é uma versão nova, com data e quem gerou. Ficam guardadas no show e no cliente, e nada é apagado.
+  - O contrato é baixado como .docx por um link que vale 1 minuto, sempre conferindo a carteira.
+- **Pós-venda**:
+  - Depois do show, a tela do show pede o retorno do contratante: nota de 1 a 5 (opcional) e o comentário.
+  - Ao registrar, o sistema sugere a próxima data pelo intervalo de costume da casa (mediana entre os shows). Com menos de dois shows, sugere 90 dias depois.
+  - Shows dos últimos 60 dias sem pós-venda aparecem no Painel do dia e em CRM › Reativação.
+- **Reativação** (nova aba CRM › Reativação):
+  - Lista os clientes da carteira sem contato há 6 meses ou mais (o número de meses pode ser mudado). Contato é o último show ou o último movimento de negociação.
+  - Quem nunca teve contato vem primeiro. Quem já tem show marcado fica fora.
+- **Parcerias**:
+  - Na ficha do cliente, "Marcar como parceria". A meta é de três datas por ano, com 2 a 3 meses entre elas.
+  - CRM › Reativação mostra, para cada parceria, quantas datas há no ano e a janela da próxima.
+  - O lembrete aparece no Painel do dia a partir de 15 dias antes de a janela abrir, enquanto não houver data marcada.
+- Ficha do cliente: novas seções Parceria, Contratos e Pós-venda.
+
+### Banco de dados
+
+- A migração `0014_crm_contrato_parcelas` foi aplicada no djboss-dev.
+  - Tabelas novas: modelo de contrato, contrato, parcelas do show e pós-venda. Nenhuma pode ser apagada; parcela trocada fica guardada como inativa. Todas têm auditoria e RLS.
+  - Coluna nova `cliente.parceria` (padrão: não).
+  - O índice que impedia dois cachês ativos no mesmo show passou a valer por parcela. Show à vista continua com um cachê só.
+- Correção: o show agora busca as categorias "Shows" e "Comissão do escritório" sempre no caixa PJ. Depois da separação PJ/PF, ele podia pegar uma categoria do PF com o mesmo nome.
+
+### Testes
+
+- **389 testes passando**, 30 novos:
+  - fechar venda: dois cliques ao mesmo tempo criam um show só, com as parcelas uma vez. Confirmei que o teste falha quando a proteção é retirada.
+  - fechar de novo devolve o mesmo show; parcelas que não somam o cachê não criam nada; negociação perdida não fecha;
+  - sem modelo, nenhum contrato é gerado; só o dono troca o modelo; versões 1, 2…;
+  - parcelas no recebimento de quarta: paga só a parcela da quarta e não paga duas vezes; parcela recebida não muda;
+  - comissão proporcional com arredondamento;
+  - CRM desligado: quem não tem CRM define parcelas, registra o recebimento e abre a ficha de produção de um show vindo do CRM; show criado sem CRM continua igual;
+  - carteira isolada em fechar venda, contrato, pós-venda, parceria e reativação;
+  - próxima data sugerida, situação da parceria e lista de reativação.
+- Também passaram a verificação de tipos e o build de produção.
+- Não conferido no navegador: a sessão expirou, e eu não digito senha nem código. As telas novas precisam ser vistas depois do login.
+
+### Pendências do bloco D
+
+- **Modelo de contrato** (pendência 10): até o dono enviar o .docx, nenhum contrato é gerado. A venda fecha normalmente e avisa.
+- O contrato sai em .docx. Se o dono quiser PDF, é um passo a mais (conversão).
+- Pós-venda e parcerias usam regras escolhidas por mim, que o dono pode mudar:
+  - o pós-venda fica pendente por 60 dias depois do show;
+  - o lembrete de parceria começa 15 dias antes de a janela abrir;
+  - a sugestão é de 90 dias quando há menos de dois shows.
+
+**Próximo passo:** o dono valida a Fase 5 inteira (blocos A a D) no navegador e aprova; depois vem a Fase 6.

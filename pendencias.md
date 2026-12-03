@@ -20,7 +20,7 @@
 
 9\. Identificação do colaborador de R$ 2.500 e do responsável financeiro.
 
-10\. Modelo de contrato (.docx), quando o dono tiver.
+10\. Modelo de contrato (.docx), quando o dono tiver. (03/12/2026: o sistema está pronto para recebê-lo em Configuração › Modelo de contrato. Use os campos {contratante}, {data}, {cidade}, {valor}, {forma\_de\_pagamento} e {parcelas}. Sem o modelo, a venda fecha e nenhum contrato é gerado.)
 
 11\. Parecer jurídico sobre dados da agência (contatos de contratantes e casas) antes de qualquer importação. (02/12/2026: a importação de planilha do CRM está pronta e foi testada só com planilha fictícia. A consulta de CNPJ na BrasilAPI também só foi testada com resposta simulada. Nenhum dado real entra até o parecer.)
 
@@ -43,4 +43,12 @@
 20\. "Esqueci minha senha": incluir o endereço https://<domínio>/entrar/nova-senha (e http://localhost:3000/entrar/nova-senha no desenvolvimento) em Supabase › Authentication › URL Configuration › Redirect URLs. Sem isso, o link do e-mail não volta para o app. (03/12/2026)
 
 21\. Categorias que já existiam foram todas para o caixa PJ. Se alguma for, na verdade, pessoal, criar a equivalente no PF em Financeiro › Categorias (nenhum lançamento PF usava categoria até 03/12/2026). (03/12/2026)
+
+22\. Regras do pós-venda e das parcerias, definidas por padrão até o dono decidir:
+   - o pós-venda fica pendente por 60 dias depois do show;
+   - o lembrete de parceria começa 15 dias antes da janela de 2 a 3 meses;
+   - sem histórico (menos de dois shows), a próxima data sugerida é 90 dias depois.
+   (03/12/2026)
+
+23\. Contrato em .docx ou também em PDF? Hoje sai em .docx (editável). (03/12/2026)
 

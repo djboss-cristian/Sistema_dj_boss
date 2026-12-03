@@ -10,6 +10,8 @@ import {
   listarEtiquetas,
   negociacoesDoCliente,
   obterFicha,
+  contratosDoCliente,
+  posVendasDoCliente,
   pessoasComCarteira,
 } from '@djboss/crm';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
@@ -28,6 +30,7 @@ import {
   transferirCarteiraAcao,
 } from '../acoes';
 import { BarraCompletude, Etiqueta } from '../componentes';
+import { marcarParceriaAcao } from '../acoes-venda';
 
 export const metadata: Metadata = { title: 'Cliente' };
 
@@ -39,10 +42,12 @@ export default async function PaginaCliente({ params }: { params: Promise<{ id: 
   const c = f.cliente;
   const admin = ehAdministrador(acesso);
   const editar = f.podeEditar;
-  const [grupos, pessoas, negociacoes] = await Promise.all([
+  const [grupos, pessoas, negociacoes, contratos, posVendas] = await Promise.all([
     editar ? listarEtiquetas(db(), acesso) : Promise.resolve([]),
     admin ? pessoasComCarteira(db(), acesso) : Promise.resolve([]),
     negociacoesDoCliente(db(), acesso, id),
+    contratosDoCliente(db(), acesso, id),
+    posVendasDoCliente(db(), acesso, id),
   ]);
   const marcadas = new Set(f.etiquetas.map((e) => e.id));
   const local = [c.endereco, c.cidade && `${c.cidade}${c.uf ? `/${c.uf}` : ''}`].filter(Boolean).join(', ');
@@ -288,6 +293,67 @@ export default async function PaginaCliente({ params }: { params: Promise<{ id: 
             )}
             {f.ultimoShow && <p className="mt-3 text-sm">Último show confirmado: {dataBR(f.ultimoShow)}</p>}
           </section>
+
+          <section className="painel" aria-labelledby="t-parceria">
+            <h2 id="t-parceria" className="text-lg font-bold">
+              Parceria
+            </h2>
+            <p className="ajuda">Casa parceira: meta de três datas por ano, com 2 a 3 meses entre elas. Aparece em CRM › Reativação.</p>
+            <p className="mt-2 font-semibold">{c.parceria ? 'É parceria' : 'Não é parceria'}</p>
+            {editar && (
+              <Formulario
+                acao={marcarParceriaAcao}
+                rotulo={c.parceria ? 'Deixar de ser parceria' : 'Marcar como parceria'}
+                rotuloEnviando="Salvando…"
+                variante="secundario"
+                limparAoSalvar={false}
+                className="mt-2 grid gap-2"
+              >
+                <input type="hidden" name="clienteId" value={c.id} />
+                <input type="hidden" name="parceria" value={c.parceria ? 'nao' : 'sim'} />
+              </Formulario>
+            )}
+          </section>
+
+          <section className="painel" aria-labelledby="t-contratos">
+            <h2 id="t-contratos" className="text-lg font-bold">
+              Contratos
+            </h2>
+            {contratos.length === 0 ? (
+              <p className="mt-1 text-sm text-texto-suave">Nenhum contrato gerado.</p>
+            ) : (
+              <ul className="mt-2 grid gap-2">
+                {contratos.map((k) => (
+                  <li key={k.id} className="border-t border-borda pt-2">
+                    <a href={`/crm/contrato/${k.id}`} className="font-semibold underline">
+                      {k.showNome} · versão {k.versao}
+                    </a>
+                    <span className="block text-sm text-texto-suave">Show em {dataBR(k.showData)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {posVendas.length > 0 && (
+            <section className="painel" aria-labelledby="t-retornos">
+              <h2 id="t-retornos" className="text-lg font-bold">
+                Pós-venda
+              </h2>
+              <ul className="mt-2 grid gap-2">
+                {posVendas.map((p) => (
+                  <li key={p.id} className="border-t border-borda pt-2">
+                    <Link href={`/eventos/${p.eventoId}`} className="font-semibold underline">
+                      {p.showNome} · {dataBR(p.showData)}
+                    </Link>
+                    {p.nota != null && <span className="block text-sm">Nota {p.nota} de 5</span>}
+                    <p className="text-sm">{p.feedback}</p>
+                    {p.proximaDataSugerida && <p className="text-sm text-texto-suave">Próxima data sugerida: {dataBR(p.proximaDataSugerida)}</p>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {local && (
             <section className="painel" aria-label="Como chegar">

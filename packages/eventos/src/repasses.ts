@@ -11,6 +11,8 @@ export interface ShowDoRepasse {
   nome: string;
   data: string;
   rotulo: string;
+  /** Venda parcelada: "2/3". À vista: null. */
+  parcela: string | null;
   cacheCentavos: number;
   comissaoCentavos: number;
   esperadoCentavos: number;
@@ -22,7 +24,10 @@ export interface QuartaDeRepasse {
   esperadoCentavos: number;
 }
 
-/** Cachês ainda não repassados, agrupados pela quarta em que a agência deve depositar. */
+/**
+ * Cachês ainda não recebidos, agrupados pela quarta em que a agência deve depositar.
+ * Show parcelado aparece uma vez por parcela, na quarta de cada uma.
+ */
 export async function quartasDeRepasse(db: Db, a: Acesso): Promise<QuartaDeRepasse[]> {
   exigir(a, 'financeiro', 'ver');
   const linhas = await db
@@ -30,24 +35,31 @@ export async function quartasDeRepasse(db: Db, a: Acesso): Promise<QuartaDeRepas
     .from(lancamento)
     .innerJoin(evento, eq(evento.id, lancamento.eventoId))
     .where(and(isNotNull(lancamento.origemEvento), eq(lancamento.status, 'previsto')))
-    .orderBy(asc(lancamento.vencimento), asc(evento.data), asc(evento.inicio));
+    .orderBy(asc(lancamento.vencimento), asc(evento.data), asc(evento.inicio), asc(lancamento.parcelaNumero));
 
   const shows = new Map<string, ShowDoRepasse & { quarta: string }>();
   for (const { l, e } of linhas) {
-    const s = shows.get(e.id) ?? {
+    const chave = `${e.id}|${l.vencimento}`;
+    const s = shows.get(chave) ?? {
       eventoId: e.id,
       nome: e.nome,
       data: e.data,
       rotulo: rotuloEvento(e),
+      parcela: null,
       quarta: l.vencimento,
       cacheCentavos: 0,
       comissaoCentavos: 0,
       esperadoCentavos: 0,
     };
-    if (l.origemEvento === 'cache') s.cacheCentavos += l.valorCentavos ?? 0;
-    else s.comissaoCentavos += l.valorCentavos ?? 0;
+    if (l.origemEvento === 'cache') {
+      s.cacheCentavos += l.valorCentavos ?? 0;
+      if (l.parcelaNumero) {
+        const n = `${l.parcelaNumero}/${l.parcelaTotal}`;
+        s.parcela = s.parcela ? `${s.parcela}, ${n}` : n;
+      }
+    } else s.comissaoCentavos += l.valorCentavos ?? 0;
     s.esperadoCentavos = s.cacheCentavos - s.comissaoCentavos;
-    shows.set(e.id, s);
+    shows.set(chave, s);
   }
 
   const quartas = new Map<string, QuartaDeRepasse>();
@@ -109,15 +121,28 @@ export async function registrarRepasse(
       .where(and(inArray(lancamento.eventoId, ids), isNotNull(lancamento.origemEvento), ne(lancamento.status, 'cancelado')));
 
     let esperado = 0;
+    const pagar: string[] = [];
     for (const id of ids) {
       const e = eventos.find((x) => x.id === id);
       if (!e) throw new Error('Show não encontrado.');
       const doShow = ls.filter((l) => l.eventoId === id);
-      if (doShow.some((l) => l.status === 'pago')) throw new Error(`O show ${rotuloEvento(e)} já tem recebimento registrado.`);
-      const cache = doShow.find((l) => l.origemEvento === 'cache');
-      if (!cache) throw new Error(`O show ${rotuloEvento(e)} está sem cachê previsto (só show confirmado tem recebimento).`);
-      const comissao = doShow.find((l) => l.origemEvento === 'comissao');
-      esperado += (cache.valorCentavos ?? 0) - (comissao?.valorCentavos ?? 0);
+      const previstos = doShow.filter((l) => l.status === 'previsto');
+      const ehCache = (l: (typeof ls)[number]) => l.origemEvento === 'cache';
+      // A parcela desta quarta; se não houver, a mais antiga ainda em aberto (depósito atrasado ou adiantado).
+      let escolhidos = previstos.filter((l) => l.vencimento === d.quarta);
+      if (!escolhidos.some(ehCache)) {
+        const jaPagoNaQuarta = doShow.some((l) => ehCache(l) && l.status === 'pago' && l.vencimento === d.quarta);
+        const abertos = previstos.filter(ehCache).sort((x, y) => x.vencimento.localeCompare(y.vencimento));
+        if (jaPagoNaQuarta || (!abertos.length && doShow.some((l) => l.status === 'pago'))) {
+          throw new Error(`O show ${rotuloEvento(e)} já tem recebimento registrado.`);
+        }
+        if (!abertos.length) throw new Error(`O show ${rotuloEvento(e)} está sem cachê previsto (só show confirmado tem recebimento).`);
+        escolhidos = previstos.filter((l) => l.vencimento === abertos[0]!.vencimento);
+      }
+      for (const l of escolhidos) {
+        esperado += (ehCache(l) ? 1 : -1) * (l.valorCentavos ?? 0);
+        pagar.push(l.id);
+      }
     }
     if (esperado <= 0) throw new Error('O valor esperado deste recebimento é zero.');
 
@@ -144,7 +169,7 @@ export async function registrarRepasse(
         atualizadoPor: a.usuarioId,
         atualizadoEm: new Date(),
       })
-      .where(inArray(lancamento.id, ls.map((l) => l.id)));
+      .where(inArray(lancamento.id, pagar));
     return { id: r!.id, esperadoCentavos: esperado, diferencaCentavos: d.valorRecebidoCentavos - esperado };
   });
 }

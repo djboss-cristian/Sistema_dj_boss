@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { tem } from '@djboss/core';
 import { contratanteDoShow, opcoesDeCliente } from '@djboss/crm';
 import {
+  listarParcelas,
   margemDoEvento,
   NOMES_DESLOCAMENTO,
   obterEvento,
@@ -24,12 +25,17 @@ import {
   adicionarDeslocamentoAcao,
   adicionarEquipeAcao,
   cancelarEventoAcao,
+  definirParcelasAcao,
   editarEventoAcao,
   removerDeslocamentoAcao,
   removerEquipeAcao,
 } from '../acoes';
+import { CamposPagamento } from '../../crm/negociacao/[id]/pagamento';
+import { VendaDoShow } from '../../crm/venda-do-show';
 import { CamposEvento } from '../campos-evento';
 import { horario, SeloEvento } from '../componentes';
+
+const reaisCampo = (c: number) => (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export const metadata: Metadata = { title: 'Show' };
 
@@ -56,6 +62,7 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
   const verCache = e.cacheCentavos != null || veTodosOsShows(acesso) || e.vendedorId === acesso.usuarioId;
   const verFicha = await podeVerFicha(db(), acesso, id);
   const contratante = await contratanteDoShow(db(), acesso, e.clienteId);
+  const parcelas = await listarParcelas(db(), acesso, id);
   let clientes = editar && tem(acesso, 'crm', 'ver') ? await opcoesDeCliente(db(), acesso) : undefined;
   // Cliente de outra carteira já ligado ao show: continua na lista para não ser apagado ao salvar.
   if (clientes && e.clienteId && contratante && !clientes.some((c) => c.id === e.clienteId)) {
@@ -81,6 +88,8 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
     ]);
   } else if (e.contratante) dados.push(['Contratante', e.contratante]);
   if (e.cacheCentavos != null) dados.push(['Cachê', <Valor key="c" centavos={e.cacheCentavos} />]);
+  if (parcelas.length) dados.push(['Pagamento', `Parcelado em ${parcelas.length} vezes`]);
+  if (e.origem === 'crm') dados.push(['Origem', 'Venda fechada no CRM']);
   if (vendedor) dados.push(['Quem fechou', vendedor]);
   if (e.status === 'amarelo' && e.prazoReserva) {
     dados.push(['Prazo da reserva', <span key="p" className={e.prazoReserva < hoje ? 'text-vermelho' : ''}>{dataBR(e.prazoReserva)}{e.prazoReserva < hoje ? ' (vencido)' : ''}</span>]);
@@ -229,14 +238,47 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                     <dd className="font-semibold"><Valor centavos={e.financeiro.comissaoCentavos} sinal="-" /></dd>
                   </div>
                   <div>
-                    <dt className="text-sm text-texto-suave">Esperado no recebimento</dt>
+                    <dt className="text-sm text-texto-suave">{parcelas.length ? 'Esperado (todas as parcelas)' : 'Esperado no recebimento'}</dt>
                     <dd className="font-semibold"><Valor centavos={e.financeiro.esperadoCentavos} /></dd>
                   </div>
-                  <div>
-                    <dt className="text-sm text-texto-suave">Quarta do recebimento</dt>
-                    <dd className="font-semibold">{dataBR(e.financeiro.quartaRepasse)}</dd>
-                  </div>
+                  {!parcelas.length && (
+                    <div>
+                      <dt className="text-sm text-texto-suave">Quarta do recebimento</dt>
+                      <dd className="font-semibold">{dataBR(e.financeiro.quartaRepasse)}</dd>
+                    </div>
+                  )}
                 </dl>
+              )}
+              {parcelas.length > 0 && (
+                <>
+                  <h3 className="mt-5 text-base font-bold">Parcelas do cachê</h3>
+                  <p className="ajuda">Cada parcela entra no recebimento da quarta seguinte ao vencimento, com a comissão proporcional.</p>
+                  <ol className="mt-2 divide-y divide-borda">
+                    {parcelas.map((p) => (
+                      <li key={p.numero} className="flex flex-wrap justify-between gap-2 py-2">
+                        <span>
+                          {p.numero}ª de {p.total} · vence {dataBR(p.vencimento)}
+                        </span>
+                        <Valor centavos={p.valorCentavos} className="font-semibold" />
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              )}
+              {tem(acesso, 'financeiro', 'editar') && aberto && e.cacheCentavos != null && (
+                <details className="mt-3">
+                  <summary className="cursor-pointer font-semibold">Forma de pagamento do cachê</summary>
+                  <p className="ajuda mt-2">Para mudar o valor do cachê de um show parcelado, volte para à vista, corrija o cachê e divida de novo. Parcela já recebida não muda.</p>
+                  <Formulario acao={definirParcelasAcao} rotulo="Salvar forma de pagamento" limparAoSalvar={false} className="mt-3 grid gap-4">
+                    <input type="hidden" name="eventoId" value={e.id} />
+                    <CamposPagamento
+                      cacheFixo
+                      cacheInicial={reaisCampo(e.cacheCentavos)}
+                      dataInicial={e.data}
+                      parcelasIniciais={parcelas.map((p) => ({ vencimento: p.vencimento, valor: reaisCampo(p.valorCentavos) }))}
+                    />
+                  </Formulario>
+                </details>
               )}
               {e.status === 'amarelo' && <p className="ajuda mt-2">Reserva não gera receita: o cachê entra no financeiro quando o show for confirmado.</p>}
 
@@ -309,6 +351,8 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
               )}
             </section>
           )}
+
+          <VendaDoShow acesso={acesso} eventoId={e.id} />
         </div>
 
         {editar && (

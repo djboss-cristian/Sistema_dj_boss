@@ -35,6 +35,21 @@ export function comissaoCentavos(cacheCentavos: number, comissaoBp: number): num
   return Math.floor((cacheCentavos * comissaoBp + 5000) / 10000);
 }
 
+/**
+ * Comissão de cada parcela, na proporção do valor dela no cachê. A soma é sempre a comissão
+ * do cachê inteiro: a última parcela fica com o arredondamento.
+ */
+export function comissaoPorParcela(cacheCentavos: number, comissaoBp: number, parcelas: number[]): number[] {
+  const total = comissaoCentavos(cacheCentavos, comissaoBp);
+  let usado = 0;
+  return parcelas.map((valor, i) => {
+    if (i === parcelas.length - 1) return total - usado;
+    const parte = Math.floor((total * valor) / cacheCentavos);
+    usado += parte;
+    return parte;
+  });
+}
+
 /** O que a agência deposita: cachê − comissão. */
 export function esperadoDoRepasse(cacheCentavos: number, comissaoBp: number): number {
   return cacheCentavos - comissaoCentavos(cacheCentavos, comissaoBp);

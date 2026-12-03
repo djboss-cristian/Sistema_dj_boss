@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { aparelhosRecentes, dataHora, tem } from '@djboss/core';
-import { alertasDoCrm } from '@djboss/crm';
+import { alertasDoCrm, lembretesDoCrm } from '@djboss/crm';
 import { alertasDeRepasse, podeVerAgenda, resumoDeEventos } from '@djboss/eventos';
 import {
   formatarReais,
@@ -36,7 +36,7 @@ export default async function PainelDoDia() {
   const primeiroNome = acesso.nome.split(' ')[0];
   const verFinanceiro = tem(acesso, 'financeiro', 'ver');
   const hoje = hojeEmSaoPaulo();
-  const [caixas, quadro, shows, alertasRepasse, crm] = await Promise.all([
+  const [caixas, quadro, shows, alertasRepasse, crm, lembretes] = await Promise.all([
     verFinanceiro
       ? Promise.all(
           (['pj', 'pf'] as const).map(async (escopo) => {
@@ -53,6 +53,7 @@ export default async function PainelDoDia() {
     podeVerAgenda(acesso) ? resumoDeEventos(db(), acesso, hoje) : null,
     alertasDeRepasse(db(), acesso, hoje),
     tem(acesso, 'crm', 'ver') ? alertasDoCrm(db(), acesso, { hoje }) : null,
+    lembretesDoCrm(db(), acesso, hoje),
   ]);
 
   return (
@@ -207,6 +208,40 @@ export default async function PainelDoDia() {
             </section>
           )}
         </div>
+      )}
+
+      {(lembretes.posVenda.length > 0 || lembretes.parcerias.length > 0) && (
+        <section className="painel mt-4" aria-label="Pós-venda e parcerias">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-xl font-bold">Pós-venda e parcerias</h2>
+            <Link href="/crm/reativacao" className="text-sm font-semibold text-texto-suave hover:underline">
+              Reativação ›
+            </Link>
+          </div>
+          <ul className="mt-2 divide-y divide-borda">
+            {lembretes.posVenda.map((p) => (
+              <li key={p.eventoId}>
+                <Link href={`/eventos/${p.eventoId}#t-posvenda`} className="block py-2 hover:underline">
+                  <span className="font-semibold">Pós-venda: {p.clienteNome}</span>
+                  <span className="block text-sm text-texto-suave">
+                    {p.nome} · show em {diaMes(p.data)}
+                  </span>
+                </Link>
+              </li>
+            ))}
+            {lembretes.parcerias.map((p) => (
+              <li key={p.clienteId}>
+                <Link href={`/crm/${p.clienteId}`} className="block py-2 hover:underline">
+                  <span className="font-semibold">Parceria: {p.nome}</span>
+                  <span className="block text-sm text-texto-suave">
+                    {p.situacao.datasNoAno} de 3 datas em {p.situacao.ano}
+                    {p.situacao.janela ? ` · próxima entre ${diaMes(p.situacao.janela.de)} e ${diaMes(p.situacao.janela.ate)}` : ' · marcar a primeira data'}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </>
   );

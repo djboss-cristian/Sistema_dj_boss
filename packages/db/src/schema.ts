@@ -235,6 +235,8 @@ export const cliente = pgTable(
     observacoes: text('observacoes'),
     /** Veio da importação de planilha só com nome e telefone. */
     cadastroIncompleto: boolean('cadastro_incompleto').notNull().default(false),
+    /** Casa parceira: meta de três datas por ano, com 2 a 3 meses entre elas (bloco D). */
+    parceria: boolean('parceria').notNull().default(false),
     atualizadoPor: uuid('atualizado_por').references(() => usuario.id),
     atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
   },
@@ -657,9 +659,9 @@ export const lancamento = pgTable(
       .on(t.despesaModeloId, t.competencia)
       .where(sql`${t.despesaModeloId} is not null`),
     check('lancamento_origem_evento', sql`${t.origemEvento} is null or ${t.eventoId} is not null`),
-    /** Cada show gera no máximo um cachê e uma comissão ativos. */
-    uniqueIndex('lancamento_evento_origem')
-      .on(t.eventoId, t.origemEvento)
+    /** Cada show gera no máximo um cachê e uma comissão ativos por parcela (sem parcela = 0). */
+    uniqueIndex('lancamento_evento_origem_parcela')
+      .on(t.eventoId, t.origemEvento, sql`coalesce(${t.parcelaNumero}, 0)`)
       .where(sql`${t.origemEvento} is not null and ${t.status} <> 'cancelado'`),
     index('lancamento_evento').on(t.eventoId),
     index('lancamento_vencimento').on(t.vencimento),
@@ -1087,5 +1089,85 @@ export const transacaoBancaria = pgTable(
     unique('transacao_bancaria_origem').on(t.provedor, t.idExterno),
     check('transacao_valor', sql`${t.valorCentavos} <> 0`),
     index('transacao_bancaria_data').on(t.data),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// CRM (Fase 5, bloco D): contrato, parcelas e pós-venda
+// ---------------------------------------------------------------------------
+
+/** Modelo de contrato (.docx) enviado pelo dono. Só um fica ativo; os anteriores ficam guardados. */
+export const modeloContrato = pgTable(
+  'modelo_contrato',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nomeArquivo: text('nome_arquivo').notNull(),
+    /** Endereço interno no armazenamento privado. */
+    caminho: text('caminho').notNull().unique(),
+    tamanhoBytes: integer('tamanho_bytes').notNull(),
+    ativo: boolean('ativo').notNull().default(true),
+    enviadoPor: uuid('enviado_por').notNull().references(() => usuario.id),
+    enviadoEm: criadoEm('enviado_em'),
+  },
+  (t) => [uniqueIndex('modelo_contrato_um_ativo').on(t.ativo).where(sql`${t.ativo}`)],
+);
+
+/** Contrato gerado para um show: cada nova geração é uma nova versão (nada é apagado). */
+export const contrato = pgTable(
+  'contrato',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventoId: uuid('evento_id').notNull().references(() => evento.id),
+    negociacaoId: uuid('negociacao_id').references(() => negociacao.id),
+    clienteId: uuid('cliente_id').references(() => cliente.id),
+    modeloId: uuid('modelo_id').notNull().references(() => modeloContrato.id),
+    versao: integer('versao').notNull(),
+    caminho: text('caminho').notNull().unique(),
+    nomeArquivo: text('nome_arquivo').notNull(),
+    geradoPor: uuid('gerado_por').notNull().references(() => usuario.id),
+    geradoEm: criadoEm('gerado_em'),
+  },
+  (t) => [unique('contrato_evento_versao').on(t.eventoId, t.versao), index('contrato_cliente').on(t.clienteId)],
+);
+
+/** Parcelas do cachê de um show vendido a prazo. A soma é o cachê. */
+export const eventoParcela = pgTable(
+  'evento_parcela',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventoId: uuid('evento_id').notNull().references(() => evento.id),
+    numero: integer('numero').notNull(),
+    total: integer('total').notNull(),
+    vencimento: date('vencimento', { mode: 'string' }).notNull(),
+    valorCentavos: centavos('valor_centavos').notNull(),
+    /** Parcelas substituídas ficam guardadas como inativas (nada é apagado). */
+    ativo: boolean('ativo').notNull().default(true),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    uniqueIndex('evento_parcela_numero').on(t.eventoId, t.numero).where(sql`${t.ativo}`),
+    check('evento_parcela_valor', sql`${t.valorCentavos} > 0`),
+    check('evento_parcela_ordem', sql`${t.numero} between 1 and ${t.total} and ${t.total} between 2 and 24`),
+  ],
+);
+
+/** Pós-venda: retorno do contratante depois do show. Um por show. */
+export const posVenda = pgTable(
+  'pos_venda',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventoId: uuid('evento_id').notNull().unique().references(() => evento.id),
+    clienteId: uuid('cliente_id').references(() => cliente.id),
+    /** De 1 a 5, opcional. */
+    nota: integer('nota'),
+    feedback: text('feedback').notNull(),
+    proximaDataSugerida: date('proxima_data_sugerida', { mode: 'string' }),
+    registradoPor: uuid('registrado_por').notNull().references(() => usuario.id),
+    registradoEm: criadoEm('registrado_em'),
+  },
+  (t) => [
+    check('pos_venda_nota', sql`${t.nota} is null or ${t.nota} between 1 and 5`),
+    check('pos_venda_feedback', sql`length(trim(${t.feedback})) > 0`),
   ],
 );

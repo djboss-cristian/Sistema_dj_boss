@@ -9,3 +9,5 @@ export * from './leads';
 export * from './localizacao';
 export * from './filtros';
 export * from './dobras';
+export * from './contrato';
+export * from './venda';
