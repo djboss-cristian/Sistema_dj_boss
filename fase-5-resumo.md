@@ -1,5 +1,7 @@
 # Fase 5: CRM, contratos e simulador
 
+Status: **aprovada pelo dono em 03/12/2026** (blocos A a D). Pendências 10, 22 e 23 seguem abertas em `pendencias.md`.
+
 Plano aprovado em `plano-fase-5.md`, dividido em quatro blocos. O dono valida cada bloco no navegador antes do próximo.
 
 ## Bloco A: ficha do cliente, carteira, etiquetas e importação
@@ -255,4 +257,4 @@ Situação: **pronto para validação do dono** (02/12/2026).
   - o lembrete de parceria começa 15 dias antes de a janela abrir;
   - a sugestão é de 90 dias quando há menos de dois shows.
 
-**Próximo passo:** o dono valida a Fase 5 inteira (blocos A a D) no navegador e aprova; depois vem a Fase 6.
+**Próximo passo:** Fase 5 aprovada em 03/12/2026. Segue a Fase 6 (importações).
