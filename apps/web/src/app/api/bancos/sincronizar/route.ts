@@ -10,12 +10,24 @@ import { db } from '@/lib/db';
  * Cada busca roda em nome de quem criou a conexão e precisa que essa pessoa ainda edite o Financeiro.
  * Autorização vencida fica pausada (não busca) até alguém renovar em Bancos.
  * A resposta traz só contagens: nenhum movimento sai por aqui.
+ * Rate limit: máximo 1 execução por minuto por segredo (evita abuso se segredo vazar).
  */
+const cronRateLimit = new Map<string, number>();
+
 async function sincronizar(req: Request) {
   const segredo = process.env.CRON_SECRET;
-  if (!segredo || req.headers.get('authorization') !== `Bearer ${segredo}`) {
+  const auth = req.headers.get('authorization');
+  if (!segredo || auth !== `Bearer ${segredo}`) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
+
+  // Rate limit simples: 1 execução por minuto por segredo
+  const agora = Date.now();
+  const ultima = cronRateLimit.get(segredo) ?? 0;
+  if (agora - ultima < 60_000) {
+    return NextResponse.json({ ok: false, erro: 'Rate limit: aguarde 1 minuto entre execuções.' }, { status: 429 });
+  }
+  cronRateLimit.set(segredo, agora);
   const hoje = hojeEmSaoPaulo();
   const r = { buscadas: 0, novas: 0, pausadas: 0, comErro: 0, semPermissao: 0 };
   for (const c of await conexoesAutomaticas(db())) {

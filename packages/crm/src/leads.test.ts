@@ -49,15 +49,28 @@ describe('formulário público de lead', () => {
   });
 
   it('limite por origem: o 6º envio na mesma hora é recusado', async () => {
-    for (let i = 0; i < 5; i++) await receberLead(db, { ...LEAD, whatsapp: `(44) 99999-01${10 + i}` }, { chave: 'ip-d', agora });
-    expect(await mensagemDeErro(receberLead(db, { ...LEAD, whatsapp: '(44) 99999-0199' }, { chave: 'ip-d', agora }))).toMatch(/muitos envios/i);
+    // Um envio a cada 2 minutos, para não esbarrar no limite por minuto.
+    const aos = (min: number) => new Date(agora.getTime() + min * 60_000);
+    for (let i = 0; i < 5; i++) await receberLead(db, { ...LEAD, whatsapp: `(44) 99999-01${10 + i}` }, { chave: 'ip-d', agora: aos(i * 2) });
+    expect(await mensagemDeErro(receberLead(db, { ...LEAD, whatsapp: '(44) 99999-0199' }, { chave: 'ip-d', agora: aos(12) }))).toMatch(/muitos envios/i);
     await receberLead(db, { ...LEAD, whatsapp: '(44) 99999-0198' }, { chave: 'ip-d', agora: new Date('2027-03-01T16:30:00Z') });
   });
 
+  it('limite por minuto: o 3º envio da mesma origem no mesmo minuto é recusado', async () => {
+    const t = new Date('2027-03-02T10:00:00Z');
+    const chave = chaveDeEnvio('203.0.113.9', '2027-03-02');
+    await receberLead(db, { ...LEAD, whatsapp: '(44) 99999-0301' }, { chave, agora: t });
+    await receberLead(db, { ...LEAD, whatsapp: '(44) 99999-0302' }, { chave, agora: new Date(t.getTime() + 10_000) });
+    expect(
+      await mensagemDeErro(receberLead(db, { ...LEAD, whatsapp: '(44) 99999-0303' }, { chave, agora: new Date(t.getTime() + 20_000) })),
+    ).toMatch(/muitos envios/i);
+    await receberLead(db, { ...LEAD, whatsapp: '(44) 99999-0304' }, { chave, agora: new Date(t.getTime() + 90_000) });
+  });
+
   it('valida nome, cidade e WhatsApp com mensagem simples', async () => {
-    expect(await mensagemDeErro(receberLead(db, { ...LEAD, nome: '' }, { chave: 'ip-e', agora }))).toMatch(/nome/i);
-    expect(await mensagemDeErro(receberLead(db, { ...LEAD, whatsapp: '123' }, { chave: 'ip-e', agora }))).toMatch(/telefone inválido/i);
-    expect(await mensagemDeErro(receberLead(db, { ...LEAD, dataDesejada: '2020-01-01' }, { chave: 'ip-e', agora }))).toMatch(/data/i);
+    expect(await mensagemDeErro(receberLead(db, { ...LEAD, nome: '' }, { chave: 'ip-e1', agora }))).toMatch(/nome/i);
+    expect(await mensagemDeErro(receberLead(db, { ...LEAD, whatsapp: '123' }, { chave: 'ip-e2', agora }))).toMatch(/telefone inválido/i);
+    expect(await mensagemDeErro(receberLead(db, { ...LEAD, dataDesejada: '2020-01-01' }, { chave: 'ip-e3', agora }))).toMatch(/data/i);
   });
 
   it('a chave de envio não guarda o IP: resumo que muda a cada dia', () => {

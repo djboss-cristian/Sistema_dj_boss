@@ -10,12 +10,24 @@ import { db } from '@/lib/db';
  * Chamada: GET ou POST com o cabeçalho "Authorization: Bearer <CRON_SECRET>".
  * Precisa de VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY e VAPID_SUBJECT (gere com: npx web-push generate-vapid-keys).
  * Cada aviso sai uma vez por pessoa e por dia, mesmo se a rotina rodar de novo.
+ * Rate limit: máximo 1 execução por minuto por segredo (evita abuso se segredo vazar).
  */
+const cronRateLimit = new Map<string, number>();
+
 async function enviar(req: Request) {
   const segredo = process.env.CRON_SECRET;
-  if (!segredo || req.headers.get('authorization') !== `Bearer ${segredo}`) {
+  const auth = req.headers.get('authorization');
+  if (!segredo || auth !== `Bearer ${segredo}`) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
+
+  // Rate limit simples: 1 execução por minuto por segredo
+  const agora = Date.now();
+  const ultima = cronRateLimit.get(segredo) ?? 0;
+  if (agora - ultima < 60_000) {
+    return NextResponse.json({ ok: false, erro: 'Rate limit: aguarde 1 minuto entre execuções.' }, { status: 429 });
+  }
+  cronRateLimit.set(segredo, agora);
   const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env;
   if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY || !VAPID_SUBJECT) {
     return NextResponse.json({ ok: false, erro: 'Chaves VAPID não configuradas.' }, { status: 503 });

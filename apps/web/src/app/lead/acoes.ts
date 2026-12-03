@@ -5,10 +5,11 @@ import { hojeEmSaoPaulo } from '@djboss/financeiro';
 import { db } from '@/lib/db';
 import { rodar, texto, type Resultado } from '@/lib/acao';
 
-/** Formulário público: não exige login. O IP só entra como resumo (hash) com o dia, para o limite de envios. */
+/** Formulário público: não exige login. O IP só entra como resumo (hash) com o dia, para os limites de envio. */
 export async function enviarLeadAcao(_: Resultado, f: FormData): Promise<Resultado> {
   const h = await headers();
   const ip = h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip')?.trim() || 'sem-ip';
+  const hoje = hojeEmSaoPaulo();
   return rodar(async () => {
     await receberLead(
       db(),
@@ -21,7 +22,7 @@ export async function enviarLeadAcao(_: Resultado, f: FormData): Promise<Resulta
         whatsapp: texto(f, 'whatsapp'),
         site: texto(f, 'site'),
       },
-      { chave: chaveDeEnvio(ip, hojeEmSaoPaulo()) },
+      { chave: chaveDeEnvio(ip, hoje) },
     );
     return 'Recebido! Vamos chamar você no WhatsApp para conversar sobre a data.';
   });

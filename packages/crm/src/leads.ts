@@ -1,7 +1,8 @@
 /**
  * Formulário público de lead (link da bio e do site). Cria o lead já estruturado:
  * cliente (cadastro incompleto) na carteira do dono e a negociação na etapa "lead".
- * Proteção contra envio em massa: campo isca, limite por origem e limite diário geral.
+ * Proteção contra envio em massa: campo isca, limite por origem (por minuto e por hora),
+ * limite diário geral e validação estrita.
  */
 import { createHash } from 'node:crypto';
 import { and, asc, count, eq, gte } from 'drizzle-orm';
@@ -12,6 +13,8 @@ import { executarComo, normalizarTelefone } from '@djboss/core';
 
 export const LIMITE_POR_HORA = 5;
 export const LIMITE_POR_DIA = 200;
+// Janela adicional: máximo 2 envios por minuto da mesma origem (anti-burst)
+export const LIMITE_POR_MINUTO = 2;
 const UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ');
 const ERRO_LIMITE = 'Muitos envios em pouco tempo. Tente de novo mais tarde ou chame no WhatsApp.';
 
@@ -69,6 +72,7 @@ const esquema = (hoje: string) =>
 
 export async function receberLead(db: Db, dados: DadosLead, opcoes: { chave: string; agora?: Date }): Promise<void> {
   const agora = opcoes.agora ?? new Date();
+  const umMinuto = new Date(agora.getTime() - 60_000);
   const umaHora = new Date(agora.getTime() - 3_600_000);
   const umDia = new Date(agora.getTime() - 86_400_000);
   const [{ n: daOrigem }] = (await db
@@ -77,6 +81,14 @@ export async function receberLead(db: Db, dados: DadosLead, opcoes: { chave: str
     .where(and(eq(envioPublico.chave, opcoes.chave), gte(envioPublico.criadoEm, umaHora)))) as [{ n: number }];
   const [{ n: doDia }] = (await db.select({ n: count() }).from(envioPublico).where(gte(envioPublico.criadoEm, umDia))) as [{ n: number }];
   if (daOrigem >= LIMITE_POR_HORA || doDia >= LIMITE_POR_DIA) throw new Error(ERRO_LIMITE);
+
+  // Anti-rajada: no máximo 2 envios por minuto da mesma origem.
+  const [{ n: doMinuto }] = (await db
+    .select({ n: count() })
+    .from(envioPublico)
+    .where(and(eq(envioPublico.chave, opcoes.chave), gte(envioPublico.criadoEm, umMinuto)))) as [{ n: number }];
+  if (doMinuto >= LIMITE_POR_MINUTO) throw new Error(ERRO_LIMITE);
+
   await db.insert(envioPublico).values({ chave: opcoes.chave, criadoEm: agora });
 
   // Robô: responde como se tivesse dado certo, sem gravar nada.
