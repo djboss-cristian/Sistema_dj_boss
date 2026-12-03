@@ -7,6 +7,7 @@ import { db } from '@/lib/db';
 import { dataBR, mesCurto } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
 import { Valor } from '../../financeiro/componentes';
+import { BotoesExportar } from '../exportar-links';
 import { Bloco, dataValida, Pilulas, primeiro } from '../partes';
 
 export const metadata: Metadata = { title: 'Relatório de shows' };
@@ -84,6 +85,7 @@ export default async function PaginaShows({ searchParams }: { searchParams: Prom
             ? 'Só os shows verdes (confirmados) entram nos números. Reservas (amarelo) e cancelados aparecem à parte. Os valores de cada show são os mesmos da página do show.'
             : 'Só os shows verdes (confirmados) entram na contagem. Você vê os shows que já aparecem na sua agenda, sem valores.'
         }
+        acao={<BotoesExportar relatorio="shows" formatos={['pdf', 'xlsx']} filtros={intervalo} />}
       />
 
       <div className="mb-6 grid gap-3">

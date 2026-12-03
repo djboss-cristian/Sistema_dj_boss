@@ -5,3 +5,5 @@ export * from './comercial';
 export * from './previsao';
 export * from './dividas';
 export * from './consorcio';
+export * from './exportacao';
+export * from './rotina';

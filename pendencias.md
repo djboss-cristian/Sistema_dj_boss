@@ -127,3 +127,11 @@
    - um ajuste de cada tipo por parcela (juros, multa, desconto, correção); lançar de novo atualiza o valor. Ajuste só em parcela paga (ou junto, com "Pagar com juros"); desconto entra negativo;
    - mudar o valor da despesa fixa (em Despesas fixas) continua atualizando os meses não pagos de hoje em diante, inclusive um mês que tenha sido editado à mão. Para manter um mês diferente, edite-o de novo depois.
    (03/12/2026)
+
+39\. Exportações e resumo semanal, regras por padrão até o dono decidir:
+   - o período da exportação do contador segue a competência (mês) dos lançamentos; a coluna "Data" mostra o pagamento (ou o vencimento, se não pago; a compra, no cartão);
+   - a base do CRM exportada leva nome, cidade, carteira, etiquetas e se o cadastro está incompleto, sem os contatos (telefone, e-mail). Incluir contatos? Pede decisão (dado pessoal);
+   - para o administrador, "Minha carteira" é a base inteira e também pede o código;
+   - o resultado da semana passada no resumo só aparece para quem tem Financeiro e Relatórios; quem tem só Financeiro vê as contas e a quarta;
+   - "8h" depende do horário em que a rotina diária é agendada no servidor (já existente); o resumo sai na primeira rodada da segunda.
+   (03/12/2026)

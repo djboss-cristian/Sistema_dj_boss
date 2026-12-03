@@ -1,6 +1,6 @@
 # Fase 7 — Relatórios e exportações
 
-Status: em andamento. Blocos A e B prontos para validação (03/12/2026). Bloco C a seguir.
+Status: pronta para validação (03/12/2026). Blocos A, B e C feitos.
 
 ## Bloco A — Relatórios (pronto)
 
@@ -48,5 +48,21 @@ Itens 36 e 37 do `pendencias.md`.
 - Nova aba Financeiro › Ajustes e juros (data, parcela de origem, tipo, valor, totais por tipo). Botão "Pagar com juros" nas parcelas atrasadas: paga pelo valor base e lança juros, multa ou desconto à parte (aparecem separados no DRE e no orçamento).
 - 9 testes novos (ocorrência independente, atrasadas sem duplicar, correção sem duplicar, ajustes sem duplicar, permissões). Item 38 do `pendencias.md`.
 
-## Bloco C — a fazer
-Exportações (CSV/XLSX/PDF) com auditoria e código do autenticador no "exportar tudo", resumo semanal de segunda às 8h, lembrete mensal de revisar permissões.
+## Bloco C — Exportações, resumo semanal e lembrete de acessos (pronto)
+- **Exportações**: nova aba Relatórios › Exportar e botões "Exportar: PDF · XLSX" no DRE, Mês a mês, Shows e Dívidas.
+  - Para o contador: lançamentos do caixa e do período em XLSX ou CSV, colunas fixas (data, competência, descrição, tipo, categoria, valor, forma de pagamento, conta ou cartão, caixa, status, comprovante).
+  - CSV com ";" e acentos que abrem direto no Excel; no XLSX valores e datas são número e data, não texto.
+  - Sem Financeiro, nada com valores (shows saem sem valores). O vendedor exporta só a própria carteira ("Minha carteira").
+  - "Exportar tudo" (todos os lançamentos ou a base do CRM): só o administrador, e pede de novo o código do app autenticador. Sem o código, é recusado.
+  - Toda exportação fica na auditoria (quem, o quê, formato, filtros, quantidade de linhas).
+- **Resumo semanal** (segunda, na rotina diária de avisos já existente): cartão no Painel do dia (aberto na segunda, recolhido nos outros dias) e notificação. Resultado da semana passada por caixa, shows da semana, contas a pagar/receber, recebimento de quarta esperado e alertas abertos. Sem Financeiro, sem valores. Sai uma vez por semana por pessoa, mesmo se a rotina rodar duas vezes.
+- **Lembrete mensal de acessos**: no dia 1º, aviso ao administrador com link para Usuários; no Painel aparece do dia 1º ao 7.
+- A rotina de avisos agora vale para todos com notificação ligada, não só para quem tem Financeiro.
+
+### Testes
+- 12 testes novos (formatos, contador, XLSX numérico, PDF, permissões, carteira, exportar tudo com e sem código, resumo semanal, uma vez por semana, lembrete mensal).
+- Suíte completa: 503 testes passando. Checagem de tipos sem erro.
+- Conferido no navegador: CSV com BOM e ";", PDF do DRE, "exportar tudo" recusado sem código e com código inválido.
+
+### Pendências novas
+Item 39 do `pendencias.md`.

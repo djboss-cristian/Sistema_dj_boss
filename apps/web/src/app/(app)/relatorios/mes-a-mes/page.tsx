@@ -9,6 +9,7 @@ import { mesCurto, mesDaUrl } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
 import { Valor } from '../../financeiro/componentes';
 import { GraficoEntradasSaidas } from '../graficos';
+import { BotoesExportar } from '../exportar-links';
 import { EscolhaEscopo } from '../partes';
 
 export const metadata: Metadata = { title: 'Mês a mês' };
@@ -31,7 +32,10 @@ export default async function PaginaMesAMes({ searchParams }: { searchParams: Pr
         titulo={`Mês a mês · ${escopo.toUpperCase()}`}
         ajuda="Os últimos 12 meses lado a lado, no total e por categoria. Mesmos critérios do resumo: compra no cartão na data da compra; fatura e transferência não entram."
       />
-      <EscolhaEscopo escopo={escopo} />
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <EscolhaEscopo escopo={escopo} />
+        <BotoesExportar relatorio="mes-a-mes" formatos={['pdf', 'xlsx']} filtros={{ escopo, ate }} />
+      </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Link href={link(somarMeses(ate, -12))} className="botao-secundario min-h-10 min-w-0 px-3">

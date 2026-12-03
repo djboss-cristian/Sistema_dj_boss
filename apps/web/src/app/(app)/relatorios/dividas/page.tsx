@@ -7,6 +7,7 @@ import { db } from '@/lib/db';
 import { exigirModulo } from '@/lib/sessao';
 import { Valor } from '../../financeiro/componentes';
 import { CartaoDivida } from '../cartao-divida';
+import { BotoesExportar } from '../exportar-links';
 import { Bloco } from '../partes';
 
 export const metadata: Metadata = { title: 'Dívidas' };
@@ -22,6 +23,7 @@ export default async function PaginaDividas() {
       <CabecalhoPagina
         titulo="Dívidas"
         ajuda="Tudo que é parcelado, fixo com prazo ou balão anual, lido das despesas recorrentes do Financeiro (o imóvel entra como qualquer outra despesa)."
+        acao={<BotoesExportar relatorio="dividas" formatos={['pdf', 'xlsx']} />}
       />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">

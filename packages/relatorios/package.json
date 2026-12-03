@@ -12,6 +12,8 @@
     "@djboss/db": "*",
     "@djboss/eventos": "*",
     "@djboss/financeiro": "*",
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "^0.45.4",
+    "exceljs": "^4.4.0",
+    "pdf-lib": "^1.17.1"
   }
 }

@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import webpush from 'web-push';
-import { carregarAcesso, tem } from '@djboss/core';
-import { avisosDoDia, desativarEndpoint, hojeEmSaoPaulo, inscricoesAtivas, registrarAviso } from '@djboss/financeiro';
+import { desativarEndpoint, hojeEmSaoPaulo, inscricoesAtivas } from '@djboss/financeiro';
+import { avisosParaEnviar } from '@djboss/relatorios';
 import { db } from '@/lib/db';
 
 /**
- * Envio agendado das notificações push de vencimento (rodar 1 a 2 vezes por dia, ex.: 8h).
+ * Envio agendado das notificações push (rodar 1 a 2 vezes por dia, ex.: 8h): vencimentos,
+ * resumo semanal (segundas) e lembrete mensal de revisão de acessos (dia 1º).
  * Chamada: GET ou POST com o cabeçalho "Authorization: Bearer <CRON_SECRET>".
  * Precisa de VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY e VAPID_SUBJECT (gere com: npx web-push generate-vapid-keys).
  * Cada aviso sai uma vez por pessoa e por dia, mesmo se a rotina rodar de novo.
@@ -28,10 +29,8 @@ async function enviar(req: Request) {
 
   let enviados = 0;
   for (const [usuarioId, aparelhos] of porUsuario) {
-    const acesso = await carregarAcesso(db(), usuarioId).catch(() => null);
-    if (!acesso?.ativo || !tem(acesso, 'financeiro', 'ver')) continue;
-    for (const aviso of await avisosDoDia(db(), acesso, hoje)) {
-      if (!(await registrarAviso(db(), `${usuarioId}:${aviso.chave}`))) continue;
+    // Vencimentos (quem tem Financeiro), resumo da semana (segunda) e lembrete de acessos (dia 1º, administrador).
+    for (const aviso of await avisosParaEnviar(db(), usuarioId, hoje)) {
       const carga = JSON.stringify({ titulo: aviso.titulo, corpo: aviso.corpo, url: aviso.url, tag: aviso.chave });
       for (const a of aparelhos) {
         try {

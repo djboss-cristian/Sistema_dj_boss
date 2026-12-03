@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
-import { aparelhosRecentes, dataHora, tem } from '@djboss/core';
+import { aparelhosRecentes, dataHora, ehAdministrador, tem } from '@djboss/core';
+import { resumoSemanal, type ResumoSemanal } from '@djboss/relatorios';
 import { alertasDoCrm, lembretesDoCrm } from '@djboss/crm';
 import { alertasDeRepasse, podeVerAgenda, resumoDeEventos } from '@djboss/eventos';
 import {
@@ -37,7 +38,8 @@ export default async function PainelDoDia() {
   const primeiroNome = acesso.nome.split(' ')[0];
   const verFinanceiro = tem(acesso, 'financeiro', 'ver');
   const hoje = hojeEmSaoPaulo();
-  const [caixas, quadro, shows, alertasRepasse, crm, lembretes, consentimentos] = await Promise.all([
+  const revisarAcessos = ehAdministrador(acesso) && Number(hoje.slice(8, 10)) <= 7;
+  const [caixas, quadro, shows, alertasRepasse, crm, lembretes, consentimentos, resumo] = await Promise.all([
     verFinanceiro
       ? Promise.all(
           (['pj', 'pf'] as const).map(async (escopo) => {
@@ -56,7 +58,9 @@ export default async function PainelDoDia() {
     tem(acesso, 'crm', 'ver') ? alertasDoCrm(db(), acesso, { hoje }) : null,
     lembretesDoCrm(db(), acesso, hoje),
     avisosDeConsentimento(db(), acesso, hoje),
+    resumoSemanal(db(), acesso, hoje),
   ]);
+  const segunda = new Date(`${hoje}T12:00:00Z`).getUTCDay() === 1;
 
   return (
     <>
@@ -85,6 +89,17 @@ export default async function PainelDoDia() {
           <p className="mt-2 text-sm">Se não foi você, troque a senha e avise o administrador.</p>
         </div>
       )}
+
+      {revisarAcessos && (
+        <Link href="/usuarios" className="mb-6 block rounded-2xl border-2 border-amarelo/70 bg-amarelo/10 p-4 hover:bg-amarelo/15">
+          <span className="block font-semibold">Revisão mensal de acessos</span>
+          <span className="block text-sm text-texto-suave">
+            Confira quem está ativo e as permissões de cada pessoa. Desligue quem não trabalha mais com você. Toque para abrir Usuários.
+          </span>
+        </Link>
+      )}
+
+      <CartaoResumo r={resumo} aberto={segunda} />
 
       {consentimentos.length > 0 && (
         <div role="status" className="mb-6 grid gap-2">
@@ -272,6 +287,87 @@ export default async function PainelDoDia() {
         </section>
       )}
     </>
+  );
+}
+
+/** Resumo da semana: aberto na segunda, recolhido nos outros dias. Sem Financeiro, sem valores. */
+function CartaoResumo({ r, aberto }: { r: ResumoSemanal; aberto: boolean }) {
+  if (!r.resultados && !r.contas && !r.shows && r.alertas.length === 0) return null;
+  return (
+    <details open={aberto} className="painel mb-6">
+      <summary className="cursor-pointer text-xl font-bold">
+        Resumo da semana <span className="text-base font-normal text-texto-suave">({diaMes(r.semana.de)} a {diaMes(r.semana.ate)})</span>
+      </summary>
+      <div className="mt-3 grid gap-4 md:grid-cols-2">
+        {r.resultados && (
+          <div>
+            <h3 className="font-semibold">
+              Semana passada ({diaMes(r.semanaPassada.de)} a {diaMes(r.semanaPassada.ate)})
+            </h3>
+            <ul className="mt-1 text-sm">
+              {r.resultados.map((x) => (
+                <li key={x.escopo} className="py-1">
+                  <span className="flex justify-between gap-3 font-semibold">
+                    <span>{x.escopo === 'pj' ? 'Empresa (PJ)' : 'Pessoal (PF)'}</span>
+                    <Valor centavos={x.resultadoCentavos} className={x.resultadoCentavos < 0 ? 'text-vermelho' : ''} />
+                  </span>
+                  <span className="block text-texto-suave">
+                    Entradas <Valor centavos={x.entradasCentavos} className="text-verde" /> · saídas <Valor centavos={x.saidasCentavos} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {r.contas && (
+          <div>
+            <h3 className="font-semibold">Contas desta semana</h3>
+            <ul className="mt-1 text-sm">
+              {r.contas.map((x) => (
+                <li key={x.escopo}>
+                  {x.escopo.toUpperCase()}: {x.pagarQuantidade} a pagar (<Valor centavos={x.pagarCentavos} />) · {x.receberQuantidade} a receber (
+                  <Valor centavos={x.receberCentavos} className="text-verde" />)
+                </li>
+              ))}
+              {r.quarta && (
+                <li>
+                  Quarta {diaMes(r.quarta.data)}: <Valor centavos={r.quarta.esperadoCentavos} className="font-semibold" /> esperados da agência
+                </li>
+              )}
+            </ul>
+          </div>
+        )}
+        {r.shows && (
+          <div>
+            <h3 className="font-semibold">Shows desta semana</h3>
+            {r.shows.length === 0 ? (
+              <p className="mt-1 text-sm text-texto-suave">Nenhum show nesta semana.</p>
+            ) : (
+              <ul className="mt-1 text-sm">
+                {r.shows.map((s) => (
+                  <li key={s.id}>
+                    <Link href={`/eventos/${s.id}`} className="hover:underline">
+                      {diaMes(s.data)} - {s.nome}
+                    </Link>{' '}
+                    <span className="text-texto-suave">· {s.cidade}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        {r.alertas.length > 0 && (
+          <div>
+            <h3 className="font-semibold text-vermelho">Alertas abertos</h3>
+            <ul className="mt-1 list-disc pl-5 text-sm">
+              {r.alertas.map((a) => (
+                <li key={a}>{a}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </details>
   );
 }
 
