@@ -1,6 +1,6 @@
 # Fase 6 — Importações (resumo)
 
-Status: blocos A e B prontos e testados; aguardando aprovação.
+Status: aprovada pelo dono em 03/12/2026.
 
 ## Bloco A — Importar do System One
 
