@@ -16,6 +16,10 @@ import {
   subcategoria,
 } from '@djboss/db/schema';
 import { executarComo, exigir, type Acesso } from '@djboss/core';
+import { escopoDoTipoCaixa, tiposDoEscopo, type Escopo } from './escopo';
+
+/** PJ e PF não se misturam: a categoria precisa ser do mesmo lado do caixa. */
+const ERRO_ESCOPO = 'Esta categoria é do outro caixa (PJ ou PF). Escolha uma categoria do mesmo caixa do lançamento.';
 import {
   diaNoMes,
   dividirEmParcelas,
@@ -175,6 +179,7 @@ export async function criarLancamento(
       if (!cx) throw new Error('Caixa não encontrado ou desativado.');
       const [cat] = await tx.select().from(categoria).where(eq(categoria.id, d.categoriaId));
       if (!cat || cat.tipo !== d.tipo) throw new Error('Escolha uma categoria de ' + (d.tipo === 'receita' ? 'receita.' : 'despesa.'));
+      if (cat.escopo !== escopoDoTipoCaixa(cx.tipo)) throw new Error(ERRO_ESCOPO);
       if (d.contaId) {
         const [ct] = await tx.select().from(conta).where(eq(conta.id, d.contaId));
         if (!ct || ct.caixaId !== d.caixaId) throw new Error('A conta escolhida é de outro caixa.');
@@ -409,6 +414,8 @@ export async function editarLancamento(db: Db, acesso: Acesso, id: string, dados
     if (d.categoriaId) {
       const [cat] = await tx.select().from(categoria).where(eq(categoria.id, d.categoriaId));
       if (!cat || cat.tipo !== l.tipo) throw new Error('Categoria incompatível com o lançamento.');
+      const [cx] = await tx.select({ tipo: caixa.tipo }).from(caixa).where(eq(caixa.id, l.caixaId));
+      if (cx && cat.escopo !== escopoDoTipoCaixa(cx.tipo)) throw new Error(ERRO_ESCOPO);
     }
     await tx
       .update(lancamento)
@@ -561,6 +568,11 @@ export interface LinhaLancamento extends Lancamento {
 export interface FiltrosLancamento {
   /** Mês de competência (AAAA-MM-01). */
   mes?: string;
+  /** Intervalo de competência (meses AAAA-MM-01, inclusive). */
+  de?: string;
+  ate?: string;
+  /** Só os caixas do PJ ou do PF. */
+  escopo?: Escopo;
   caixaId?: string;
   tipo?: Lancamento['tipo'];
   status?: StatusExibido;
@@ -574,6 +586,19 @@ export async function listarLancamentos(db: Db, acesso: Acesso, filtros: Filtros
   exigir(acesso, 'financeiro', 'ver');
   const condicoes = and(
     filtros.mes ? eq(lancamento.competencia, mesDe(filtros.mes)) : undefined,
+    filtros.de ? sql`${lancamento.competencia} >= ${mesDe(filtros.de)}` : undefined,
+    filtros.ate ? sql`${lancamento.competencia} <= ${mesDe(filtros.ate)}` : undefined,
+    filtros.escopo
+      ? (() => {
+          const tipos = sql.join(
+            tiposDoEscopo(filtros.escopo).map((t) => sql`${t}`),
+            sql`, `,
+          );
+          // Transferência que chega neste caixa também aparece (ela mexe no saldo dele).
+          return sql`(${lancamento.caixaId} in (select id from caixa where tipo::text in (${tipos}))
+            or ${lancamento.caixaDestinoId} in (select id from caixa where tipo::text in (${tipos})))`;
+        })()
+      : undefined,
     filtros.caixaId ? or(eq(lancamento.caixaId, filtros.caixaId), eq(lancamento.caixaDestinoId, filtros.caixaId)) : undefined,
     filtros.tipo ? eq(lancamento.tipo, filtros.tipo) : undefined,
     filtros.faturaId ? eq(lancamento.faturaId, filtros.faturaId) : undefined,

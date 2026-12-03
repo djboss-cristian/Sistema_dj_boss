@@ -4,44 +4,151 @@ import { useRouter } from 'next/navigation';
 import { Campo } from '@/components/formulario';
 import { supabaseNavegador } from '@/lib/supabase/navegador';
 
+const CHAVE_LEMBRAR = 'djb_lembrar_login';
+
+/** Botão de olho para mostrar ou esconder o que foi digitado num campo de senha. */
+export function CampoSenha({
+  rotulo,
+  nome,
+  autoComplete,
+  ajuda,
+  minLength,
+}: {
+  rotulo: string;
+  nome: string;
+  autoComplete: string;
+  ajuda?: string;
+  minLength?: number;
+}) {
+  const [visivel, setVisivel] = useState(false);
+  return (
+    <label className="block">
+      <span className="rotulo">{rotulo}</span>
+      <span className="relative block">
+        <input
+          name={nome}
+          type={visivel ? 'text' : 'password'}
+          autoComplete={autoComplete}
+          required
+          minLength={minLength}
+          className="campo pr-24"
+          autoCapitalize="none"
+          spellCheck={false}
+        />
+        <button
+          type="button"
+          onClick={() => setVisivel((v) => !v)}
+          aria-pressed={visivel}
+          className="absolute inset-y-1 right-1 rounded-md px-3 text-sm font-semibold text-texto-suave hover:bg-superficie-2"
+        >
+          {visivel ? 'Ocultar' : 'Mostrar'}
+          <span className="sr-only"> senha</span>
+        </button>
+      </span>
+      {ajuda && <span className="ajuda mt-1 block">{ajuda}</span>}
+    </label>
+  );
+}
+
 export function FormularioEntrar({ sairAntes }: { sairAntes: boolean }) {
   const router = useRouter();
   const [erro, setErro] = useState('');
+  const [aviso, setAviso] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [lembrar, setLembrar] = useState(true);
+  const [email, setEmail] = useState('');
 
   useEffect(() => {
     // Quem chegou aqui sem cadastro ativo tem a sessão encerrada.
     if (sairAntes) supabaseNavegador().auth.signOut();
+    try {
+      const salvo = JSON.parse(localStorage.getItem(CHAVE_LEMBRAR) ?? 'null') as { lembrar: boolean; email: string } | null;
+      if (salvo) {
+        setLembrar(salvo.lembrar);
+        if (salvo.lembrar) setEmail(salvo.email);
+      }
+    } catch {
+      /* sem armazenamento: segue sem lembrar */
+    }
   }, [sairAntes]);
 
   async function entrar(dados: FormData) {
     setErro('');
+    setAviso('');
     setEnviando(true);
+    const emailDigitado = String(dados.get('email') ?? '').trim();
+    const senha = String(dados.get('senha') ?? '');
     const supabase = supabaseNavegador();
-    const { error } = await supabase.auth.signInWithPassword({
-      email: String(dados.get('email') ?? '').trim(),
-      password: String(dados.get('senha') ?? ''),
-    });
+    const { error } = await supabase.auth.signInWithPassword({ email: emailDigitado, password: senha });
     if (error) {
       setEnviando(false);
       setErro('E-mail ou senha incorretos.');
       return;
+    }
+    try {
+      // O app guarda só o e-mail e a escolha. A senha fica com o gerenciador de senhas do navegador.
+      localStorage.setItem(CHAVE_LEMBRAR, JSON.stringify({ lembrar, email: lembrar ? emailDigitado : '' }));
+      const PC = (window as unknown as { PasswordCredential?: new (d: { id: string; password: string; name?: string }) => Credential }).PasswordCredential;
+      if (lembrar && PC && navigator.credentials) {
+        await navigator.credentials.store(new PC({ id: emailDigitado, password: senha, name: emailDigitado }));
+      }
+    } catch {
+      /* o navegador pode recusar: o login segue normal */
     }
     // Já tem app autenticador cadastrado: pede o código. Senão, mostra o QR.
     const { data: nivel } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
     router.replace(nivel?.nextLevel === 'aal2' ? '/entrar/verificar' : '/entrar/configurar-2fa');
   }
 
+  async function esqueci() {
+    setErro('');
+    setAviso('');
+    const alvo = (document.querySelector<HTMLInputElement>('input[name="email"]')?.value ?? '').trim();
+    if (!/^\S+@\S+\.\S+$/.test(alvo)) {
+      setErro('Digite seu e-mail no campo acima e toque de novo em "Esqueci minha senha".');
+      return;
+    }
+    setEnviando(true);
+    await supabaseNavegador().auth.resetPasswordForEmail(alvo, { redirectTo: `${window.location.origin}/entrar/nova-senha` });
+    setEnviando(false);
+    // Mesma mensagem com ou sem cadastro, para não revelar quais e-mails existem.
+    setAviso(`Se ${alvo} tiver acesso ao DJ Boss, chega em instantes um e-mail com o link para criar uma nova senha. Confira também o spam.`);
+  }
+
   return (
     <form action={entrar} className="grid gap-4">
-      <Campo rotulo="E-mail" nome="email" type="email" autoComplete="username" required />
-      <Campo rotulo="Senha" nome="senha" type="password" autoComplete="current-password" required />
+      <Campo
+        rotulo="E-mail"
+        nome="email"
+        type="email"
+        autoComplete="username"
+        required
+        value={email}
+        onChange={(e) => setEmail(e.currentTarget.value)}
+      />
+      <div>
+        <CampoSenha rotulo="Senha" nome="senha" autoComplete={lembrar ? 'current-password' : 'off'} />
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
+          <label className="flex min-h-10 cursor-pointer items-center gap-2">
+            <input type="checkbox" checked={lembrar} onChange={(e) => setLembrar(e.currentTarget.checked)} className="h-5 w-5 accent-couro" />
+            Salvar senha neste aparelho
+          </label>
+          <button type="button" onClick={esqueci} disabled={enviando} className="min-h-10 font-semibold text-texto-suave underline hover:text-texto">
+            Esqueci minha senha
+          </button>
+        </div>
+      </div>
       <button type="submit" className="botao-principal w-full" disabled={enviando}>
-        {enviando ? 'Entrando…' : 'Entrar'}
+        {enviando ? 'Aguarde…' : 'Entrar'}
       </button>
       <p aria-live="polite" className="min-h-5 text-sm font-semibold text-vermelho">
         {erro}
       </p>
+      {aviso && (
+        <p role="status" className="-mt-3 rounded-lg border border-pasto/40 bg-pasto/10 p-3 text-sm">
+          {aviso}
+        </p>
+      )}
     </form>
   );
 }

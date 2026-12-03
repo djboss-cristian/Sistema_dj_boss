@@ -92,6 +92,13 @@
       "when": 1796271284119,
       "tag": "0012_crm_simulador",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796272387119,
+      "tag": "0013_financeiro_pj_pf_metas",
+      "breakpoints": true
     }
   ]
 }

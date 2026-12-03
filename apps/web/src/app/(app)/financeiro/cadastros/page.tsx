@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import { tem } from '@djboss/core';
-import { listarCaixas, listarCartoes, listarContas } from '@djboss/financeiro';
+import { listarCaixas, listarCartoes, listarContas, tiposDoEscopo } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
+import { escopoAtual } from '@/lib/escopo';
 import { exigirModulo } from '@/lib/sessao';
 import { adicionarCartao, adicionarConta, removerCartao, removerConta } from '../acoes';
 
@@ -12,21 +13,23 @@ export const metadata: Metadata = { title: 'Contas e cartões' };
 export default async function PaginaCadastros() {
   const acesso = await exigirModulo('financeiro');
   const podeEditar = tem(acesso, 'financeiro', 'editar');
-  const [caixas, contas, cartoes] = await Promise.all([
+  const escopo = await escopoAtual();
+  const [todosCaixas, contas, cartoes] = await Promise.all([
     listarCaixas(db(), acesso),
     listarContas(db(), acesso),
     listarCartoes(db(), acesso),
   ]);
+  const caixas = todosCaixas.filter((c) => tiposDoEscopo(escopo).includes(c.tipo));
   const opcoesCaixa = caixas.map((c) => ({ valor: c.id, texto: c.nome }));
 
   return (
     <>
       <CabecalhoPagina
-        titulo="Contas e cartões"
+        titulo={`Contas e cartões · ${escopo.toUpperCase()}`}
         ajuda="Cada caixa tem suas contas e seus cartões. Guardamos só os 4 últimos dígitos de cada número."
       />
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2">
         {caixas.map((c) => {
           const contasDoCaixa = contas.filter((x) => x.caixaId === c.id);
           const cartoesDoCaixa = cartoes.filter((x) => x.caixaId === c.id);

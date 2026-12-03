@@ -1,8 +1,19 @@
 import type { Metadata } from 'next';
-import { FORMAS_PAGAMENTO, hojeEmSaoPaulo, listarCaixas, listarCartoes, listarCategorias, listarContas, NOMES_FORMA } from '@djboss/financeiro';
+import {
+  FORMAS_PAGAMENTO,
+  hojeEmSaoPaulo,
+  listarCaixas,
+  listarCartoes,
+  listarCategorias,
+  listarContas,
+  NOMES_FORMA,
+  nomeDoEscopo,
+  tiposDoEscopo,
+} from '@djboss/financeiro';
 import { showsParaLancamento } from '@djboss/eventos';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
+import { escopoAtual } from '@/lib/escopo';
 import { exigirModulo } from '@/lib/sessao';
 import { FormularioLancamento } from './formulario-lancamento';
 import { FilaPendente } from './sincronizar-fila';
@@ -18,20 +29,23 @@ export default async function PaginaNovo({ searchParams }: { searchParams: Promi
   const pedida = String(sp.repeticao ?? '') as Repeticao;
   const modo = (['despesa', 'receita', 'transferencia'] as Modo[]).includes(sp.tipo as Modo) ? (sp.tipo as Modo) : 'despesa';
   const hoje = hojeEmSaoPaulo();
-  const [caixas, contas, cartoes, categorias, shows] = await Promise.all([
+  const escopo = await escopoAtual();
+  const [todosCaixas, contas, cartoes, categorias, shows] = await Promise.all([
     listarCaixas(db(), acesso),
     listarContas(db(), acesso),
     listarCartoes(db(), acesso),
-    listarCategorias(db(), acesso),
-    showsParaLancamento(db(), acesso, hoje),
+    listarCategorias(db(), acesso, escopo),
+    escopo === 'pj' ? showsParaLancamento(db(), acesso, hoje) : Promise.resolve([]),
   ]);
+  // Só o caixa escolhido (PJ ou PF): as categorias e os cartões dele.
+  const caixas = todosCaixas.filter((c) => tiposDoEscopo(escopo).includes(c.tipo));
   const evento = typeof sp.evento === 'string' && shows.some((s) => s.id === sp.evento) ? sp.evento : undefined;
 
   return (
     <>
       <CabecalhoPagina
-        titulo="Novo lançamento"
-        ajuda="Despesa, receita ou transferência entre caixas. Sem internet, o lançamento fica guardado no aparelho e é enviado depois."
+        titulo={`Novo lançamento · ${escopo.toUpperCase()}`}
+        ajuda={`Despesa ou receita do caixa ${nomeDoEscopo(escopo).toLowerCase()} (troque PJ/PF no topo), ou transferência entre caixas. Sem internet, o lançamento fica guardado no aparelho e é enviado depois.`}
       />
       <FilaPendente usuarioId={acesso.usuarioId} />
       <div className="painel max-w-2xl">
@@ -44,6 +58,7 @@ export default async function PaginaNovo({ searchParams }: { searchParams: Promi
             modoInicial={modo}
             repeticaoInicial={REPETICOES.includes(pedida) ? pedida : 'unica'}
             caixas={caixas.map((c) => ({ id: c.id, nome: c.nome }))}
+            caixasDestino={todosCaixas.map((c) => ({ id: c.id, nome: c.nome }))}
             contas={contas.map((c) => ({ id: c.id, apelido: c.apelido, caixaId: c.caixaId }))}
             cartoes={cartoes.map((c) => ({ id: c.id, apelido: c.apelido, caixaId: c.caixaId, diaFechamento: c.diaFechamento }))}
             categorias={categorias}

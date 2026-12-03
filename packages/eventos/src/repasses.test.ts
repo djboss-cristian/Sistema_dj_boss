@@ -53,16 +53,16 @@ describe('repasse de quarta', () => {
   });
 
   it('show já repassado não aceita mudança de cachê, data ou status', async () => {
-    await expect(editarEvento(c.db, c.dono, sabado, { cacheCentavos: 1100000 })).rejects.toThrow(/repassado/);
-    await expect(editarEvento(c.db, c.dono, sabado, { data: '2027-03-20' })).rejects.toThrow(/repassado/);
-    await expect(cancelarEvento(c.db, c.dono, sabado, 'Teste')).rejects.toThrow(/repassado/);
+    await expect(editarEvento(c.db, c.dono, sabado, { cacheCentavos: 1100000 })).rejects.toThrow(/recebimento registrado/);
+    await expect(editarEvento(c.db, c.dono, sabado, { data: '2027-03-20' })).rejects.toThrow(/recebimento registrado/);
+    await expect(cancelarEvento(c.db, c.dono, sabado, 'Teste')).rejects.toThrow(/recebimento registrado/);
     await editarEvento(c.db, c.dono, sabado, { nome: 'Sábado (renomeado)' }); // nome pode mudar
   });
 
   it('não registra repasse de show sem cachê previsto, nem duas vezes', async () => {
     await expect(
       registrarRepasse(c.db, c.financeiro, { quarta: '2027-03-10', dataRecebimento: '2027-03-10', valorRecebidoCentavos: 1, eventoIds: [sabado] }),
-    ).rejects.toThrow(/já foi repassado|sem cachê/);
+    ).rejects.toThrow(/já tem recebimento registrado|sem cachê/);
     await expect(
       registrarRepasse(c.db, c.financeiro, { quarta: '2027-03-11', dataRecebimento: '2027-03-11', valorRecebidoCentavos: 1, eventoIds: [outraSemana] }),
     ).rejects.toThrow(/quarta/i);

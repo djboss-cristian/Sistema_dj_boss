@@ -7,7 +7,10 @@
     "seed": "tsx --env-file-if-exists=../../apps/web/.env.local src/seed.ts"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./bancos": "./src/bancos/index.ts",
+    "./periodo": "./src/periodo.ts",
+    "./metas-icones": "./src/metas-icones.ts"
   },
   "dependencies": {
     "@djboss/core": "*",

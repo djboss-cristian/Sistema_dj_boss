@@ -4,13 +4,28 @@ import { cookies } from 'next/headers';
 import { aparelhosRecentes, dataHora, tem } from '@djboss/core';
 import { alertasDoCrm } from '@djboss/crm';
 import { alertasDeRepasse, podeVerAgenda, resumoDeEventos } from '@djboss/eventos';
-import { formatarReais, hojeEmSaoPaulo, resumoDoPainel, type ItemAPagar } from '@djboss/financeiro';
+import {
+  formatarReais,
+  hojeEmSaoPaulo,
+  lerPreferencia,
+  listarMetas,
+  nomeDoEscopo,
+  resumoDoPainel,
+  saldosPorCaixa,
+  type Escopo,
+  type ItemAPagar,
+  type ResumoPainel,
+} from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
+import { BotaoSaldos, Saldo } from '@/components/saldos';
 import { db } from '@/lib/db';
 import { diaMes } from '@/lib/formatar';
 import { obterAcesso } from '@/lib/sessao';
 import { LinhaShow } from './eventos/componentes';
+import { PREF_QUADRO_METAS } from './financeiro/abas';
+import { abrirCaixaAcao } from './financeiro/acoes-gerais';
 import { Valor } from './financeiro/componentes';
+import { QuadroConquistas } from './financeiro/metas/quadro';
 
 export const metadata: Metadata = { title: 'Painel do dia' };
 
@@ -21,8 +36,20 @@ export default async function PainelDoDia() {
   const primeiroNome = acesso.nome.split(' ')[0];
   const verFinanceiro = tem(acesso, 'financeiro', 'ver');
   const hoje = hojeEmSaoPaulo();
-  const [resumo, shows, alertasRepasse, crm] = await Promise.all([
-    verFinanceiro ? resumoDoPainel(db(), acesso, hoje) : null,
+  const [caixas, quadro, shows, alertasRepasse, crm] = await Promise.all([
+    verFinanceiro
+      ? Promise.all(
+          (['pj', 'pf'] as const).map(async (escopo) => {
+            const [resumo, saldos] = await Promise.all([resumoDoPainel(db(), acesso, hoje, escopo), saldosPorCaixa(db(), acesso, escopo)]);
+            return { escopo, resumo, saldoCentavos: saldos.reduce((s, c) => s + c.saldoCentavos, 0) };
+          }),
+        )
+      : null,
+    verFinanceiro
+      ? lerPreferencia(db(), acesso.usuarioId, PREF_QUADRO_METAS, false).then((ligado) =>
+          ligado ? listarMetas(db(), acesso, { concluidas: true }) : null,
+        )
+      : null,
     podeVerAgenda(acesso) ? resumoDeEventos(db(), acesso, hoje) : null,
     alertasDeRepasse(db(), acesso, hoje),
     tem(acesso, 'crm', 'ver') ? alertasDoCrm(db(), acesso, { hoje }) : null,
@@ -32,7 +59,7 @@ export default async function PainelDoDia() {
     <>
       <CabecalhoPagina
         titulo={`Olá, ${primeiroNome}`}
-        ajuda="O que precisa de atenção hoje: contas, shows dos próximos 7 dias, reservas com prazo, repasses, holds e negociações paradas."
+        ajuda="O que precisa de atenção hoje: contas, shows dos próximos 7 dias, reservas com prazo, recebimentos, holds e negociações paradas."
         acao={
           tem(acesso, 'financeiro', 'editar') && (
             <Link href="/financeiro/novo" className="botao-principal w-full sm:w-auto">
@@ -56,45 +83,24 @@ export default async function PainelDoDia() {
         </div>
       )}
 
-      {resumo && (
+      {caixas && (
         <>
-          {(resumo.itensSemValor > 0 || resumo.orcamentosAtingidos.length > 0) && (
-            <div className="mb-4 grid gap-3 sm:grid-cols-2">
-              {resumo.itensSemValor > 0 && (
-                <Link href="/financeiro/lancamentos?mes=todos&status=pendente_valor" className="rounded-2xl border-2 border-amarelo/70 bg-amarelo/10 p-4 hover:bg-amarelo/15">
-                  <p className="font-semibold">
-                    {resumo.itensSemValor === 1 ? '1 despesa sem valor' : `${resumo.itensSemValor} despesas sem valor`}
-                  </p>
-                  <p className="text-sm text-texto-suave">Até informar o valor, elas não entram nos totais. Toque para preencher.</p>
-                </Link>
-              )}
-              {resumo.orcamentosAtingidos.length > 0 && (
-                <Link href="/financeiro/orcamento" className="rounded-2xl border-2 border-vermelho/60 bg-vermelho/10 p-4 hover:bg-vermelho/15">
-                  <p className="font-semibold text-vermelho">Orçamento atingido</p>
-                  <p className="text-sm text-texto-suave">{resumo.orcamentosAtingidos.map((o) => `${o.nome} (${o.percentual}%)`).join(', ')}</p>
-                </Link>
-              )}
-            </div>
-          )}
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Lista
-              titulo="A pagar"
-              vazio="Nenhuma conta vencida nem vencendo nos próximos 7 dias."
-              atrasados={resumo.pagarAtrasadas}
-              proximos={resumo.pagarProximas}
-              hoje={hoje}
-            />
-            <Lista
-              titulo="A receber"
-              vazio="Nenhum recebimento vencido nem previsto para os próximos 7 dias."
-              atrasados={resumo.receberAtrasadas}
-              proximos={resumo.receberProximas}
-              hoje={hoje}
-              receber
-            />
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-texto-suave">Empresa e pessoal ficam separados: cada lado mostra só o próprio caixa.</p>
+            <BotaoSaldos />
+          </div>
+          <div className="grid gap-4 xl:grid-cols-2">
+            {caixas.map((c) => (
+              <PainelDoCaixa key={c.escopo} {...c} hoje={hoje} />
+            ))}
           </div>
         </>
+      )}
+
+      {quadro && (
+        <div className="mt-6">
+          <QuadroConquistas metas={quadro} />
+        </div>
       )}
 
       {shows && (
@@ -121,13 +127,13 @@ export default async function PainelDoDia() {
 
           <div className="grid content-start gap-4">
             {alertasRepasse.length > 0 && (
-              <Link href="/financeiro/repasses" className="rounded-2xl border-2 border-vermelho/60 bg-vermelho/10 p-4 hover:bg-vermelho/15">
-                <p className="font-semibold text-vermelho">Repasse de quarta sem correspondência</p>
+              <Link href="/financeiro/recebimentos" className="rounded-2xl border-2 border-vermelho/60 bg-vermelho/10 p-4 hover:bg-vermelho/15">
+                <p className="font-semibold text-vermelho">Recebimento de quarta sem correspondência</p>
                 <ul className="mt-1 text-sm text-texto-suave">
                   {alertasRepasse.map((a) => (
                     <li key={a.tipo + a.quarta}>
                       {a.tipo === 'sem_repasse'
-                        ? `Quarta ${diaMes(a.quarta)}: ${formatarReais(a.esperadoCentavos)} esperados, sem repasse registrado.`
+                        ? `Quarta ${diaMes(a.quarta)}: ${formatarReais(a.esperadoCentavos)} esperados, sem recebimento registrado.`
                         : `Quarta ${diaMes(a.quarta)}: diferença de ${formatarReais(Math.abs(a.diferencaCentavos))} ${a.diferencaCentavos > 0 ? 'a mais' : 'a menos'}.`}
                     </li>
                   ))}
@@ -203,6 +209,78 @@ export default async function PainelDoDia() {
         </div>
       )}
     </>
+  );
+}
+
+/** Botão que escolhe o caixa (PJ ou PF) e abre a tela pedida do Financeiro. */
+function AbrirNoCaixa({ escopo, destino, children, className }: { escopo: Escopo; destino: string; children: React.ReactNode; className: string }) {
+  return (
+    <form action={abrirCaixaAcao} className="contents">
+      <input type="hidden" name="escopo" value={escopo} />
+      <input type="hidden" name="destino" value={destino} />
+      <button type="submit" className={className}>
+        {children}
+      </button>
+    </form>
+  );
+}
+
+function PainelDoCaixa({ escopo, resumo, saldoCentavos, hoje }: { escopo: Escopo; resumo: ResumoPainel; saldoCentavos: number; hoje: string }) {
+  return (
+    <section className="grid content-start gap-3 rounded-3xl border border-borda bg-superficie-2/50 p-3 sm:p-4" aria-label={nomeDoEscopo(escopo)}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-1">
+        <h2 className="text-2xl font-bold">{escopo === 'pj' ? 'Empresa (PJ)' : 'Pessoal (PF)'}</h2>
+        <p className="text-sm text-texto-suave">
+          Saldo realizado: <Saldo centavos={saldoCentavos} className="font-semibold text-texto" />
+        </p>
+      </div>
+      {(resumo.itensSemValor > 0 || resumo.orcamentosAtingidos.length > 0) && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {resumo.itensSemValor > 0 && (
+            <AbrirNoCaixa
+              escopo={escopo}
+              destino="/financeiro/lancamentos?periodo=tudo&status=pendente_valor"
+              className="rounded-2xl border-2 border-amarelo/70 bg-amarelo/10 p-3 text-left hover:bg-amarelo/15"
+            >
+              <span className="block font-semibold">
+                {resumo.itensSemValor === 1 ? '1 despesa sem valor' : `${resumo.itensSemValor} despesas sem valor`}
+              </span>
+              <span className="block text-sm text-texto-suave">Fora dos totais até informar o valor.</span>
+            </AbrirNoCaixa>
+          )}
+          {resumo.orcamentosAtingidos.length > 0 && (
+            <AbrirNoCaixa
+              escopo={escopo}
+              destino="/financeiro/orcamento"
+              className="rounded-2xl border-2 border-vermelho/60 bg-vermelho/10 p-3 text-left hover:bg-vermelho/15"
+            >
+              <span className="block font-semibold text-vermelho">Orçamento atingido</span>
+              <span className="block text-sm text-texto-suave">{resumo.orcamentosAtingidos.map((o) => `${o.nome} (${o.percentual}%)`).join(', ')}</span>
+            </AbrirNoCaixa>
+          )}
+        </div>
+      )}
+      <Lista
+        titulo="A pagar"
+        vazio="Nenhuma conta vencida nem vencendo nos próximos 7 dias."
+        atrasados={resumo.pagarAtrasadas}
+        proximos={resumo.pagarProximas}
+        hoje={hoje}
+      />
+      <Lista
+        titulo="A receber"
+        vazio="Nada vencido nem previsto para os próximos 7 dias."
+        atrasados={resumo.receberAtrasadas}
+        proximos={resumo.receberProximas}
+        hoje={hoje}
+        receber
+      />
+      <div className="px-1">
+        <AbrirNoCaixa escopo={escopo} destino="/financeiro" className="text-sm font-semibold text-texto-suave hover:underline">
+          Abrir o Financeiro {escopo.toUpperCase()} ›
+        </AbrirNoCaixa>
+      </div>
+    </section>
   );
 }
 

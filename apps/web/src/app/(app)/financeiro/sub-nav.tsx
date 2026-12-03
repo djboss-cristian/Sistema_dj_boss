@@ -2,24 +2,14 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
-const ABAS = [
-  { href: '/financeiro', texto: 'Visão geral' },
-  { href: '/financeiro/lancamentos', texto: 'Lançamentos' },
-  { href: '/financeiro/repasses', texto: 'Repasses' },
-  { href: '/financeiro/cartoes', texto: 'Cartões e faturas' },
-  { href: '/financeiro/despesas-fixas', texto: 'Despesas fixas' },
-  { href: '/financeiro/fluxo', texto: 'Fluxo de caixa' },
-  { href: '/financeiro/orcamento', texto: 'Orçamento' },
-  { href: '/financeiro/cadastros', texto: 'Contas e cartões' },
-];
-
-export function SubNavFinanceiro() {
+export function SubNavFinanceiro({ abas }: { abas: { href: string; texto: string }[] }) {
   const atual = usePathname();
   const ativo = (href: string) => (href === '/financeiro' ? atual === href : atual.startsWith(href));
   return (
     <nav aria-label="Seções do financeiro" className="-mx-4 mb-6 sm:mx-0">
-      <ul className="flex gap-1 overflow-x-auto border-b border-borda px-4 sm:px-0">
-        {ABAS.map((a) => (
+      {/* relative: o texto só para leitor de tela (absolute) fica preso dentro da rolagem das abas. */}
+      <ul className="relative flex gap-1 overflow-x-auto border-b border-borda px-4 sm:px-0">
+        {abas.map((a) => (
           <li key={a.href} className="shrink-0">
             <Link
               href={a.href}
@@ -30,6 +20,17 @@ export function SubNavFinanceiro() {
             </Link>
           </li>
         ))}
+        <li className="shrink-0">
+          <Link
+            href="/financeiro/abas"
+            aria-current={atual === '/financeiro/abas' ? 'page' : undefined}
+            className="flex min-h-11 items-center border-b-2 border-transparent px-3 text-sm text-texto-suave hover:text-texto aria-[current=page]:border-couro"
+            title="Mudar a ordem das abas"
+          >
+            <span aria-hidden>⇅</span>
+            <span className="sr-only">Organizar abas</span>
+          </Link>
+        </li>
       </ul>
     </nav>
   );

@@ -49,7 +49,11 @@ describe('lançamento simples', () => {
 
   it('pagar muda o saldo do caixa; previsto não muda', async () => {
     const antes = await saldo(c.caixas.pf);
-    const { ids } = await criarLancamento(c.db, c.financeiro, despesa({ caixaId: c.caixas.pf, valorCentavos: 2000 }));
+    const { ids } = await criarLancamento(
+      c.db,
+      c.financeiro,
+      despesa({ caixaId: c.caixas.pf, categoriaId: c.catPf('Moradia'), valorCentavos: 2000 }),
+    );
     expect(await saldo(c.caixas.pf)).toBe(antes);
     await marcarComoPago(c.db, c.financeiro, ids[0]!, { dataPagamento: '2026-12-05' });
     expect(await saldo(c.caixas.pf)).toBe(antes - 2000);
@@ -60,11 +64,26 @@ describe('lançamento simples', () => {
     await criarLancamento(c.db, c.financeiro, {
       ...despesa({ caixaId: c.caixas.pf, valorCentavos: 50000 }),
       tipo: 'receita',
-      categoriaId: c.cat('Shows'),
+      categoriaId: c.catPf('Pró-labore recebido'),
       pago: true,
       dataPagamento: '2026-12-01',
     });
     expect(await saldo(c.caixas.pf)).toBe(antes + 50000);
+  });
+
+  it('PJ e PF não se misturam: categoria do PJ no caixa PF é recusada', async () => {
+    await expect(criarLancamento(c.db, c.financeiro, despesa({ caixaId: c.caixas.pf }))).rejects.toThrow(/outro caixa/i);
+    await expect(
+      criarLancamento(c.db, c.financeiro, despesa({ categoriaId: c.catPf('Moradia') })),
+    ).rejects.toThrow(/outro caixa/i);
+  });
+
+  it('listar por escopo traz só o caixa pedido', async () => {
+    const pf = await listarLancamentos(c.db, c.dono, { escopo: 'pf' });
+    expect(pf.length).toBeGreaterThan(0);
+    expect(pf.every((l) => l.caixaId === c.caixas.pf)).toBe(true);
+    const pj = await listarLancamentos(c.db, c.dono, { escopo: 'pj' });
+    expect(pj.some((l) => l.caixaId === c.caixas.pf)).toBe(false);
   });
 });
 
@@ -188,7 +207,7 @@ describe('cartão e fatura', () => {
   it('cartão de outro caixa é recusado', async () => {
     await expect(
       criarLancamento(c.db, c.financeiro, {
-        ...despesa({ caixaId: c.caixas.pf, valorCentavos: 1000 }),
+        ...despesa({ caixaId: c.caixas.pf, categoriaId: c.catPf('Lazer'), valorCentavos: 1000 }),
         formaPagamento: 'cartao_credito',
         cartaoId: c.cartaoPj,
         dataCompra: '2027-12-01',

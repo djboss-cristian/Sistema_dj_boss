@@ -2,7 +2,7 @@
 // Torna o app instalável, mostra uma tela offline sem conexão e guarda a tela de
 // "Novo lançamento" para lançar sem internet (a fila fica no aparelho e é enviada depois).
 // Valores e listas de lançamentos nunca são guardados em cache aqui.
-const VERSAO = 'djboss-v2';
+const VERSAO = 'djboss-v3';
 const PAGINAS = 'djboss-paginas'; // apagado ao sair da conta
 const ESTATICOS = ['/offline.html', '/icone.svg', '/icone-mascara.svg'];
 const PAGINAS_OFFLINE = ['/financeiro/novo'];
@@ -17,6 +17,41 @@ self.addEventListener('activate', (evento) => {
       .keys()
       .then((chaves) => Promise.all(chaves.filter((k) => k !== VERSAO && k !== PAGINAS).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
+  );
+});
+
+// Notificação push de vencimento (enviada por /api/avisos/enviar).
+self.addEventListener('push', (evento) => {
+  let dados = {};
+  try {
+    dados = evento.data ? evento.data.json() : {};
+  } catch (e) {
+    dados = { corpo: evento.data ? evento.data.text() : '' };
+  }
+  evento.waitUntil(
+    self.registration.showNotification(dados.titulo || 'DJ Boss: conta vencendo', {
+      body: dados.corpo || '',
+      tag: dados.tag,
+      icon: '/icone.svg',
+      data: { url: dados.url || '/' },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (evento) => {
+  evento.notification.close();
+  const destino = new URL((evento.notification.data && evento.notification.data.url) || '/', self.location.origin);
+  if (destino.origin !== self.location.origin) return;
+  evento.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((janelas) => {
+      for (const j of janelas) {
+        if ('focus' in j) {
+          j.navigate(destino.href);
+          return j.focus();
+        }
+      }
+      return self.clients.openWindow(destino.href);
+    }),
   );
 });
 

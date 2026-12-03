@@ -1,0 +1,21 @@
+/** Abas do Financeiro, na ordem padrão. A ordem de cada pessoa fica salva nas preferências. */
+export const ABAS_FINANCEIRO = [
+  { chave: 'visao', href: '/financeiro', texto: 'Visão geral' },
+  { chave: 'lancamentos', href: '/financeiro/lancamentos', texto: 'Lançamentos' },
+  { chave: 'recebimentos', href: '/financeiro/recebimentos', texto: 'Recebimentos' },
+  { chave: 'despesas-fixas', href: '/financeiro/despesas-fixas', texto: 'Despesas fixas' },
+  { chave: 'fluxo', href: '/financeiro/fluxo', texto: 'Fluxo de caixa' },
+  { chave: 'orcamento', href: '/financeiro/orcamento', texto: 'Orçamento' },
+  { chave: 'cadastros', href: '/financeiro/cadastros', texto: 'Contas e cartões' },
+  { chave: 'cartoes', href: '/financeiro/cartoes', texto: 'Cartões e faturas' },
+  { chave: 'categorias', href: '/financeiro/categorias', texto: 'Categorias' },
+  { chave: 'dre', href: '/financeiro/dre', texto: 'DRE' },
+  { chave: 'saude', href: '/financeiro/saude', texto: 'Saúde do caixa' },
+  { chave: 'metas', href: '/financeiro/metas', texto: 'Metas' },
+  { chave: 'bancos', href: '/financeiro/bancos', texto: 'Bancos' },
+] as const;
+
+export type ChaveAba = (typeof ABAS_FINANCEIRO)[number]['chave'];
+export const CHAVES_ABAS = ABAS_FINANCEIRO.map((a) => a.chave) as ChaveAba[];
+export const PREF_ABAS = 'financeiro.abas';
+export const PREF_QUADRO_METAS = 'painel.quadroMetas';

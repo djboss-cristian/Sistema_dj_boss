@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { tem } from '@djboss/core';
-import { hojeEmSaoPaulo, listarDespesasRecorrentes, NOMES_FORMA } from '@djboss/financeiro';
+import { hojeEmSaoPaulo, listarCaixas, listarDespesasRecorrentes, NOMES_FORMA, tiposDoEscopo } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
+import { escopoAtual } from '@/lib/escopo';
 import { mesPorExtenso, valorParaCampo } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
 import { alterarValorRecorrenteAcao, encerrarRecorrenteAcao } from '../acoes';
@@ -18,14 +19,17 @@ export default async function PaginaDespesasFixas() {
   const acesso = await exigirModulo('financeiro');
   const podeEditar = tem(acesso, 'financeiro', 'editar');
   const hoje = hojeEmSaoPaulo();
-  const modelos = await listarDespesasRecorrentes(db(), acesso);
+  const escopo = await escopoAtual();
+  const [todos, caixas] = await Promise.all([listarDespesasRecorrentes(db(), acesso), listarCaixas(db(), acesso)]);
+  const doEscopo = new Set(caixas.filter((c) => tiposDoEscopo(escopo).includes(c.tipo)).map((c) => c.id));
+  const modelos = todos.filter((m) => doEscopo.has(m.caixaId));
   const ativos = modelos.filter((m) => m.ativo);
   const encerrados = modelos.filter((m) => !m.ativo);
 
   return (
     <>
       <CabecalhoPagina
-        titulo="Despesas fixas"
+        titulo={`Despesas fixas · ${escopo.toUpperCase()}`}
         ajuda="Contas que se repetem: mensais, com prazo, parceladas e balões anuais. Os próximos 12 meses ficam sempre lançados. Sem valor, aparecem como pendentes."
         acao={
           podeEditar && (

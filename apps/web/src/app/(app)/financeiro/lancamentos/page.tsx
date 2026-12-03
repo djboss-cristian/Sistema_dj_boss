@@ -1,12 +1,21 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { tem } from '@djboss/core';
-import { hojeEmSaoPaulo, listarCaixas, listarLancamentos, type FiltrosLancamento, type StatusExibido } from '@djboss/financeiro';
+import {
+  hojeEmSaoPaulo,
+  listarCaixas,
+  listarLancamentos,
+  parametrosDoPeriodo,
+  periodoDaUrl,
+  tiposDoEscopo,
+  type FiltrosLancamento,
+  type StatusExibido,
+} from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
-import { dataBR, mesDaUrl } from '@/lib/formatar';
+import { escopoAtual } from '@/lib/escopo';
+import { dataBR } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
-import { NOMES_TIPO, SeletorMes, SeloStatus, Valor } from '../componentes';
+import { FiltroPeriodo, NOMES_TIPO, nomeDoPeriodo, SeloStatus, Valor } from '../componentes';
 
 export const metadata: Metadata = { title: 'Lançamentos' };
 
@@ -25,8 +34,10 @@ export default async function PaginaLancamentos({ searchParams }: { searchParams
   const acesso = await exigirModulo('financeiro');
   const sp = await searchParams;
   const hoje = hojeEmSaoPaulo();
-  const todos = um(sp.mes) === 'todos';
-  const mes = mesDaUrl(todos ? undefined : sp.mes, hoje);
+  const escopo = await escopoAtual();
+  const faturaPedida = /^[0-9a-f-]{36}$/.test(um(sp.fatura));
+  // Compras de uma fatura: de qualquer mês, a menos que a pessoa escolha um período.
+  const periodo = periodoDaUrl(faturaPedida && !sp.mes && !sp.periodo && !sp.p && !sp.de ? { periodo: 'tudo' } : sp, hoje);
   const caixaId = um(sp.caixa);
   const tipo = um(sp.tipo);
   const status = um(sp.status);
@@ -35,17 +46,21 @@ export default async function PaginaLancamentos({ searchParams }: { searchParams
 
   const filtros: FiltrosLancamento = {
     faturaId: faturaId || undefined,
-    mes: todos ? undefined : mes,
+    de: periodo.de ?? undefined,
+    ate: periodo.ate ?? undefined,
+    escopo,
     caixaId: /^[0-9a-f-]{36}$/.test(caixaId) ? caixaId : undefined,
     tipo: (TIPOS as readonly string[]).includes(tipo) ? (tipo as FiltrosLancamento['tipo']) : undefined,
     status: STATUS.some((s) => s.valor === status) ? (status as StatusExibido) : undefined,
     busca: busca || undefined,
     hoje,
   };
-  const [lista, caixas] = await Promise.all([listarLancamentos(db(), acesso, filtros), listarCaixas(db(), acesso)]);
+  const [lista, todosCaixas] = await Promise.all([listarLancamentos(db(), acesso, filtros), listarCaixas(db(), acesso)]);
+  const caixas = todosCaixas.filter((c) => tiposDoEscopo(escopo).includes(c.tipo));
   const outros = Object.fromEntries(
     Object.entries({ caixa: caixaId, tipo, status, busca, fatura: faturaId }).filter(([, v]) => v),
   ) as Record<string, string>;
+  const doPeriodo = parametrosDoPeriodo(periodo);
 
   const entradas = lista
     .filter((l) => l.tipo === 'receita' && l.status !== 'cancelado')
@@ -57,19 +72,16 @@ export default async function PaginaLancamentos({ searchParams }: { searchParams
   return (
     <>
       <CabecalhoPagina
-        titulo="Lançamentos"
-        ajuda="Tudo o que entra e sai, pelo mês de competência. Nada é apagado: o que foi cancelado continua aqui, com o motivo."
-        acao={
-          tem(acesso, 'financeiro', 'editar') && (
-            <Link href="/financeiro/novo" className="botao-principal w-full sm:w-auto">
-              Novo lançamento
-            </Link>
-          )
-        }
+        titulo={`Lançamentos · ${escopo.toUpperCase()}`}
+        ajuda="Tudo o que entra e sai deste caixa, pelo mês de competência. Nada é apagado: o que foi cancelado continua aqui, com o motivo."
       />
 
+      <FiltroPeriodo caminho="/financeiro/lancamentos" periodo={periodo} hoje={hoje} outros={outros} />
+
       <form className="painel mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5" role="search" aria-label="Filtrar lançamentos">
-        <input type="hidden" name="mes" value={todos ? 'todos' : mes.slice(0, 7)} />
+        {Object.entries(doPeriodo).map(([k, v]) => (
+          <input key={k} type="hidden" name={k} value={v} />
+        ))}
         {faturaId && <input type="hidden" name="fatura" value={faturaId} />}
         <label className="block lg:col-span-2">
           <span className="rotulo">Buscar na descrição</span>
@@ -113,7 +125,7 @@ export default async function PaginaLancamentos({ searchParams }: { searchParams
             Filtrar
           </button>
           {Object.keys(outros).length > 0 && (
-            <Link href={`/financeiro/lancamentos?mes=${todos ? 'todos' : mes.slice(0, 7)}`} className="botao-secundario">
+            <Link href={`/financeiro/lancamentos?${new URLSearchParams(doPeriodo)}`} className="botao-secundario">
               Limpar filtros
             </Link>
           )}
@@ -121,16 +133,7 @@ export default async function PaginaLancamentos({ searchParams }: { searchParams
       </form>
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        {todos ? (
-          <p className="font-semibold">
-            Todos os meses ·{' '}
-            <Link href={`/financeiro/lancamentos?${new URLSearchParams(outros)}`} className="underline">
-              voltar ao mês atual
-            </Link>
-          </p>
-        ) : (
-          <SeletorMes mes={mes} caminho="/financeiro/lancamentos" outros={outros} />
-        )}
+        <p className="font-semibold">{nomeDoPeriodo(periodo)}</p>
         <p className="text-sm text-texto-suave">
           Receitas <Valor centavos={entradas} className="font-semibold text-texto" /> · Despesas{' '}
           <Valor centavos={despesas} className="font-semibold text-texto" />

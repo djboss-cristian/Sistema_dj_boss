@@ -41,6 +41,11 @@ export const formaPagamentoEnum = pgEnum('forma_pagamento', [
   'debito_automatico',
 ]);
 export const tipoCategoriaEnum = pgEnum('tipo_categoria', ['receita', 'despesa']);
+/** PJ e PF são caixas independentes: cada um com suas categorias, lançamentos e telas. */
+export const escopoFinanceiroEnum = pgEnum('escopo_financeiro', ['pj', 'pf']);
+export const fonteMetaEnum = pgEnum('fonte_meta', ['manual', 'saldo_escopo']);
+export const provedorBancoEnum = pgEnum('provedor_banco', ['pluggy', 'sicredi_pj', 'inter_pj', 'ofx']);
+export const classeTransacaoEnum = pgEnum('classe_transacao', ['pendente', 'compra_cartao', 'pagamento_fatura', 'conciliada', 'ignorada']);
 export const tipoDespesaEnum = pgEnum('tipo_despesa', [
   'fixa_mensal',
   'fixa_prazo',
@@ -484,10 +489,14 @@ export const categoria = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     nome: text('nome').notNull(),
     tipo: tipoCategoriaEnum('tipo').notNull(),
+    /** Categorias que já existiam são do PJ. */
+    escopo: escopoFinanceiroEnum('escopo').notNull().default('pj'),
+    /** Posição na lista (orçamento e telas). */
+    ordem: integer('ordem').notNull().default(0),
     ativo: boolean('ativo').notNull().default(true),
     criadoEm: criadoEm(),
   },
-  (t) => [unique().on(t.nome, t.tipo)],
+  (t) => [unique('categoria_nome_tipo_escopo').on(t.nome, t.tipo, t.escopo)],
 );
 
 export const subcategoria = pgTable(
@@ -968,4 +977,115 @@ export const fichaDocumento = pgTable(
     geradoEm: criadoEm('gerado_em'),
   },
   (t) => [unique('ficha_documento_versao').on(t.fichaId, t.versao)],
+);
+
+// ---------------------------------------------------------------------------
+// Financeiro: preferências, metas, avisos e importação bancária
+// ---------------------------------------------------------------------------
+
+/** Preferências de cada pessoa (ordem das abas, mostrar metas concluídas no painel...). */
+export const preferencia = pgTable(
+  'preferencia',
+  {
+    usuarioId: uuid('usuario_id').notNull().references(() => usuario.id),
+    chave: text('chave').notNull(),
+    valor: jsonb('valor').notNull(),
+    atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.usuarioId, t.chave] })],
+);
+
+/** Meta financeira (ex.: R$ 50 mil de caixa operacional). Remover = arquivar; nada é apagado. */
+export const meta = pgTable(
+  'meta',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    escopo: escopoFinanceiroEnum('escopo').notNull(),
+    nome: text('nome').notNull(),
+    valorAlvoCentavos: centavos('valor_alvo_centavos').notNull(),
+    icone: text('icone').notNull().default('alvo'),
+    /** manual: valor informado; saldo_escopo: saldo realizado dos caixas do PJ ou do PF. */
+    fonte: fonteMetaEnum('fonte').notNull().default('manual'),
+    valorAtualCentavos: centavos('valor_atual_centavos').notNull().default(0),
+    concluidaEm: timestamp('concluida_em', { withTimezone: true }),
+    /** A animação de comemoração já foi mostrada. */
+    comemoradaEm: timestamp('comemorada_em', { withTimezone: true }),
+    ativo: boolean('ativo').notNull().default(true),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('meta_alvo', sql`${t.valorAlvoCentavos} > 0`),
+    check('meta_atual', sql`${t.valorAtualCentavos} >= 0`),
+    check('meta_nome', sql`length(trim(${t.nome})) > 0`),
+  ],
+);
+
+/** Aparelho inscrito para receber notificações push (celular ou computador). */
+export const inscricaoPush = pgTable('inscricao_push', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  usuarioId: uuid('usuario_id').notNull().references(() => usuario.id),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  ativo: boolean('ativo').notNull().default(true),
+  criadoEm: criadoEm(),
+});
+
+/** Aviso de vencimento já enviado (não repete o mesmo aviso no mesmo dia). */
+export const avisoEnviado = pgTable('aviso_enviado', {
+  chave: text('chave').primaryKey(),
+  enviadoEm: timestamp('enviado_em', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Conexão com banco: agregador de Open Finance (Pluggy), APIs diretas PJ (Sicredi, Inter Empresas)
+ * ou importação de arquivo OFX. Chaves e segredos ficam só em variáveis de ambiente.
+ */
+export const conexaoBancaria = pgTable('conexao_bancaria', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  provedor: provedorBancoEnum('provedor').notNull(),
+  escopo: escopoFinanceiroEnum('escopo').notNull(),
+  nome: text('nome').notNull(),
+  /** Identificador da conexão no provedor (item da Pluggy, conta na API). Nunca senha. */
+  idExterno: text('id_externo'),
+  contaId: uuid('conta_id').references(() => conta.id),
+  consentimentoExpiraEm: date('consentimento_expira_em', { mode: 'string' }),
+  ultimaSincronizacao: timestamp('ultima_sincronizacao', { withTimezone: true }),
+  ultimoErro: text('ultimo_erro'),
+  ativo: boolean('ativo').notNull().default(true),
+  criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+  criadoEm: criadoEm(),
+});
+
+/** Movimento vindo do banco, antes de virar (ou ser ligado a) um lançamento. */
+export const transacaoBancaria = pgTable(
+  'transacao_bancaria',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    conexaoId: uuid('conexao_id').references(() => conexaoBancaria.id),
+    provedor: provedorBancoEnum('provedor').notNull(),
+    /** Identificador do movimento no banco (FITID no OFX): impede importar duas vezes. */
+    idExterno: text('id_externo').notNull(),
+    escopo: escopoFinanceiroEnum('escopo').notNull(),
+    contaId: uuid('conta_id').references(() => conta.id),
+    cartaoId: uuid('cartao_id').references(() => cartao.id),
+    /** Últimos 4 dígitos do cartão informados pelo banco, para identificar o cartão. */
+    finalCartao: varchar('final_cartao', { length: 4 }),
+    data: date('data', { mode: 'string' }).notNull(),
+    descricao: text('descricao').notNull(),
+    /** Positivo entra, negativo sai. */
+    valorCentavos: bigint('valor_centavos', { mode: 'number' }).notNull(),
+    parcelaNumero: integer('parcela_numero'),
+    parcelaTotal: integer('parcela_total'),
+    classe: classeTransacaoEnum('classe').notNull().default('pendente'),
+    lancamentoId: uuid('lancamento_id').references(() => lancamento.id),
+    importadoPor: uuid('importado_por').notNull().references(() => usuario.id),
+    importadoEm: criadoEm('importado_em'),
+  },
+  (t) => [
+    unique('transacao_bancaria_origem').on(t.provedor, t.idExterno),
+    check('transacao_valor', sql`${t.valorCentavos} <> 0`),
+    index('transacao_bancaria_data').on(t.data),
+  ],
 );

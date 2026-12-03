@@ -39,7 +39,8 @@ export async function montarCenario() {
 
   await garantirCategoriasPadrao(db, dono);
   const categorias = await listarCategorias(db, dono);
-  const cat = (nome: string) => categorias.find((c) => c.nome === nome)!.id;
+  const cat = (nome: string) => categorias.find((c) => c.nome === nome && c.escopo === 'pj')!.id;
+  const catPf = (nome: string) => categorias.find((c) => c.nome === nome && c.escopo === 'pf')!.id;
 
   return {
     db: db as Db,
@@ -52,5 +53,6 @@ export async function montarCenario() {
     contaPj,
     cartaoPj,
     cat,
+    catPf,
   };
 }

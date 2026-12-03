@@ -27,7 +27,7 @@ export default async function PaginaNovoShow() {
       </p>
       <CabecalhoPagina
         titulo="Novo show"
-        ajuda="Confirmado (verde) com cachê já entra no financeiro: o cachê e a comissão do escritório (padrão 20%), com vencimento na quarta do repasse."
+        ajuda="Confirmado (verde) com cachê já entra no financeiro: o cachê e a comissão do escritório (padrão 20%), com vencimento na quarta do recebimento."
       />
       <div className="painel max-w-2xl">
         <Formulario acao={criarEventoAcao} rotulo="Salvar show" rotuloEnviando="Salvando…" limparAoSalvar={false}>

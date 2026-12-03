@@ -25,7 +25,7 @@ export const NOMES_DESLOCAMENTO: Record<(typeof TIPOS_DESLOCAMENTO)[number], str
   outro: 'Outro',
 };
 
-const JA_REPASSADO = 'Este show já foi repassado. Cancele o repasse antes de mudar cachê, comissão, data ou status.';
+const JA_REPASSADO = 'Este show já tem recebimento registrado. Cancele o recebimento antes de mudar cachê, comissão, data ou status.';
 
 // ---------------------------------------------------------------------------
 // Quem vê o quê

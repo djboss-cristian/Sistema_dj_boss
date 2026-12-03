@@ -30,3 +30,17 @@
 
 14\. Textos reais dos três riders (camarim, técnico e efeitos), room list e flight list da equipe fixa. Hoje estão com texto de EXEMPLO na Configuração, marcados "A preencher". O dono preenche em Configuração; as fichas novas passam a sugerir esses valores.
 
+15\. Pluggy (Open Finance para Sicredi, Nubank e Inter PF): contratar e pôr PLUGGY\_CLIENT\_ID e PLUGGY\_CLIENT\_SECRET no .env.local. O código busca contas e movimentos; falta o widget de autorização (Pluggy Connect) na tela: por enquanto o id do item autorizado é colado à mão em Financeiro › Bancos. (03/12/2026)
+
+16\. Inter Empresas: gerar no Internet Banking PJ a integração (client id, secret e certificado .crt/.key) e pôr em INTER\_\* no .env.local. Código pronto para o extrato; não testado com conta real. (03/12/2026)
+
+17\. Sicredi PJ: confirmar com o Sicredi o endereço do token e do extrato (SICREDI\_TOKEN\_URL, SICREDI\_API\_URL, SICREDI\_EXTRATO\_PATH) e o formato da resposta. O cliente está configurável, mas os caminhos são suposição até o banco confirmar. (03/12/2026)
+
+18\. Viacredi: sem API; entra por arquivo OFX (pronto e testado com arquivo de exemplo). Confirmar que o internet banking da Viacredi exporta OFX da conta e da fatura. (03/12/2026)
+
+19\. Notificações push com o app fechado: gerar as chaves (npx web-push generate-vapid-keys), pôr VAPID\_\*, NEXT\_PUBLIC\_VAPID\_PUBLIC\_KEY e CRON\_SECRET no .env.local e agendar uma chamada diária a /api/avisos/enviar (ex.: 8h, cron da hospedagem). Sem isso, os avisos aparecem só quando o app é aberto. No iPhone, o push só funciona com o app instalado na tela inicial. (03/12/2026)
+
+20\. "Esqueci minha senha": incluir o endereço https://<domínio>/entrar/nova-senha (e http://localhost:3000/entrar/nova-senha no desenvolvimento) em Supabase › Authentication › URL Configuration › Redirect URLs. Sem isso, o link do e-mail não volta para o app. (03/12/2026)
+
+21\. Categorias que já existiam foram todas para o caixa PJ. Se alguma for, na verdade, pessoal, criar a equivalente no PF em Financeiro › Categorias (nenhum lançamento PF usava categoria até 03/12/2026). (03/12/2026)
+

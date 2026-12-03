@@ -2,6 +2,7 @@ import { and, asc, eq, gt, gte, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '@djboss/db';
 import { caixa, categoria, conta, despesaModelo, lancamento } from '@djboss/db/schema';
+import { escopoDoTipoCaixa } from './escopo';
 import { executarComo, exigir, type Acesso } from '@djboss/core';
 import { FORMAS_PAGAMENTO } from './lancamentos';
 import { diaNoMes, hojeEmSaoPaulo, mesDe, ocorrenciasDoModelo, somarMeses } from './regras';
@@ -93,6 +94,9 @@ export async function criarDespesaRecorrente(
     if (!cx) throw new Error('Caixa não encontrado ou desativado.');
     const [cat] = await tx.select().from(categoria).where(eq(categoria.id, d.categoriaId));
     if (!cat || cat.tipo !== 'despesa') throw new Error('Escolha uma categoria de despesa.');
+    if (cat.escopo !== escopoDoTipoCaixa(cx.tipo)) {
+      throw new Error('Esta categoria é do outro caixa (PJ ou PF). Escolha uma categoria do mesmo caixa da despesa.');
+    }
     if (d.contaId) {
       const [ct] = await tx.select().from(conta).where(eq(conta.id, d.contaId));
       if (!ct || ct.caixaId !== d.caixaId) throw new Error('A conta escolhida é de outro caixa.');

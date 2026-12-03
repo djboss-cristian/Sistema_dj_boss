@@ -1,10 +1,21 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { tem } from '@djboss/core';
-import { faturasDoCartao, FORMAS_PAGAMENTO, hojeEmSaoPaulo, listarCaixas, listarCartoes, listarContas, NOMES_FORMA } from '@djboss/financeiro';
+import {
+  faturasDoCartao,
+  FORMAS_PAGAMENTO,
+  hojeEmSaoPaulo,
+  listarCaixas,
+  listarCartoes,
+  listarContas,
+  listarLancamentos,
+  NOMES_FORMA,
+  tiposDoEscopo,
+} from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
+import { escopoAtual } from '@/lib/escopo';
 import { dataBR, mesPorExtenso } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
 import { pagarFaturaAcao } from '../acoes';
@@ -16,19 +27,31 @@ export default async function PaginaCartoes() {
   const acesso = await exigirModulo('financeiro');
   const podeEditar = tem(acesso, 'financeiro', 'editar');
   const hoje = hojeEmSaoPaulo();
-  const [cartoes, caixas, contas] = await Promise.all([
+  const escopo = await escopoAtual();
+  const [todosCartoes, caixas, contas] = await Promise.all([
     listarCartoes(db(), acesso),
     listarCaixas(db(), acesso),
     listarContas(db(), acesso),
   ]);
-  const faturas = await Promise.all(cartoes.map((c) => faturasDoCartao(db(), acesso, c.id)));
+  const doEscopo = new Set(caixas.filter((c) => tiposDoEscopo(escopo).includes(c.tipo)).map((c) => c.id));
+  const cartoes = todosCartoes.filter((c) => doEscopo.has(c.caixaId));
+  const [faturas, despesas] = await Promise.all([
+    Promise.all(cartoes.map((c) => faturasDoCartao(db(), acesso, c.id))),
+    cartoes.length ? listarLancamentos(db(), acesso, { escopo, tipo: 'despesa' }) : Promise.resolve([]),
+  ]);
+  // Compras agrupadas dentro de cada fatura (a fatura em si nunca é despesa).
+  const comprasDa = new Map<string, typeof despesas>();
+  for (const l of despesas) {
+    if (!l.faturaId) continue;
+    comprasDa.set(l.faturaId, [...(comprasDa.get(l.faturaId) ?? []), l]);
+  }
   const formas = FORMAS_PAGAMENTO.filter((f) => f !== 'cartao_credito').map((f) => ({ valor: f, texto: NOMES_FORMA[f] }));
 
   return (
     <>
       <CabecalhoPagina
-        titulo="Cartões e faturas"
-        ajuda="Cada compra já conta como despesa no mês em que foi feita. A fatura só tira o dinheiro do caixa quando é paga, e nunca vira despesa."
+        titulo={`Cartões e faturas · ${escopo.toUpperCase()}`}
+        ajuda="Cada compra já conta como despesa no mês em que foi feita e aparece dentro da fatura do cartão, pelo fechamento e vencimento combinados. A fatura só tira o dinheiro do caixa quando é paga, e nunca vira despesa."
       />
 
       {cartoes.length === 0 && (
@@ -86,6 +109,33 @@ export default async function PaginaCartoes() {
                               </>
                             )}
                           </p>
+                          {(comprasDa.get(f.id)?.length ?? 0) > 0 && (
+                            <details className="mt-2">
+                              <summary className="cursor-pointer text-sm font-semibold underline">Ver as compras desta fatura</summary>
+                              <ul className="mt-2 divide-y divide-borda rounded-lg border border-borda">
+                                {comprasDa.get(f.id)!.map((l) => (
+                                  <li key={l.id}>
+                                    <Link
+                                      href={`/financeiro/lancamentos/${l.id}`}
+                                      className="flex items-baseline justify-between gap-3 px-3 py-2 text-sm hover:bg-superficie-2"
+                                    >
+                                      <span className="min-w-0">
+                                        <span className="mr-2 text-texto-suave">{dataBR(l.dataCompra)}</span>
+                                        <span className={l.status === 'cancelado' ? 'text-cinza line-through' : ''}>{l.descricao}</span>
+                                        {l.parcelaTotal && (
+                                          <span className="ml-1 text-texto-suave">
+                                            ({l.parcelaNumero}/{l.parcelaTotal})
+                                          </span>
+                                        )}
+                                        <span className="block text-xs text-texto-suave">{l.categoriaNome}</span>
+                                      </span>
+                                      <Valor centavos={l.valorCentavos} className="font-semibold" />
+                                    </Link>
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
+                          )}
                         </div>
                         <div className="sm:text-right">
                           <p className="text-lg font-bold">

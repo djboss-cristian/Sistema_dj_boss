@@ -148,7 +148,39 @@ h1, h2, h3 {
   }
 }
 
+/* Comemoração de meta: confete caindo e o selo entrando. */
+.confete span {
+  position: absolute;
+  top: -24px;
+  animation-name: confete-cair;
+  animation-timing-function: cubic-bezier(0.25, 0.6, 0.5, 1);
+  animation-iteration-count: 1;
+  animation-fill-mode: forwards;
+}
+@keyframes confete-cair {
+  0% { transform: translateY(0) rotate(0); opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateY(105vh) rotate(var(--giro, 360deg)); opacity: 0; }
+}
+.selo-meta {
+  animation: selo-entrar 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+@keyframes selo-entrar {
+  from { transform: scale(0.6) rotate(-4deg); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+/* Quadro de metas concluídas: couro com brilho dourado discreto. */
+.quadro-conquistas {
+  background-image:
+    radial-gradient(120% 80% at 100% 0%, color-mix(in srgb, var(--dourado) 22%, transparent), transparent 60%),
+    radial-gradient(90% 70% at 0% 100%, color-mix(in srgb, var(--couro-forte) 70%, transparent), transparent 70%);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .confete {
+    display: none;
+  }
   *, *::before, *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;

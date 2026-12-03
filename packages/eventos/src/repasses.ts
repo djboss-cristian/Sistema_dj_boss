@@ -63,12 +63,12 @@ export async function quartasDeRepasse(db: Db, a: Acesso): Promise<QuartaDeRepas
 
 const dataTexto = (mensagem: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, mensagem);
 const esquemaRepasse = z.object({
-  quarta: dataTexto('Informe a quarta do repasse.'),
+  quarta: dataTexto('Informe a quarta do recebimento.'),
   dataRecebimento: dataTexto('Informe a data em que o dinheiro entrou.'),
   valorRecebidoCentavos: z.number().int().positive('Informe o valor recebido.'),
   caixaId: z.uuid().nullish(),
   contaId: z.uuid().nullish().or(z.literal('').transform(() => null)),
-  eventoIds: z.array(z.uuid()).min(1, 'Escolha os shows deste repasse.'),
+  eventoIds: z.array(z.uuid()).min(1, 'Escolha os shows deste recebimento.'),
   observacoes: z.string().trim().nullish(),
 });
 export type NovoRepasse = z.input<typeof esquemaRepasse>;
@@ -89,7 +89,7 @@ export async function registrarRepasse(
 ): Promise<{ id: string; esperadoCentavos: number; diferencaCentavos: number }> {
   exigir(a, 'financeiro', 'editar');
   const d = validar(esquemaRepasse, dados);
-  if (!ehQuarta(d.quarta)) throw new Error('A data do repasse precisa ser uma quarta-feira.');
+  if (!ehQuarta(d.quarta)) throw new Error('A data do recebimento precisa ser uma quarta-feira.');
 
   return executarComo(db, a.usuarioId, async (tx) => {
     const [cx] = d.caixaId
@@ -113,13 +113,13 @@ export async function registrarRepasse(
       const e = eventos.find((x) => x.id === id);
       if (!e) throw new Error('Show não encontrado.');
       const doShow = ls.filter((l) => l.eventoId === id);
-      if (doShow.some((l) => l.status === 'pago')) throw new Error(`O show ${rotuloEvento(e)} já foi repassado.`);
+      if (doShow.some((l) => l.status === 'pago')) throw new Error(`O show ${rotuloEvento(e)} já tem recebimento registrado.`);
       const cache = doShow.find((l) => l.origemEvento === 'cache');
-      if (!cache) throw new Error(`O show ${rotuloEvento(e)} está sem cachê previsto (só show confirmado tem repasse).`);
+      if (!cache) throw new Error(`O show ${rotuloEvento(e)} está sem cachê previsto (só show confirmado tem recebimento).`);
       const comissao = doShow.find((l) => l.origemEvento === 'comissao');
       esperado += (cache.valorCentavos ?? 0) - (comissao?.valorCentavos ?? 0);
     }
-    if (esperado <= 0) throw new Error('O valor esperado deste repasse é zero.');
+    if (esperado <= 0) throw new Error('O valor esperado deste recebimento é zero.');
 
     const [r] = await tx
       .insert(repasse)
@@ -155,8 +155,8 @@ export async function cancelarRepasse(db: Db, a: Acesso, id: string, motivo: str
   const m = validar(z.string().trim().min(1, 'Informe o motivo do cancelamento.'), motivo ?? '');
   await executarComo(db, a.usuarioId, async (tx) => {
     const [r] = await tx.select().from(repasse).where(eq(repasse.id, id));
-    if (!r) throw new Error('Repasse não encontrado.');
-    if (r.cancelado) throw new Error('Este repasse já está cancelado.');
+    if (!r) throw new Error('Recebimento não encontrado.');
+    if (r.cancelado) throw new Error('Este recebimento já está cancelado.');
     await tx
       .update(repasse)
       .set({ cancelado: true, motivoCancelamento: m, canceladoEm: new Date(), canceladoPor: a.usuarioId })

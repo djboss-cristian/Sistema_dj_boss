@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { fluxoDeCaixa, hojeEmSaoPaulo, listarCaixas, mesDe, somarMeses } from '@djboss/financeiro';
+import { custoNoPeriodo, fluxoDeCaixa, hojeEmSaoPaulo, listarCaixas, mesDe, periodoDaUrl, somarMeses, tiposDoEscopo } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
+import { BotaoSaldos, Saldo } from '@/components/saldos';
 import { db } from '@/lib/db';
+import { escopoAtual } from '@/lib/escopo';
 import { mesCurto, mesPorExtenso } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
-import { Valor } from '../componentes';
+import { FiltroPeriodo, Valor } from '../componentes';
 
 export const metadata: Metadata = { title: 'Fluxo de caixa' };
 
@@ -13,7 +15,8 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
   const acesso = await exigirModulo('financeiro');
   const sp = await searchParams;
   const hoje = hojeEmSaoPaulo();
-  const caixas = await listarCaixas(db(), acesso);
+  const escopo = await escopoAtual();
+  const caixas = (await listarCaixas(db(), acesso)).filter((c) => tiposDoEscopo(escopo).includes(c.tipo));
   const pedido = Array.isArray(sp.caixa) ? sp.caixa[0] : sp.caixa;
   const caixa = caixas.find((c) => c.id === pedido) ?? caixas[0];
   if (!caixa) {
@@ -24,33 +27,51 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
       </>
     );
   }
-  const de = somarMeses(mesDe(hoje), -2);
-  const ate = somarMeses(mesDe(hoje), 6);
-  const fluxo = await fluxoDeCaixa(db(), acesso, { caixaId: caixa.id, de, ate, hoje });
   const mesAtual = mesDe(hoje);
+  const escolheuPeriodo = Boolean(sp.mes || sp.periodo || sp.p || sp.de);
+  const periodo = periodoDaUrl(sp, hoje);
+  let de = escolheuPeriodo && periodo.de ? periodo.de : somarMeses(mesAtual, -2);
+  let ate = escolheuPeriodo && periodo.ate ? periodo.ate : somarMeses(mesAtual, 6);
+  if (escolheuPeriodo && !periodo.de) {
+    // Histórico completo: do primeiro ao último lançamento deste caixa (e pelo menos até 6 meses à frente).
+    const limites = await custoNoPeriodo(db(), acesso, { de: null, ate: null, escopo });
+    de = limites.primeiroMes ?? somarMeses(mesAtual, -2);
+    ate = [limites.ultimoMes ?? mesAtual, somarMeses(mesAtual, 6)].sort().at(-1)!;
+  }
+  const fluxo = await fluxoDeCaixa(db(), acesso, { caixaId: caixa.id, de, ate, hoje });
 
   return (
     <>
       <CabecalhoPagina
-        titulo="Fluxo de caixa"
-        ajuda="Dois meses para trás e seis para frente. Realizado é o que já foi pago ou recebido; previsto é o que ainda vence. Atrasados entram no mês atual. Fatura aberta sai no vencimento."
+        titulo={`Fluxo de caixa · ${escopo.toUpperCase()}`}
+        ajuda="Sem escolher período: dois meses para trás e seis para frente. Realizado é o que já foi pago ou recebido; previsto é o que ainda vence. Atrasados entram no mês atual. Fatura aberta sai no vencimento."
+        acao={<BotaoSaldos />}
       />
 
-      <nav aria-label="Escolher caixa" className="mb-4 flex flex-wrap gap-2">
-        {caixas.map((c) => (
-          <Link
-            key={c.id}
-            href={`/financeiro/fluxo?caixa=${c.id}`}
-            aria-current={c.id === caixa.id ? 'page' : undefined}
-            className="botao-secundario aria-[current=page]:border-couro aria-[current=page]:bg-couro aria-[current=page]:text-sobre-couro"
-          >
-            {c.nome}
-          </Link>
-        ))}
-      </nav>
+      {caixas.length > 1 && (
+        <nav aria-label="Escolher caixa" className="mb-4 flex flex-wrap gap-2">
+          {caixas.map((c) => (
+            <Link
+              key={c.id}
+              href={`/financeiro/fluxo?caixa=${c.id}`}
+              aria-current={c.id === caixa.id ? 'page' : undefined}
+              className="botao-secundario aria-[current=page]:border-couro aria-[current=page]:bg-couro aria-[current=page]:text-sobre-couro"
+            >
+              {c.nome}
+            </Link>
+          ))}
+        </nav>
+      )}
+
+      <FiltroPeriodo
+        caminho="/financeiro/fluxo"
+        periodo={escolheuPeriodo ? periodo : { de, ate, atalho: null }}
+        hoje={hoje}
+        outros={{ caixa: caixa.id }}
+      />
 
       <p className="mb-3 text-sm text-texto-suave">
-        Saldo antes de {mesPorExtenso(de).toLowerCase()}: <Valor centavos={fluxo.saldoInicialCentavos} className="font-semibold text-texto" />
+        Saldo antes de {mesPorExtenso(de).toLowerCase()}: <Saldo centavos={fluxo.saldoInicialCentavos} className="font-semibold text-texto" />
       </p>
 
       <div className="painel overflow-x-auto p-0">
@@ -103,8 +124,8 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
                     )}
                     {m.saidasPrevistas > 0 && m.saidasRealizadas === 0 && <span className="block text-xs text-texto-suave">previsto</span>}
                   </td>
-                  <td className={`px-4 py-3 text-right font-bold ${m.saldoFinal < 0 ? 'text-vermelho' : ''}`}>
-                    <Valor centavos={m.saldoFinal} />
+                  <td className="px-4 py-3 text-right font-bold">
+                    <Saldo centavos={m.saldoFinal} />
                   </td>
                 </tr>
               );

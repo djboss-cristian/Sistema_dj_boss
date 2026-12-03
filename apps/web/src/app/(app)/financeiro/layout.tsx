@@ -1,6 +1,11 @@
-import { sincronizarRecorrentes } from '@djboss/financeiro';
+import Link from 'next/link';
+import { tem } from '@djboss/core';
+import { aplicarOrdem, ESCOPOS, garantirCategoriasDoEscopo, lerPreferencia, sincronizarRecorrentes } from '@djboss/financeiro';
 import { db } from '@/lib/db';
+import { escopoAtual } from '@/lib/escopo';
 import { exigirModulo } from '@/lib/sessao';
+import { ABAS_FINANCEIRO, CHAVES_ABAS, PREF_ABAS } from './abas';
+import { trocarEscopoAcao } from './acoes-gerais';
 import { SubNavFinanceiro } from './sub-nav';
 
 export default async function LayoutFinanceiro({ children }: { children: React.ReactNode }) {
@@ -11,9 +16,41 @@ export default async function LayoutFinanceiro({ children }: { children: React.R
   } catch (e) {
     console.error('Falha ao gerar despesas recorrentes', e);
   }
+  const escopo = await escopoAtual();
+  // Caixa que nunca teve categoria (ex.: o PF logo depois de separar PJ e PF) ganha as iniciais.
+  if (tem(acesso, 'financeiro', 'editar')) {
+    await garantirCategoriasDoEscopo(db(), acesso, escopo).catch((e) => console.error('Falha ao criar categorias iniciais', e));
+  }
+  const ordem = aplicarOrdem(CHAVES_ABAS, await lerPreferencia<string[]>(db(), acesso.usuarioId, PREF_ABAS, []));
+  const abas = ordem.map((k) => ABAS_FINANCEIRO.find((a) => a.chave === k)!).map(({ href, texto }) => ({ href, texto }));
+
   return (
     <>
-      <SubNavFinanceiro />
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <form action={trocarEscopoAcao} className="flex rounded-xl border border-borda bg-superficie p-1" aria-label="Escolher o caixa">
+          {ESCOPOS.map((e) => (
+            <button
+              key={e.valor}
+              type="submit"
+              name="escopo"
+              value={e.valor}
+              aria-pressed={escopo === e.valor}
+              className="min-h-10 rounded-lg px-4 text-sm font-semibold text-texto-suave aria-pressed:bg-couro aria-pressed:text-sobre-couro"
+            >
+              {e.longo}
+            </button>
+          ))}
+        </form>
+        {tem(acesso, 'financeiro', 'editar') && (
+          <Link href="/financeiro/novo" className="botao-principal min-h-11 w-full sm:w-auto">
+            <span aria-hidden className="text-xl leading-none">
+              +
+            </span>
+            Novo lançamento
+          </Link>
+        )}
+      </div>
+      <SubNavFinanceiro abas={abas} />
       {children}
     </>
   );

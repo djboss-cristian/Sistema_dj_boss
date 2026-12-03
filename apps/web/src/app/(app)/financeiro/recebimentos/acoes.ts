@@ -17,9 +17,9 @@ export async function registrarRepasseAcao(_: Resultado, f: FormData): Promise<R
       observacoes: texto(f, 'observacoes') || null,
     });
     revalidatePath('/', 'layout');
-    if (r.diferencaCentavos === 0) return 'Repasse registrado. Cachês e comissões marcados como pagos.';
+    if (r.diferencaCentavos === 0) return 'Recebimento registrado. Cachês e comissões marcados como pagos.';
     const tipo = r.diferencaCentavos > 0 ? 'a mais' : 'a menos';
-    return `Repasse registrado, com diferença de ${formatarReais(Math.abs(r.diferencaCentavos))} ${tipo}. Ela fica em destaque até ser ajustada.`;
+    return `Recebimento registrado, com diferença de ${formatarReais(Math.abs(r.diferencaCentavos))} ${tipo}. Ela fica em destaque até ser ajustada.`;
   });
 }
 
@@ -27,6 +27,6 @@ export async function cancelarRepasseAcao(_: Resultado, f: FormData): Promise<Re
   return rodar(async () => {
     await cancelarRepasse(db(), await obterAcesso(), texto(f, 'id'), texto(f, 'motivo'));
     revalidatePath('/', 'layout');
-    return 'Repasse cancelado. Os cachês e comissões voltaram a previstos.';
+    return 'Recebimento cancelado. Os cachês e comissões voltaram a previstos.';
   });
 }

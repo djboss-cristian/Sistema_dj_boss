@@ -1,6 +1,8 @@
 import { cookies } from 'next/headers';
 import { itensDoMenu, tem } from '@djboss/core';
 import { Menu } from '@/components/menu';
+import { ProvedorSaldos } from '@/components/saldos';
+import { AvisosNoNavegador } from '@/components/avisos';
 import { AlternarTema } from '@/components/tema';
 import { BloqueioPorInatividade, BotaoSair } from '@/components/inatividade';
 import { env } from '@/lib/env';
@@ -27,7 +29,7 @@ export default async function LayoutApp({ children }: { children: React.ReactNod
         </div>
       </aside>
       <main className="mx-auto w-full max-w-5xl px-4 pb-16 pt-6 sm:px-6 lg:pt-10">
-        {children}
+        <ProvedorSaldos>{children}</ProvedorSaldos>
         <div className="mt-12 flex gap-2 lg:hidden">
           <AlternarTema inicial={tema} />
           <BotaoSair />
@@ -35,6 +37,7 @@ export default async function LayoutApp({ children }: { children: React.ReactNod
       </main>
       <BloqueioPorInatividade minutos={env.minutosInatividade} />
       {tem(acesso, 'financeiro', 'editar') && <SincronizarFila usuarioId={acesso.usuarioId} />}
+      {tem(acesso, 'financeiro', 'ver') && <AvisosNoNavegador />}
     </div>
   );
 }

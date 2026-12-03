@@ -12,6 +12,8 @@ export interface DadosFormulario {
   repeticaoInicial: Repeticao;
   modoInicial: Modo;
   caixas: { id: string; nome: string }[];
+  /** Transferência pode ir para um caixa do outro lado (ex.: pró-labore do PJ para o PF). */
+  caixasDestino?: { id: string; nome: string }[];
   contas: { id: string; apelido: string; caixaId: string }[];
   cartoes: { id: string; apelido: string; caixaId: string; diaFechamento: number }[];
   categorias: { id: string; nome: string; tipo: 'receita' | 'despesa'; subcategorias: { id: string; nome: string }[] }[];
@@ -243,8 +245,13 @@ export function FormularioLancamento(d: DadosFormulario) {
         {modo === 'transferencia' ? (
           <label className="block">
             <span className="rotulo">Entra no caixa</span>
-            <select name="caixaDestinoId" defaultValue={d.caixas.find((c) => c.id !== caixaId)?.id} className="campo" key={caixaId}>
-              {d.caixas
+            <select
+              name="caixaDestinoId"
+              defaultValue={(d.caixasDestino ?? d.caixas).find((c) => c.id !== caixaId)?.id}
+              className="campo"
+              key={caixaId}
+            >
+              {(d.caixasDestino ?? d.caixas)
                 .filter((c) => c.id !== caixaId)
                 .map((c) => (
                   <option key={c.id} value={c.id}>

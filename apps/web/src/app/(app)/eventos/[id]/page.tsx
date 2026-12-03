@@ -97,7 +97,7 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
       </p>
       <CabecalhoPagina
         titulo={e.rotulo}
-        ajuda="Dados do show, equipe, deslocamentos e, para o financeiro, comissão, repasse e margem."
+        ajuda="Dados do show, equipe, deslocamentos e, para o financeiro, comissão, recebimento e margem."
         acao={
           verFicha ? (
             <Link href={`/producao/${id}`} className="botao-secundario w-full sm:w-auto">
@@ -229,11 +229,11 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                     <dd className="font-semibold"><Valor centavos={e.financeiro.comissaoCentavos} sinal="-" /></dd>
                   </div>
                   <div>
-                    <dt className="text-sm text-texto-suave">Esperado no repasse</dt>
+                    <dt className="text-sm text-texto-suave">Esperado no recebimento</dt>
                     <dd className="font-semibold"><Valor centavos={e.financeiro.esperadoCentavos} /></dd>
                   </div>
                   <div>
-                    <dt className="text-sm text-texto-suave">Quarta do repasse</dt>
+                    <dt className="text-sm text-texto-suave">Quarta do recebimento</dt>
                     <dd className="font-semibold">{dataBR(e.financeiro.quartaRepasse)}</dd>
                   </div>
                 </dl>

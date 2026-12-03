@@ -42,6 +42,96 @@ export const NOMES_TIPO_DESPESA: Record<string, string> = {
   eventual: 'Eventual',
 };
 
+type PeriodoUrl = { de: string | null; ate: string | null; atalho: '3m' | '6m' | 'tudo' | null; naoEntendido?: string };
+
+/** Texto do período: "Março de 2026", "jan/26 a mar/26" ou "Histórico completo". */
+export function nomeDoPeriodo(p: { de: string | null; ate: string | null }) {
+  if (!p.de || !p.ate) return 'Histórico completo';
+  if (p.de === p.ate) return mesPorExtenso(p.de);
+  return `${mesCurto(p.de)} a ${mesCurto(p.ate)}`;
+}
+
+/**
+ * Filtro de data padrão do Financeiro: atalhos (3 meses, 6 meses, histórico completo),
+ * navegação mês a mês e um campo onde se digita o período ("mar 2026", "03/2026", "jan a mar 2026").
+ */
+export function FiltroPeriodo({
+  caminho,
+  periodo,
+  hoje,
+  outros = {},
+}: {
+  caminho: string;
+  periodo: PeriodoUrl;
+  hoje: string;
+  outros?: Record<string, string>;
+}) {
+  const link = (extra: Record<string, string>) => `${caminho}?${new URLSearchParams({ ...outros, ...extra })}`;
+  const base = periodo.ate ?? `${hoje.slice(0, 7)}-01`;
+  const mesUnico = periodo.de != null && periodo.de === periodo.ate;
+  const anterior = somarMeses(mesUnico ? base : periodo.de ?? base, -1);
+  const proximo = somarMeses(base, 1);
+  const atalhos = [
+    { valor: '3m', texto: 'Últimos 3 meses' },
+    { valor: '6m', texto: 'Últimos 6 meses' },
+    { valor: 'tudo', texto: 'Histórico completo' },
+  ] as const;
+  const pilula =
+    'inline-flex min-h-10 items-center rounded-full border border-borda px-3 text-sm font-semibold hover:bg-superficie-2 aria-[current=true]:border-couro aria-[current=true]:bg-couro aria-[current=true]:text-sobre-couro';
+
+  return (
+    <div className="mb-4 grid gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Link href={link({ mes: anterior.slice(0, 7) })} className="botao-secundario min-h-10 min-w-0 px-3" aria-label={`Mês anterior, ${mesPorExtenso(anterior)}`}>
+          ‹ {mesCurto(anterior)}
+        </Link>
+        <p className="min-w-40 text-center font-semibold" aria-live="polite">
+          {nomeDoPeriodo(periodo)}
+        </p>
+        <Link href={link({ mes: proximo.slice(0, 7) })} className="botao-secundario min-h-10 min-w-0 px-3" aria-label={`Próximo mês, ${mesPorExtenso(proximo)}`}>
+          {mesCurto(proximo)} ›
+        </Link>
+        {!(mesUnico && periodo.de === `${hoje.slice(0, 7)}-01`) && (
+          <Link href={link({ mes: hoje.slice(0, 7) })} className={pilula}>
+            Este mês
+          </Link>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {atalhos.map((a) => (
+          <Link key={a.valor} href={link({ periodo: a.valor })} aria-current={periodo.atalho === a.valor} className={pilula}>
+            {a.texto}
+          </Link>
+        ))}
+        <form action={caminho} className="flex min-w-0 flex-1 gap-2 sm:max-w-xs" role="search" aria-label="Digitar o período">
+          {Object.entries(outros).map(([k, v]) => (
+            <input key={k} type="hidden" name={k} value={v} />
+          ))}
+          <label className="sr-only" htmlFor={`periodo-${caminho}`}>
+            Período
+          </label>
+          <input
+            id={`periodo-${caminho}`}
+            name="p"
+            defaultValue={periodo.naoEntendido ?? ''}
+            placeholder="Ex.: mar 2026 ou 03/2026"
+            className="campo min-h-10 min-w-0"
+            autoComplete="off"
+          />
+          <button type="submit" className="botao-secundario min-h-10 px-3">
+            Ver
+          </button>
+        </form>
+      </div>
+      {periodo.naoEntendido && (
+        <p className="text-sm font-semibold text-vermelho" role="alert">
+          Não entendi “{periodo.naoEntendido}”. Tente “mar 2026”, “03/2026”, “2026” ou “jan a mar 2026”.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** ‹ nov/26 · Dezembro de 2026 · jan/27 › — troca o mês pela URL. */
 export function SeletorMes({ mes, caminho, outros = {} }: { mes: string; caminho: string; outros?: Record<string, string> }) {
   const link = (m: string) => {
