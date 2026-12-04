@@ -3,12 +3,13 @@ import { createContext, useContext, useState } from 'react';
 
 /**
  * Saldos ficam ocultos até a pessoa pedir para mostrar. A escolha vale enquanto o app
- * estiver aberto (troca de tela não esconde de novo); ao recarregar, volta a ficar oculto.
+ * estiver aberto (troca de tela não esconde de novo); ao recarregar, volta ao padrão da pessoa
+ * (oculto, a menos que ela tenha desligado "Abrir com os saldos ocultos" em Minhas configurações).
  */
 const Contexto = createContext<{ visivel: boolean; alternar: () => void }>({ visivel: false, alternar: () => {} });
 
-export function ProvedorSaldos({ children }: { children: React.ReactNode }) {
-  const [visivel, setVisivel] = useState(false);
+export function ProvedorSaldos({ children, iniciarVisivel = false }: { children: React.ReactNode; iniciarVisivel?: boolean }) {
+  const [visivel, setVisivel] = useState(iniciarVisivel);
   return <Contexto.Provider value={{ visivel, alternar: () => setVisivel((v) => !v) }}>{children}</Contexto.Provider>;
 }
 

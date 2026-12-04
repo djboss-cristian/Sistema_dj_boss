@@ -7,3 +7,4 @@ export * from './pessoas';
 export * from './grupos';
 export * from './perfis';
 export * from './atividade';
+export * from './minhas-configuracoes';

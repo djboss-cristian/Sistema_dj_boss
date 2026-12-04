@@ -299,3 +299,13 @@ dialog::backdrop {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Densidade compacta (Minhas configurações): menos respiro nos cartões e campos. */
+@layer components {
+  .densidade-compacta .painel {
+    @apply p-3 sm:p-4;
+  }
+  .densidade-compacta .campo {
+    @apply min-h-11;
+  }
+}

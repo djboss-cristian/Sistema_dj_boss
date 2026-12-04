@@ -2,7 +2,7 @@
 export const env = {
   supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
   supabaseChave: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? '',
-  /** Minutos sem uso até o bloqueio automático. */
+  /** Padrão de minutos sem uso até o bloqueio automático, para quem ainda não escolheu em Minhas configurações. */
   minutosInatividade: Number(process.env.NEXT_PUBLIC_MINUTOS_INATIVIDADE ?? 30),
 };
 
