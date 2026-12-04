@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 import {
   carregarAcesso,
   ehAdministrador,
+  podeVerRelatorioFinanceiro,
   tem,
   vincularContaDeLogin,
   type Acesso,
@@ -43,6 +44,20 @@ export const obterAcesso = cache(async (): Promise<Acesso> => {
 export async function exigirModulo(modulo: Modulo, nivel: 'ver' | 'editar' = 'ver'): Promise<Acesso> {
   const acesso = await obterAcesso();
   if (!tem(acesso, modulo, nivel)) notFound();
+  return acesso;
+}
+
+/** Relatórios financeiros (DRE, contador, mês a mês, previsão, dívidas, consórcio): Relatórios financeiros + Financeiro. */
+export async function exigirRelatorioFinanceiro(): Promise<Acesso> {
+  const acesso = await obterAcesso();
+  if (!podeVerRelatorioFinanceiro(acesso)) notFound();
+  return acesso;
+}
+
+/** Área de Relatórios: basta ter Relatórios comerciais ou poder ver os financeiros. */
+export async function exigirAlgumRelatorio(): Promise<Acesso> {
+  const acesso = await obterAcesso();
+  if (!tem(acesso, 'relatorios', 'ver') && !podeVerRelatorioFinanceiro(acesso)) notFound();
   return acesso;
 }
 

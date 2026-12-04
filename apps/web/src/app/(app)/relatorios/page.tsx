@@ -1,13 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { tem } from '@djboss/core';
+import { podeVerRelatorioFinanceiro } from '@djboss/core';
 import { formatarReais, hojeEmSaoPaulo, nomeDoEscopo } from '@djboss/financeiro';
 import { deslocar, relatorioDoPeriodo, rotuloCurto, rotuloDoIntervalo, type Granularidade } from '@djboss/relatorios';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
 import { escopoAtual } from '@/lib/escopo';
-import { exigirModulo } from '@/lib/sessao';
+import { exigirAlgumRelatorio } from '@/lib/sessao';
 import { Valor } from '../financeiro/componentes';
 import { abasDeRelatorios } from './abas';
 import { Bloco, dataValida, EscolhaEscopo, Pilulas, primeiro, Variacao } from './partes';
@@ -21,8 +21,8 @@ const NOMES: Record<Granularidade, { texto: string; anterior: string; anoPassado
 };
 
 export default async function PaginaRelatorios({ searchParams }: { searchParams: Promise<Record<string, string | string[]>> }) {
-  const acesso = await exigirModulo('relatorios');
-  if (!tem(acesso, 'financeiro', 'ver')) {
+  const acesso = await exigirAlgumRelatorio();
+  if (!podeVerRelatorioFinanceiro(acesso)) {
     const [primeira] = abasDeRelatorios(acesso);
     if (primeira && primeira.href !== '/relatorios') redirect(primeira.href);
     return (

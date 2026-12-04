@@ -6,7 +6,7 @@ import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
 import { escopoAtual } from '@/lib/escopo';
 import { mesCurto, mesDaUrl } from '@/lib/formatar';
-import { exigirModulo } from '@/lib/sessao';
+import { exigirRelatorioFinanceiro } from '@/lib/sessao';
 import { Valor } from '../../financeiro/componentes';
 import { GraficoEntradasSaidas } from '../graficos';
 import { BotoesExportar } from '../exportar-links';
@@ -15,8 +15,7 @@ import { EscolhaEscopo } from '../partes';
 export const metadata: Metadata = { title: 'Mês a mês' };
 
 export default async function PaginaMesAMes({ searchParams }: { searchParams: Promise<Record<string, string | string[]>> }) {
-  const acesso = await exigirModulo('financeiro');
-  await exigirModulo('relatorios');
+  const acesso = await exigirRelatorioFinanceiro();
   const sp = await searchParams;
   const hoje = hojeEmSaoPaulo();
   const ate = mesDaUrl(sp.ate, hoje);

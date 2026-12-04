@@ -6,7 +6,7 @@ import { BotaoSaldos, Saldo } from '@/components/saldos';
 import { db } from '@/lib/db';
 import { escopoAtual } from '@/lib/escopo';
 import { mesCurto } from '@/lib/formatar';
-import { exigirModulo } from '@/lib/sessao';
+import { exigirRelatorioFinanceiro } from '@/lib/sessao';
 import { Valor } from '../../financeiro/componentes';
 import { GraficoSaldo } from '../graficos';
 import { EscolhaEscopo } from '../partes';
@@ -20,8 +20,7 @@ const BASE = {
 } as const;
 
 export default async function PaginaPrevisao() {
-  const acesso = await exigirModulo('financeiro');
-  await exigirModulo('relatorios');
+  const acesso = await exigirRelatorioFinanceiro();
   const escopo = await escopoAtual();
   const r = await previsaoDeCaixa(db(), acesso, { escopo, hoje: hojeEmSaoPaulo() });
   const negativo = r.meses.find((m) => m.saldoFinalCentavos < 0);

@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
-import { ehAdministrador, tem } from '@djboss/core';
+import { ehAdministrador, podeVerRelatorioFinanceiro, tem } from '@djboss/core';
 import { podeVerAgenda } from '@djboss/eventos';
 import { hojeEmSaoPaulo, mesDe } from '@djboss/financeiro';
 import { ultimoDiaDoMes } from '@djboss/relatorios';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha } from '@/components/formulario';
 import { escopoAtual } from '@/lib/escopo';
-import { exigirModulo } from '@/lib/sessao';
+import { exigirAlgumRelatorio } from '@/lib/sessao';
 import { primeiro } from '../partes';
 
 export const metadata: Metadata = { title: 'Exportar' };
@@ -18,17 +18,20 @@ const CAIXAS = [
 const ACAO = '/relatorios/exportar/arquivo';
 
 export default async function PaginaExportar({ searchParams }: { searchParams: Promise<Record<string, string | string[]>> }) {
-  const acesso = await exigirModulo('relatorios');
+  const acesso = await exigirAlgumRelatorio();
   const sp = await searchParams;
   const erro = primeiro(sp.erro);
   const hoje = hojeEmSaoPaulo();
   const de = mesDe(hoje);
   const ate = ultimoDiaDoMes(de);
   const escopo = await escopoAtual();
-  const financeiro = tem(acesso, 'financeiro', 'ver');
-  const agenda = podeVerAgenda(acesso);
+  // Financeiros (contador, DRE, mês a mês, dívidas): Relatórios financeiros + Financeiro.
+  const financeiro = podeVerRelatorioFinanceiro(acesso);
+  // Comerciais (shows, carteira): Relatórios comerciais.
+  const comercial = tem(acesso, 'relatorios', 'ver');
+  const agenda = comercial && podeVerAgenda(acesso);
   const admin = ehAdministrador(acesso);
-  const carteira = !admin && tem(acesso, 'crm', 'ver');
+  const carteira = comercial && !admin && tem(acesso, 'crm', 'ver');
 
   return (
     <>

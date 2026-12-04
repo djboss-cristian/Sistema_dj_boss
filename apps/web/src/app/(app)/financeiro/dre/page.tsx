@@ -6,7 +6,7 @@ import { db } from '@/lib/db';
 import { escopoAtual } from '@/lib/escopo';
 import { mesCurto } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
-import { tem } from '@djboss/core';
+import { podeVerRelatorioFinanceiro } from '@djboss/core';
 import { BotoesExportar } from '../../relatorios/exportar-links';
 import { FiltroPeriodo, nomeDoPeriodo, Valor } from '../componentes';
 
@@ -28,7 +28,7 @@ export default async function PaginaDre({ searchParams }: { searchParams: Promis
         titulo={`DRE · ${escopo.toUpperCase()}`}
         ajuda={`Demonstração do resultado do caixa ${nomeDoEscopo(escopo).toLowerCase()}, por competência: receitas, custos dos shows e despesas. Compras no cartão entram no mês da compra; pagamento de fatura e transferências não entram.`}
         acao={
-          tem(acesso, 'relatorios', 'ver') && (
+          podeVerRelatorioFinanceiro(acesso) && (
             <BotoesExportar relatorio="dre" formatos={['pdf', 'xlsx']} filtros={{ escopo, de: periodo.de, ate: periodo.ate }} />
           )
         }

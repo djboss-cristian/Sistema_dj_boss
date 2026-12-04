@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { AcessoNegado, ehAdministrador, tem } from '@djboss/core';
+import { AcessoNegado, ehAdministrador, podeVerRelatorioFinanceiro, tem } from '@djboss/core';
 import { exportar, type FiltrosExportacao, type FormatoExportacao, type RelatorioExportavel } from '@djboss/relatorios';
 import { db } from '@/lib/db';
 import { escopoAtual } from '@/lib/escopo';
@@ -20,8 +20,13 @@ function voltarComErro(req: Request, erro: string) {
 
 async function baixar(req: Request, campos: { get(nome: string): string | null }, codigoConfirmado: boolean) {
   const acesso = await obterAcesso();
-  if (!tem(acesso, 'relatorios', 'ver')) return voltarComErro(req, 'Você não tem acesso a Relatórios.');
   const relatorio = (campos.get('relatorio') ?? '') as RelatorioExportavel;
+  // Financeiros (contador, DRE, mês a mês, dívidas) pedem Relatórios financeiros + Financeiro (exportar() confere de novo).
+  // Os demais (shows, carteira, exportar tudo) são comerciais: pedem Relatórios comerciais.
+  const financeiro = (['contador', 'dre', 'mes-a-mes', 'dividas'] as string[]).includes(relatorio);
+  if (financeiro ? !podeVerRelatorioFinanceiro(acesso) : !tem(acesso, 'relatorios', 'ver')) {
+    return voltarComErro(req, 'Você não tem acesso a esse relatório.');
+  }
   const formato = (campos.get('formato') ?? '') as FormatoExportacao;
   const escopoPedido = campos.get('escopo');
   const filtros: FiltrosExportacao = {

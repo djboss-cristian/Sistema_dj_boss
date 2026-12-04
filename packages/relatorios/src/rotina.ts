@@ -6,7 +6,7 @@
  * Cada aviso sai uma vez por pessoa: rodar a rotina de novo não repete.
  */
 import type { Db } from '@djboss/db';
-import { carregarAcesso, ehAdministrador, tem, type Acesso } from '@djboss/core';
+import { carregarAcesso, ehAdministrador, podeVerRelatorioFinanceiro, tem, type Acesso } from '@djboss/core';
 import { alertasDeRepasse, listarEventos, podeVerAgenda, quartasDeRepasse, resumoDeEventos } from '@djboss/eventos';
 import { avisosDoDia, registrarAviso, resumoDoPainel, somarDias, type Aviso, type Escopo } from '@djboss/financeiro';
 import { relatorioDoPeriodo } from './financeiro';
@@ -44,7 +44,7 @@ export async function resumoSemanal(db: Db, a: Acesso, hoje: string): Promise<Re
   const alertas: string[] = [];
 
   const resultados =
-    financeiro && tem(a, 'relatorios', 'ver')
+    podeVerRelatorioFinanceiro(a)
       ? await Promise.all(
           ESCOPOS.map(async (escopo) => {
             const r = await relatorioDoPeriodo(db, a, { escopo, granularidade: 'semana', referencia: semanaPassada.de });

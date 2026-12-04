@@ -4,7 +4,7 @@ import { hojeEmSaoPaulo } from '@djboss/financeiro';
 import { painelDeDividas } from '@djboss/relatorios';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
-import { exigirModulo } from '@/lib/sessao';
+import { exigirRelatorioFinanceiro } from '@/lib/sessao';
 import { Valor } from '../../financeiro/componentes';
 import { CartaoDivida } from '../cartao-divida';
 import { BotoesExportar } from '../exportar-links';
@@ -13,8 +13,7 @@ import { Bloco } from '../partes';
 export const metadata: Metadata = { title: 'Dívidas' };
 
 export default async function PaginaDividas() {
-  const acesso = await exigirModulo('financeiro');
-  await exigirModulo('relatorios');
+  const acesso = await exigirRelatorioFinanceiro();
   const r = await painelDeDividas(db(), acesso, { hoje: hojeEmSaoPaulo() });
   const podeEditar = tem(acesso, 'financeiro', 'editar');
 

@@ -6,11 +6,11 @@
  * - pago conta na data do pagamento; o resto (previsto, atrasado) na data de vencimento;
  * - transferência, cancelado e despesa sem valor não entram (os sem valor são contados à parte);
  * - PJ e PF sempre separados.
- * Exige Relatórios (ver) e Financeiro (ver).
+ * Exige Relatórios financeiros (ver) e Financeiro (ver): podeVerRelatorioFinanceiro.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import type { Db } from '@djboss/db';
-import { exigir, type Acesso } from '@djboss/core';
+import { AcessoNegado, podeVerRelatorioFinanceiro, type Acesso } from '@djboss/core';
 import { doEscopo, somarMeses, type Escopo } from '@djboss/financeiro';
 import { intervaloDe, ultimoDiaDoMes, type Granularidade, type Intervalo, type IntervaloComparado } from './periodos';
 
@@ -20,8 +20,7 @@ export async function linhas<T>(db: Db, consulta: SQL): Promise<T[]> {
 }
 
 export function exigirRelatorioFinanceiro(a: Acesso) {
-  exigir(a, 'relatorios', 'ver');
-  exigir(a, 'financeiro', 'ver');
+  if (!podeVerRelatorioFinanceiro(a)) throw new AcessoNegado();
 }
 
 /** Data do movimento para os relatórios (ver o comentário do arquivo). */

@@ -16,7 +16,7 @@ import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
 import { dataBR, mesCurto } from '@/lib/formatar';
-import { exigirModulo } from '@/lib/sessao';
+import { exigirRelatorioFinanceiro } from '@/lib/sessao';
 import { Valor } from '../../financeiro/componentes';
 import { removerSimulacaoAcao, salvarSimulacaoAcao } from '../acoes';
 import { Bloco, primeiro } from '../partes';
@@ -110,8 +110,7 @@ function Comparacao({ r }: { r: ResultadoConsorcio }) {
 }
 
 export default async function PaginaConsorcio({ searchParams }: { searchParams: Promise<Record<string, string | string[]>> }) {
-  const acesso = await exigirModulo('financeiro');
-  await exigirModulo('relatorios');
+  const acesso = await exigirRelatorioFinanceiro();
   const sp = await searchParams;
   const valores = Object.fromEntries(CAMPOS.map((c) => [c, primeiro(sp[c]) ?? '']));
   const hoje = hojeEmSaoPaulo();
