@@ -9,12 +9,13 @@ import { BloqueioPorInatividade, BotaoSair } from '@/components/inatividade';
 import { AplicarTamanhoDoTexto } from '@/components/tamanho-texto';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
+import { limitesDeSessao } from '@/lib/limites-sessao';
 import { obterAcesso } from '@/lib/sessao';
 import { SincronizarFila } from './financeiro/novo/sincronizar-fila';
 
 export default async function LayoutApp({ children }: { children: React.ReactNode }) {
   const acesso = await obterAcesso();
-  const prefs = await lerMinhasPreferencias(db(), acesso, { minutosPadrao: env.minutosInatividade });
+  const prefs = await lerMinhasPreferencias(db(), acesso, { cfg: await limitesDeSessao(), minutosPadrao: env.minutosInatividade });
   const tema = (await cookies()).get('tema')?.value === 'escuro' ? 'escuro' : 'claro';
 
   return (

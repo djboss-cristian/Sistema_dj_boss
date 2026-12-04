@@ -10,7 +10,22 @@ import { validar } from './validar';
 /** Dia de vencimento usado enquanto o dono não informa o real. */
 export const DIA_PADRAO = 10;
 
-type ItemBase = { chave: string; rotulo: string; ajuda?: string };
+/** Seções da tela de Configuração, na ordem em que aparecem. */
+export const SECOES_CONFIGURACAO = [
+  { chave: 'empresa', titulo: 'Empresa e impostos' },
+  { chave: 'pessoal', titulo: 'Pessoal' },
+  { chave: 'financeiro', titulo: 'Financeiro' },
+  { chave: 'documentos', titulo: 'Documentos e modelos' },
+  { chave: 'producao', titulo: 'Produção' },
+  { chave: 'crm', titulo: 'CRM e vendas' },
+  { chave: 'acessos', titulo: 'Pessoas e acessos' },
+  { chave: 'notificacoes', titulo: 'Notificações' },
+  { chave: 'assistente', titulo: 'Assistente' },
+  { chave: 'lixeira', titulo: 'Lixeira' },
+] as const;
+export type SecaoConfiguracao = (typeof SECOES_CONFIGURACAO)[number]['chave'];
+
+type ItemBase = { chave: string; secao: SecaoConfiguracao; rotulo: string; ajuda?: string };
 export interface ColunaLista {
   chave: string;
   rotulo: string;
@@ -28,6 +43,10 @@ export type DefinicaoItem =
   | (ItemBase & { tipo: 'valor_mensal'; descricao: string; categoria: string; subcategoria?: string; referencia?: string })
   | (ItemBase & { tipo: 'marcador'; padrao: { boaBp: number; ressalvaBp: number } })
   | (ItemBase & { tipo: 'percentual' })
+  /** Percentual guardado em pontos-base (2000 = 20%), com padrão. Na tela vai em %. */
+  | (ItemBase & { tipo: 'bp'; padrao: number })
+  /** Texto que pode ficar vazio. `formato` confere CNPJ ou data (AAAA-MM-DD). `vazioValido`: vazio já conta como preenchido. */
+  | (ItemBase & { tipo: 'texto_opcional'; formato?: 'cnpj' | 'data'; vazioValido?: boolean; dica?: string; contato?: boolean })
   /** Número inteiro com padrão (prazos em dias, raio em km). */
   | (ItemBase & { tipo: 'numero'; padrao: number; min: number; max: number; unidade: string });
 
@@ -39,10 +58,14 @@ export const TIPOS_DE_QUARTO = [
   { valor: 'quadruplo', texto: 'Quádruplo' },
 ];
 
+/** Faixa do tempo sem uso, em minutos (a menor opção que a pessoa pode escolher é 15; o teto é 8 horas). */
+const LIMITE_SESSAO_MIN = 15;
+const LIMITE_SESSAO_MAX = 480;
+
 /** Itens da tela de Configuração (financeiro.md). */
 export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
   {
-    chave: 'regime_tributario',
+    chave: 'regime_tributario', secao: 'empresa',
     rotulo: 'Regime tributário',
     tipo: 'escolha',
     opcoes: [
@@ -55,27 +78,92 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     ajuda: 'O teto anual do MEI deve ser verificado com o contador. O regime não muda nenhum cálculo.',
   },
   {
-    chave: 'aliquota_imposto',
+    chave: 'aliquota_imposto', secao: 'empresa',
     rotulo: 'Alíquota de imposto sobre o cachê (%)',
     tipo: 'percentual',
     ajuda: 'Usada só na margem de cada show, como estimativa. Em branco, a margem não desconta imposto. Defina com o contador.',
   },
-  { chave: 'contador', rotulo: 'Contador', tipo: 'valor_mensal', descricao: 'Contador', categoria: 'Administrativo', subcategoria: 'Contador' },
-  { chave: 'internet', rotulo: 'Internet', tipo: 'valor_mensal', descricao: 'Internet', categoria: 'Administrativo', subcategoria: 'Internet' },
-  { chave: 'starlink', rotulo: 'Starlink', tipo: 'valor_mensal', descricao: 'Starlink', categoria: 'Administrativo', subcategoria: 'Starlink' },
-  { chave: 'operadora', rotulo: 'Operadora', tipo: 'valor_mensal', descricao: 'Operadora', categoria: 'Administrativo', subcategoria: 'Operadora' },
   {
-    chave: 'ajuda_aluguel',
-    rotulo: 'Ajuda de aluguel',
-    tipo: 'valor_mensal',
-    descricao: 'Ajuda de aluguel',
-    categoria: 'Administrativo',
-    subcategoria: 'Ajuda de aluguel',
-    referencia: 'Referência: R$ 500 por mês.',
+    chave: 'cnpj',
+    secao: 'empresa',
+    rotulo: 'CNPJ',
+    tipo: 'texto_opcional',
+    formato: 'cnpj',
+    dica: '00.000.000/0000-00',
+    ajuda: 'Só números ou com pontos e barra. A empresa usa nos documentos.',
   },
-  { chave: 'pro_labore', rotulo: 'Pró-labore', tipo: 'valor_mensal', descricao: 'Pró-labore', categoria: 'Pró-labore', ajuda: 'Valor a definir.' },
+  { chave: 'endereco_empresa', secao: 'empresa', rotulo: 'Endereço da empresa', tipo: 'texto_opcional', dica: 'Rua, número, cidade e UF' },
+  { chave: 'contador_nome', secao: 'empresa', rotulo: 'Contador: nome', tipo: 'texto_opcional' },
   {
-    chave: 'reserva_empresarial',
+    chave: 'contador_contato',
+    secao: 'empresa',
+    rotulo: 'Contador: contato',
+    tipo: 'texto_opcional',
+    dica: 'Telefone ou e-mail',
+    ajuda: 'O valor pago ao contador agora é uma despesa fixa, em Financeiro.',
+  },
+  {
+    chave: 'data_inicio_pj',
+    secao: 'financeiro',
+    rotulo: 'Data de início do caixa PJ',
+    tipo: 'texto_opcional',
+    formato: 'data',
+    vazioValido: true,
+    ajuda: 'Em branco: vale desde sempre. Lançamentos antes desta data ficam fora das contas.',
+  },
+  {
+    chave: 'data_inicio_pf',
+    secao: 'financeiro',
+    rotulo: 'Data de início do caixa PF',
+    tipo: 'texto_opcional',
+    formato: 'data',
+    vazioValido: true,
+    ajuda: 'Em branco: vale desde sempre. Lançamentos antes desta data ficam fora das contas.',
+  },
+  {
+    chave: 'comissao_padrao_bp',
+    secao: 'crm',
+    rotulo: 'Comissão padrão da agência (%)',
+    tipo: 'bp',
+    padrao: 2000,
+    ajuda: 'Percentual do cachê que fica com a agência quando o show não tem outro combinado.',
+  },
+  {
+    chave: 'sessao_max_outros_min',
+    secao: 'acessos',
+    rotulo: 'Limite de sessão: equipe',
+    tipo: 'numero',
+    padrao: 120,
+    min: LIMITE_SESSAO_MIN,
+    max: LIMITE_SESSAO_MAX,
+    unidade: 'minutos',
+    ajuda: 'Maior tempo sem uso que cada pessoa da equipe pode escolher antes do bloqueio. Não pode passar do limite do administrador.',
+  },
+  {
+    chave: 'sessao_max_admin_min',
+    secao: 'acessos',
+    rotulo: 'Limite de sessão: administrador',
+    tipo: 'numero',
+    padrao: 480,
+    min: LIMITE_SESSAO_MIN,
+    max: LIMITE_SESSAO_MAX,
+    unidade: 'minutos',
+    ajuda: 'Maior tempo sem uso que o administrador pode escolher. No máximo 480 minutos (8 horas).',
+  },
+  {
+    chave: 'lixeira_dias',
+    secao: 'lixeira',
+    rotulo: 'Guardar itens apagados por',
+    tipo: 'numero',
+    padrao: 30,
+    min: 1,
+    max: 365,
+    unidade: 'dias',
+    ajuda: 'Depois desse prazo, o item da lixeira some de vez.',
+  },
+  { chave: 'pro_labore', secao: 'pessoal', rotulo: 'Pró-labore', tipo: 'valor_mensal', descricao: 'Pró-labore', categoria: 'Pró-labore', ajuda: 'Valor a definir.' },
+  {
+    chave: 'reserva_empresarial', secao: 'pessoal',
     rotulo: 'Reserva empresarial: onde fica',
     tipo: 'escolha',
     opcoes: [
@@ -84,14 +172,14 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     ],
   },
   {
-    chave: 'marcador_simulador',
+    chave: 'marcador_simulador', secao: 'crm',
     rotulo: 'Limites do marcador do simulador',
     tipo: 'marcador',
     padrao: { boaBp: 6000, ressalvaBp: 5000 },
     ajuda: 'Margem a partir do primeiro limite: vale a pena. Entre os dois: com ressalva. Abaixo do segundo: não vale.',
   },
   {
-    chave: 'crm_lead_parado_dias',
+    chave: 'crm_lead_parado_dias', secao: 'crm',
     rotulo: 'CRM: lead parado depois de',
     tipo: 'numero',
     padrao: 7,
@@ -101,7 +189,7 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     ajuda: 'Negociação aberta sem nenhuma movimentação por esse tempo avisa o vendedor no Painel do dia.',
   },
   {
-    chave: 'crm_aviso_hold_dias',
+    chave: 'crm_aviso_hold_dias', secao: 'crm',
     rotulo: 'CRM: avisar do hold antes de vencer',
     tipo: 'numero',
     padrao: 2,
@@ -111,7 +199,7 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     ajuda: 'O Painel do dia mostra a opção de data que vence dentro desse prazo (e as já vencidas).',
   },
   {
-    chave: 'crm_raio_dobra_km',
+    chave: 'crm_raio_dobra_km', secao: 'crm',
     rotulo: 'CRM: raio da busca de dobra',
     tipo: 'numero',
     padrao: 300,
@@ -121,7 +209,7 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     ajuda: 'Distância em linha reta a partir da cidade do show. Dá para mudar em cada busca.',
   },
   {
-    chave: 'bancos_aviso_consentimento_dias',
+    chave: 'bancos_aviso_consentimento_dias', secao: 'notificacoes',
     rotulo: 'Bancos: avisar da autorização antes de vencer',
     tipo: 'numero',
     padrao: 15,
@@ -131,7 +219,7 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     ajuda: 'A autorização do Open Finance tem validade. Dentro desse prazo, o Painel do dia e a tela Bancos avisam para renovar.',
   },
   {
-    chave: 'assistente_limite_mensal',
+    chave: 'assistente_limite_mensal', secao: 'assistente',
     rotulo: 'Assistente: limite mensal de consultas',
     tipo: 'numero',
     padrao: 300,
@@ -141,7 +229,7 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     ajuda: 'Limite mensal para toda a empresa (não por pessoa). O administrador muda aqui. Sem ANTHROPIC_API_KEY, o assistente fica desligado.',
   },
   {
-    chave: 'assistente_modelo',
+    chave: 'assistente_modelo', secao: 'assistente',
     rotulo: 'Assistente: modelo da IA',
     tipo: 'escolha',
     opcoes: [
@@ -152,7 +240,7 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     ajuda: 'Modelo da Anthropic usado pelo assistente. A variável de ambiente ANTHROPIC_MODEL tem prioridade sobre esta configuração.',
   },
   {
-    chave: 'assistente_quota_em_falha',
+    chave: 'assistente_quota_em_falha', secao: 'assistente',
     rotulo: 'Assistente: política de quota em falha pós-confirmação',
     tipo: 'escolha',
     opcoes: [
@@ -161,31 +249,31 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     ],
     ajuda: 'Se a busca falhar após o usuário confirmar: "consumir" mantém a quota gasta (simples, evita abuso de tentativas); "estornar" devolve a quota (mais generoso, mas pode permitir tentativas repetidas).',
   },
-  { chave: 'nome_documentos', rotulo: 'Nome para documentos', tipo: 'texto', padrao: 'Christian André' },
-  { chave: 'nome_exibicao', rotulo: 'Nome de exibição', tipo: 'texto', padrao: 'DJ Boss' },
+  { chave: 'nome_documentos', secao: 'documentos', rotulo: 'Nome para documentos', tipo: 'texto', padrao: 'Christian André' },
+  { chave: 'nome_exibicao', secao: 'documentos', rotulo: 'Nome de exibição', tipo: 'texto', padrao: 'DJ Boss' },
   {
-    chave: 'rider_camarim',
+    chave: 'rider_camarim', secao: 'documentos',
     rotulo: 'Rider de camarim (padrão)',
     tipo: 'texto_longo',
     ajuda: 'Texto que a ficha de cada show já traz. Cada show pode ajustar o seu.',
     exemplo: 'EXEMPLO: substitua pelo rider real.\n- Água sem gás\n- Toalhas\n- Frutas da estação',
   },
   {
-    chave: 'rider_tecnico',
+    chave: 'rider_tecnico', secao: 'documentos',
     rotulo: 'Rider técnico (padrão)',
     tipo: 'texto_longo',
     ajuda: 'Texto que a ficha de cada show já traz. Cada show pode ajustar o seu.',
     exemplo: 'EXEMPLO: substitua pelo rider real.\n- Equipamento de DJ\n- Retorno no palco\n- Microfone sem fio',
   },
   {
-    chave: 'rider_efeitos',
+    chave: 'rider_efeitos', secao: 'documentos',
     rotulo: 'Rider de efeitos (padrão)',
     tipo: 'texto_longo',
     ajuda: 'Texto que a ficha de cada show já traz. Cada show pode ajustar o seu.',
     exemplo: 'EXEMPLO: substitua pelo rider real.\n- Máquina de fumaça\n- Jatos de CO2',
   },
   {
-    chave: 'room_list',
+    chave: 'room_list', secao: 'producao',
     rotulo: 'Room list (quartos)',
     tipo: 'lista',
     ajuda: 'Quartos que a equipe fixa costuma usar. A ficha de cada show já traz esta lista e cada show ajusta o que mudar.',
@@ -199,7 +287,7 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     ],
   },
   {
-    chave: 'flight_list',
+    chave: 'flight_list', secao: 'producao',
     rotulo: 'Flight list (equipe fixa)',
     tipo: 'lista',
     ajuda: 'Quem viaja nos shows com transporte aéreo e de onde sai. Voo e código de embarque são preenchidos na ficha de cada show.',
@@ -216,6 +304,7 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
 
 export interface ItemConfiguracao {
   chave: string;
+  secao: SecaoConfiguracao;
   rotulo: string;
   tipo: DefinicaoItem['tipo'];
   definicao: DefinicaoItem;
@@ -235,18 +324,31 @@ export async function itensDeConfiguracao(db: Db, acesso: Acesso): Promise<ItemC
   const gravados = await db.select().from(configuracao);
   return ITENS_CONFIGURACAO.map((d) => {
     const g = gravados.find((x) => x.chave === d.chave);
-    const padrao = d.tipo === 'texto' || d.tipo === 'marcador' || d.tipo === 'numero' ? d.padrao : undefined;
+    const padrao = d.tipo === 'texto' || d.tipo === 'marcador' || d.tipo === 'numero' || d.tipo === 'bp' ? d.padrao : undefined;
     const exemplo = d.tipo === 'texto_longo' || d.tipo === 'lista' ? d.exemplo : undefined;
+    const vazio = d.tipo === 'texto_opcional' ? '' : undefined;
     return {
       chave: d.chave,
+      secao: d.secao,
       rotulo: d.rotulo,
       tipo: d.tipo,
       definicao: d,
-      valor: g ? g.valor : (padrao ?? exemplo ?? null),
-      status: g ? g.status : padrao !== undefined ? 'preenchido' : 'a_preencher',
+      valor: g ? g.valor : (padrao ?? exemplo ?? vazio ?? null),
+      status: g ? g.status : padrao !== undefined || (d.tipo === 'texto_opcional' && d.vazioValido) ? 'preenchido' : 'a_preencher',
       atualizadoEm: g?.atualizadoEm ?? null,
     };
   });
+}
+
+/** Agrupa os itens por seção, na ordem das seções. */
+export function itensPorSecao(itens: ItemConfiguracao[]): { secao: SecaoConfiguracao; titulo: string; itens: ItemConfiguracao[] }[] {
+  return SECOES_CONFIGURACAO.map((s) => ({ secao: s.chave, titulo: s.titulo, itens: itens.filter((i) => i.secao === s.chave) })).filter((g) => g.itens.length);
+}
+
+/** Limites do tempo sem uso (minutos) que a empresa definiu, ou os de fábrica. */
+export async function lerLimitesDeSessao(db: Db): Promise<{ maxOutros: number; maxAdmin: number }> {
+  const [outros, admin] = await Promise.all([lerConfiguracao(db, 'sessao_max_outros_min'), lerConfiguracao(db, 'sessao_max_admin_min')]);
+  return { maxOutros: Number(outros), maxAdmin: Number(admin) };
 }
 
 /**
@@ -258,7 +360,8 @@ export async function lerConfiguracao(db: Db, chave: string): Promise<unknown> {
   if (d.tipo === 'valor_mensal' || d.tipo === 'percentual' || d.tipo === 'marcador') throw new Error('Item financeiro: use itensDeConfiguracao.');
   const [g] = await db.select().from(configuracao).where(eq(configuracao.chave, chave));
   if (g) return g.valor;
-  if (d.tipo === 'texto' || d.tipo === 'numero') return d.padrao ?? null;
+  if (d.tipo === 'texto' || d.tipo === 'numero' || d.tipo === 'bp') return d.padrao ?? null;
+  if (d.tipo === 'texto_opcional') return '';
   return d.tipo === 'texto_longo' || d.tipo === 'lista' ? d.exemplo : null;
 }
 
@@ -345,6 +448,37 @@ const esquemas = {
   }),
 };
 
+function dataValida(v: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+/** Texto opcional: vazio é aceito; CNPJ confere 14 dígitos e guarda com máscara; data precisa ser AAAA-MM-DD real. */
+function textoOpcional(d: Extract<DefinicaoItem, { tipo: 'texto_opcional' }>, valor: unknown): string {
+  const v = validar(z.string({ message: 'Informe um texto.' }), valor).trim().slice(0, 300);
+  if (!v) return '';
+  if (d.formato === 'cnpj') {
+    const digitos = v.replace(/\D/g, '');
+    if (digitos.length !== 14) throw new Error('CNPJ: informe os 14 dígitos.');
+    // Guardado com máscara: um texto só de dígitos viraria número ao passar pelo jsonb em alguns drivers.
+    return digitos.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  }
+  if (d.formato === 'data' && !dataValida(v)) throw new Error('Informe uma data válida, no formato AAAA-MM-DD.');
+  return v;
+}
+
+/** Os limites de sessão andam juntos: a equipe nunca pode ter mais tempo que o administrador. */
+async function conferirLimitesDeSessao(db: Db, chave: string, novo: number): Promise<void> {
+  const atual = await lerLimitesDeSessao(db);
+  if (chave === 'sessao_max_outros_min' && novo > atual.maxAdmin) {
+    throw new Error(`O limite da equipe não pode passar do limite do administrador (${atual.maxAdmin} minutos).`);
+  }
+  if (chave === 'sessao_max_admin_min' && novo < atual.maxOutros) {
+    throw new Error(`O limite do administrador não pode ser menor que o da equipe (${atual.maxOutros} minutos).`);
+  }
+}
+
 /** Salva um item da Configuração. Valor mensal também atualiza a despesa fixa e seus pendentes. */
 export async function salvarConfiguracao(
   db: Db,
@@ -381,6 +515,15 @@ export async function salvarConfiguracao(
   } else if (d.tipo === 'numero') {
     const faixa = `${d.rotulo}: de ${d.min} a ${d.max} ${d.unidade}.`;
     gravar = validar(z.number({ message: 'Informe um número inteiro.' }).int('Informe um número inteiro.').min(d.min, faixa).max(d.max, faixa), valor);
+    if (chave === 'sessao_max_outros_min' || chave === 'sessao_max_admin_min') await conferirLimitesDeSessao(db, chave, gravar as number);
+  } else if (d.tipo === 'bp') {
+    gravar = validar(
+      z.number({ message: 'Informe um percentual.' }).int('Informe um percentual.').min(0, 'O percentual vai de 0% a 100%.').max(10000, 'O percentual vai de 0% a 100%.'),
+      valor,
+    );
+  } else if (d.tipo === 'texto_opcional') {
+    gravar = textoOpcional(d, valor);
+    if (gravar === '' && !d.vazioValido) status = 'a_preencher';
   } else if (d.tipo === 'texto_longo') {
     gravar = validar(esquemas.texto, valor).slice(0, 8000);
   } else {

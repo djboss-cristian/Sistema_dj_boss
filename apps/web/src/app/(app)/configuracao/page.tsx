@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { percentualDeBp } from '@djboss/eventos';
-import { DIA_PADRAO, itensDeConfiguracao, type ItemConfiguracao } from '@djboss/financeiro';
+import Link from 'next/link';
+import { DIA_PADRAO, itensDeConfiguracao, itensPorSecao, type ItemConfiguracao } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
@@ -13,72 +14,119 @@ import { salvarConfiguracaoAcao } from './acoes';
 
 export const metadata: Metadata = { title: 'Configuração' };
 
-export default async function PaginaConfiguracao() {
+export default async function PaginaConfiguracao({ searchParams }: { searchParams: Promise<{ secao?: string }> }) {
   const acesso = await exigirModulo('financeiro', 'editar');
+  const { secao: pedida } = await searchParams;
   const itens = await itensDeConfiguracao(db(), acesso);
+  const grupos = itensPorSecao(itens);
+  const atual = grupos.find((g) => g.secao === pedida) ?? grupos[0]!;
   const faltam = itens.filter((i) => i.status === 'a_preencher').length;
-  const modelo = ehAdministrador(acesso) ? await modeloDeContratoAtivo(db()) : null;
+  const faltamNaSecao = (g: (typeof grupos)[number]) => g.itens.filter((i) => i.status === 'a_preencher').length;
+  const modelo = ehAdministrador(acesso) && atual.secao === 'documentos' ? await modeloDeContratoAtivo(db()) : null;
+  const ehDocumentos = atual.secao === 'documentos';
 
   return (
     <>
       <CabecalhoPagina
         titulo="Configuração"
-        ajuda="Valores que você preenche sem mexer no sistema. Os valores mensais viram despesas fixas no caixa Operacional PJ."
+        ajuda="Valores que você preenche sem mexer no sistema. Contas fixas como internet e contador ficam em Financeiro, em despesas fixas."
       />
       <p className={`mb-4 font-semibold ${faltam ? 'text-amarelo' : 'text-verde'}`}>
         {faltam === 0 ? 'Tudo preenchido.' : faltam === 1 ? '1 item a preencher.' : `${faltam} itens a preencher.`}
       </p>
-      {ehAdministrador(acesso) && (
-        <section id="modelo-contrato" className={`painel mb-4 ${modelo ? '' : 'border-amarelo/60'}`} aria-labelledby="t-modelo">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 id="t-modelo" className="text-lg font-bold">
-              Modelo de contrato
-            </h2>
-            <span className={`shrink-0 text-xs font-semibold ${modelo ? 'text-verde' : 'text-amarelo'}`}>{modelo ? 'Enviado' : 'A enviar'}</span>
-          </div>
-          <p className="ajuda mt-1">
-            Arquivo .docx do Word. Onde o contrato deve trazer os dados do show, escreva os campos entre chaves: {'{contratante}'}, {'{data}'},{' '}
-            {'{cidade}'}, {'{valor}'}, {'{forma_de_pagamento}'} e {'{parcelas}'}. Sem modelo, o sistema avisa e não gera contrato.
-          </p>
-          {modelo && (
-            <p className="mt-2 text-sm">
-              Em uso: <span className="font-semibold">{modelo.nomeArquivo}</span> · enviado em {dataHora(modelo.enviadoEm)}
+      <div className="lg:grid lg:grid-cols-[14rem_1fr] lg:gap-6">
+        <form method="get" className="mb-4 lg:hidden">
+          <label className="block">
+            <span className="rotulo">Seção</span>
+            <select name="secao" defaultValue={atual.secao} className="campo" aria-label="Seção da configuração">
+              {grupos.map((g) => (
+                <option key={g.secao} value={g.secao}>
+                  {g.titulo}
+                  {faltamNaSecao(g) ? ` (${faltamNaSecao(g)} a preencher)` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" className="botao-secundario mt-2">
+            Abrir seção
+          </button>
+        </form>
+        <nav aria-label="Seções da configuração" className="hidden lg:block">
+          <ul className="sticky top-6 grid gap-1">
+            {grupos.map((g) => (
+              <li key={g.secao}>
+                <Link
+                  href={`/configuracao?secao=${g.secao}`}
+                  aria-current={g.secao === atual.secao ? 'page' : undefined}
+                  className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-semibold hover:bg-superficie-2 ${g.secao === atual.secao ? 'bg-superficie-2 text-texto' : 'text-texto-suave'}`}
+                >
+                  <span>{g.titulo}</span>
+                  {faltamNaSecao(g) > 0 && <span className="text-xs text-amarelo">{faltamNaSecao(g)}</span>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="min-w-0">
+          <h2 className="mb-3 text-xl font-bold">{atual.titulo}</h2>
+          {ehDocumentos && ehAdministrador(acesso) && (
+            <section id="modelo-contrato" className={`painel mb-4 ${modelo ? '' : 'border-amarelo/60'}`} aria-labelledby="t-modelo">
+              <div className="flex items-baseline justify-between gap-3">
+                <h3 id="t-modelo" className="text-lg font-bold">
+                  Modelo de contrato
+                </h3>
+                <span className={`shrink-0 text-xs font-semibold ${modelo ? 'text-verde' : 'text-amarelo'}`}>{modelo ? 'Enviado' : 'A enviar'}</span>
+              </div>
+              <p className="ajuda mt-1">
+                Arquivo .docx do Word. Onde o contrato deve trazer os dados do show, escreva os campos entre chaves: {'{contratante}'}, {'{data}'},{' '}
+                {'{cidade}'}, {'{valor}'}, {'{forma_de_pagamento}'} e {'{parcelas}'}. Sem modelo, o sistema avisa e não gera contrato.
+              </p>
+              {modelo && (
+                <p className="mt-2 text-sm">
+                  Em uso: <span className="font-semibold">{modelo.nomeArquivo}</span> · enviado em {dataHora(modelo.enviadoEm)}
+                </p>
+              )}
+              <Formulario acao={enviarModeloContratoAcao} rotulo={modelo ? 'Trocar o modelo' : 'Enviar modelo'} rotuloEnviando="Enviando…" variante="secundario" className="mt-3 grid gap-3">
+                <label className="block">
+                  <span className="rotulo">Arquivo do modelo (.docx, até 5 MB)</span>
+                  <input
+                    type="file"
+                    name="modelo"
+                    required
+                    accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    className="campo py-2"
+                  />
+                </label>
+              </Formulario>
+              {modelo && <p className="ajuda">Ao trocar, os contratos já gerados continuam guardados como estavam.</p>}
+            </section>
+          )}
+          <ul className="grid gap-3 md:grid-cols-2">
+            {atual.itens.map((i) => (
+              <li key={i.chave} className={`painel ${i.status === 'a_preencher' ? 'border-amarelo/60' : ''}`}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <h3 className="text-lg font-bold">{i.rotulo}</h3>
+                  <span className={`shrink-0 text-xs font-semibold ${i.status === 'a_preencher' ? 'text-amarelo' : 'text-verde'}`}>
+                    {i.status === 'a_preencher' ? 'A preencher' : 'Preenchido'}
+                  </span>
+                </div>
+                {i.definicao.ajuda && <p className="ajuda mt-1">{i.definicao.ajuda}</p>}
+                {i.definicao.tipo === 'valor_mensal' && i.definicao.referencia && <p className="ajuda mt-1">{i.definicao.referencia}</p>}
+                <Formulario acao={salvarConfiguracaoAcao} rotulo="Salvar" variante="secundario" limparAoSalvar={false} className="mt-3 grid gap-3">
+                  <input type="hidden" name="chave" value={i.chave} />
+                  <CamposDoItem item={i} />
+                </Formulario>
+                {i.atualizadoEm && <p className="ajuda">Alterado em {dataHora(i.atualizadoEm)}.</p>}
+              </li>
+            ))}
+          </ul>
+          {atual.secao === 'financeiro' && (
+            <p className="ajuda mt-4">
+              Contas, cartões, categorias e saldos de abertura ficam em <Link href="/financeiro" className="underline">Financeiro</Link>.
             </p>
           )}
-          <Formulario acao={enviarModeloContratoAcao} rotulo={modelo ? 'Trocar o modelo' : 'Enviar modelo'} rotuloEnviando="Enviando…" variante="secundario" className="mt-3 grid gap-3">
-            <label className="block">
-              <span className="rotulo">Arquivo do modelo (.docx, até 5 MB)</span>
-              <input
-                type="file"
-                name="modelo"
-                required
-                accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                className="campo py-2"
-              />
-            </label>
-          </Formulario>
-          {modelo && <p className="ajuda">Ao trocar, os contratos já gerados continuam guardados como estavam.</p>}
-        </section>
-      )}
-      <ul className="grid gap-3 md:grid-cols-2">
-        {itens.map((i) => (
-          <li key={i.chave} className={`painel ${i.status === 'a_preencher' ? 'border-amarelo/60' : ''}`}>
-            <div className="flex items-baseline justify-between gap-3">
-              <h2 className="text-lg font-bold">{i.rotulo}</h2>
-              <span className={`shrink-0 text-xs font-semibold ${i.status === 'a_preencher' ? 'text-amarelo' : 'text-verde'}`}>
-                {i.status === 'a_preencher' ? 'A preencher' : 'Preenchido'}
-              </span>
-            </div>
-            {i.definicao.ajuda && <p className="ajuda mt-1">{i.definicao.ajuda}</p>}
-            {i.definicao.tipo === 'valor_mensal' && i.definicao.referencia && <p className="ajuda mt-1">{i.definicao.referencia}</p>}
-            <Formulario acao={salvarConfiguracaoAcao} rotulo="Salvar" variante="secundario" limparAoSalvar={false} className="mt-3 grid gap-3">
-              <input type="hidden" name="chave" value={i.chave} />
-              <CamposDoItem item={i} />
-            </Formulario>
-            {i.atualizadoEm && <p className="ajuda">Alterado em {dataHora(i.atualizadoEm)}.</p>}
-          </li>
-        ))}
-      </ul>
+        </div>
+      </div>
     </>
   );
 }
@@ -148,6 +196,24 @@ function CamposDoItem({ item }: { item: ItemConfiguracao }) {
         <Campo rotulo="Valor por mês (R$)" nome="valor" inputMode="decimal" placeholder="0,00" defaultValue={valorParaCampo(v.valorCentavos)} />
         <Campo rotulo="Vence dia" nome="dia" type="number" min={1} max={31} defaultValue={v.dia ?? DIA_PADRAO} required />
       </div>
+    );
+  }
+  if (d.tipo === 'bp') {
+    return (
+      <Campo
+        rotulo="Percentual (%)"
+        nome="valor"
+        inputMode="decimal"
+        defaultValue={String((typeof item.valor === 'number' ? item.valor : d.padrao) / 100).replace('.', ',')}
+        required
+      />
+    );
+  }
+  if (d.tipo === 'texto_opcional') {
+    return d.formato === 'data' ? (
+      <Campo rotulo="Data (em branco: desde sempre)" nome="valor" type="date" defaultValue={typeof item.valor === 'string' ? item.valor : ''} />
+    ) : (
+      <Campo rotulo="Texto" nome="valor" placeholder={d.dica} defaultValue={typeof item.valor === 'string' ? item.valor : ''} />
     );
   }
   if (d.tipo === 'numero') {

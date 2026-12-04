@@ -28,6 +28,10 @@ export async function salvarConfiguracaoAcao(_: Resultado, f: FormData): Promise
       valor = Array.from({ length: n }, (_, i) => Object.fromEntries(item.colunas.map((c) => [c.chave, texto(f, `l_${i}_${c.chave}`)])));
     } else if (item.tipo === 'numero') {
       valor = Number(texto(f, 'valor').replace(',', '.'));
+    } else if (item.tipo === 'bp') {
+      const n = Number(texto(f, 'valor').replace(',', '.'));
+      if (!Number.isFinite(n)) throw new Error('Informe um percentual.');
+      valor = Math.round(n * 100);
     } else if (item.tipo === 'percentual') {
       valor = { aliquotaBp: bpDePercentual(texto(f, 'valor')) };
     } else {

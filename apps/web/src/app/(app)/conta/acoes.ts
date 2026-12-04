@@ -3,7 +3,6 @@ import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import {
-  CONFIG_INATIVIDADE_PADRAO,
   TIPOS_DE_AVISO,
   desconectarOutrosAparelhos,
   salvarMinhaPreferencia,
@@ -11,16 +10,15 @@ import {
 import { rodar, texto, type Resultado } from '@/lib/acao';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
+import { limitesDeSessao } from '@/lib/limites-sessao';
 import { obterAcesso } from '@/lib/sessao';
 import { supabaseServidor } from '@/lib/supabase/servidor';
-
-/** Limites do tempo sem uso. Task 9 troca esta fonte pela Configuração da empresa. */
-const cfg = CONFIG_INATIVIDADE_PADRAO;
 
 /** Uso do dia a dia: bloqueio, telas iniciais e aparência. Tudo é da própria pessoa. */
 export async function salvarUsoAcao(_: Resultado, f: FormData): Promise<Resultado> {
   return rodar(async () => {
     const a = await obterAcesso();
+    const cfg = await limitesDeSessao();
     await salvarMinhaPreferencia(db(), a, 'minutos_inatividade', Number(texto(f, 'minutos_inatividade')), cfg);
     await salvarMinhaPreferencia(db(), a, 'tela_inicial', texto(f, 'tela_inicial'), cfg);
     await salvarMinhaPreferencia(db(), a, 'escopo_inicial', texto(f, 'escopo_inicial'), cfg);
@@ -36,6 +34,7 @@ export async function salvarUsoAcao(_: Resultado, f: FormData): Promise<Resultad
 export async function salvarAvisosAcao(_: Resultado, f: FormData): Promise<Resultado> {
   return rodar(async () => {
     const a = await obterAcesso();
+    const cfg = await limitesDeSessao();
     const tipos = TIPOS_DE_AVISO.filter((t) => f.get(`tipo_${t}`) === 'on');
     const canais = (['push', 'email'] as const).filter((c) => f.get(`canal_${c}`) === 'on');
     await salvarMinhaPreferencia(

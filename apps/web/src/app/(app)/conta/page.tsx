@@ -7,24 +7,23 @@ import {
   lerMinhasPreferencias,
   nomesDoUsuario,
   opcoesDeInatividade,
-  CONFIG_INATIVIDADE_PADRAO,
 } from '@djboss/core';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
+import { limitesDeSessao } from '@/lib/limites-sessao';
 import { obterAcesso } from '@/lib/sessao';
 import { salvarAvisosAcao, salvarUsoAcao } from './acoes';
 import { SairDosOutros, TrocarApp2FA, TrocarSenha } from './seguranca';
 
 export const metadata: Metadata = { title: 'Minhas configurações' };
 
-const cfg = CONFIG_INATIVIDADE_PADRAO;
-
 const rotuloMinutos = (m: number) => (m < 60 ? `${m} minutos` : m === 60 ? '1 hora' : `${m / 60} horas`);
 
 export default async function PaginaMinhaConta() {
   const acesso = await obterAcesso();
+  const cfg = await limitesDeSessao();
   const p = await lerMinhasPreferencias(db(), acesso, { cfg, minutosPadrao: env.minutosInatividade });
   const nomes = nomesDoUsuario(acesso.nome);
   const opcoes = opcoesDeInatividade(acesso, cfg);

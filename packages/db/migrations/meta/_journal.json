@@ -211,6 +211,13 @@
       "when": 1796334000000,
       "tag": "0029_aparelho_revogado",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796335000000,
+      "tag": "0030_configuracao_secoes",
+      "breakpoints": true
     }
   ]
 }

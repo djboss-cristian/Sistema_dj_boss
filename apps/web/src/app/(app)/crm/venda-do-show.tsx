@@ -59,7 +59,7 @@ export async function VendaDoShow({ acesso, eventoId }: { acesso: Acesso; evento
           ) : (
             <p className="mt-3 rounded-xl border border-amarelo bg-amarelo/10 p-3 text-sm">
               Sem modelo de contrato, nenhum contrato é gerado. O dono envia o modelo (.docx) em{' '}
-              <Link href="/configuracao#modelo-contrato" className="font-semibold underline">
+              <Link href="/configuracao?secao=documentos#modelo-contrato" className="font-semibold underline">
                 Configuração
               </Link>
               .
