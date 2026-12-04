@@ -25,7 +25,7 @@ import {
 // ---------------------------------------------------------------------------
 
 export const papelEnum = pgEnum('papel', ['dono', 'financeiro', 'vendedor', 'producao']);
-export const moduloEnum = pgEnum('modulo', ['financeiro', 'crm', 'eventos', 'producao', 'relatorios', 'assistente']);
+export const moduloEnum = pgEnum('modulo', ['financeiro', 'crm', 'eventos', 'producao', 'relatorios', 'assistente', 'relatorios_financeiros']);
 export const nivelEnum = pgEnum('nivel', ['nenhum', 'ver', 'editar']);
 export const tipoCaixaEnum = pgEnum('tipo_caixa', ['operacional_pj', 'pessoal_pf', 'reserva']);
 export const statusConfigEnum = pgEnum('status_config', ['a_preencher', 'preenchido']);
@@ -87,6 +87,30 @@ const criadoEm = (coluna = 'criado_em') => timestamp(coluna, { withTimezone: tru
 // Acesso
 // ---------------------------------------------------------------------------
 
+/**
+ * Perfil de acesso definido pelo dono (ex.: "Filmmaker"). A base define as travas:
+ * perfil de vendedor nunca tem Financeiro nem Relatórios financeiros (CHECK e gatilho no banco).
+ */
+export const perfilAcesso = pgTable(
+  'perfil_acesso',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nome: text('nome').notNull().unique(),
+    base: papelEnum('base').notNull(),
+    /** Record<Modulo, Nivel>. */
+    niveis: jsonb('niveis').$type<Record<string, 'nenhum' | 'ver' | 'editar'>>().notNull(),
+    arquivado: boolean('arquivado').notNull().default(false),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('perfil_acesso_base', sql`${t.base} <> 'dono'`),
+    check(
+      'perfil_acesso_vendedor_sem_financeiro',
+      sql`${t.base} <> 'vendedor' OR (coalesce(${t.niveis} ->> 'financeiro', 'nenhum') = 'nenhum' AND coalesce(${t.niveis} ->> 'relatorios_financeiros', 'nenhum') = 'nenhum')`,
+    ),
+  ],
+);
+
 export const usuario = pgTable('usuario', {
   id: uuid('id').primaryKey().defaultRandom(),
   /** id do usuário no Supabase Auth (auth.users). Nulo até o primeiro login. */
@@ -97,6 +121,9 @@ export const usuario = pgTable('usuario', {
   ativo: boolean('ativo').notNull().default(true),
   desligadoEm: timestamp('desligado_em', { withTimezone: true }),
   criadoEm: criadoEm(),
+  perfilId: uuid('perfil_id').references(() => perfilAcesso.id),
+  /** true quando o dono mudou alguma permissão só desta pessoa: editar o perfil não a altera. */
+  permissoesAjustadas: boolean('permissoes_ajustadas').notNull().default(false),
 });
 
 export const permissaoModulo = pgTable(

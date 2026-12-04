@@ -42,6 +42,7 @@ describe('permissões por módulo', () => {
       eventos: 'editar',
       producao: 'editar',
       relatorios: 'editar',
+      relatorios_financeiros: 'editar',
       assistente: 'editar',
     });
   });
@@ -54,6 +55,7 @@ describe('permissões por módulo', () => {
       eventos: 'nenhum',
       producao: 'nenhum',
       relatorios: 'ver',
+      relatorios_financeiros: 'ver',
       assistente: 'ver',
     });
   });

@@ -34,6 +34,7 @@ const carlaId = await garantirUsuario('Carla Produção (fictícia)', 'carla.pro
 const padrao = [
   [finId, 'financeiro', 'editar'],
   [finId, 'relatorios', 'ver'],
+  [finId, 'relatorios_financeiros', 'ver'],
   [anaId, 'crm', 'editar'],
   [anaId, 'eventos', 'ver'],
   [brunoId, 'crm', 'editar'],

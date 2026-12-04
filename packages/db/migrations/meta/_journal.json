@@ -190,6 +190,20 @@
       "when": 1796331000000,
       "tag": "0026_auditoria_pii_pessoas",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796332000000,
+      "tag": "0027_modulo_relatorios_financeiros",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796333000000,
+      "tag": "0028_perfis_acesso",
+      "breakpoints": true
     }
   ]
 }

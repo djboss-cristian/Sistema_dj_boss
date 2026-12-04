@@ -5,3 +5,4 @@ export * from './formatos';
 export * from './sessao';
 export * from './pessoas';
 export * from './grupos';
+export * from './perfis';
