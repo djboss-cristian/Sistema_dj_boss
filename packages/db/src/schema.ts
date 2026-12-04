@@ -111,6 +111,30 @@ export const perfilAcesso = pgTable(
   ],
 );
 
+export const TIPOS_MODELO_DOCUMENTO = ['rider_camarim', 'rider_tecnico', 'rider_efeitos', 'room_list', 'flight_list', 'checklist'] as const;
+
+/**
+ * Vários modelos nomeados por tipo de documento (riders, room list, flight list, checklist), um deles padrão.
+ * `conteudo` tem o formato do campo da ficha: texto (riders), linhas (room list, flight list) ou lista de textos (checklist).
+ */
+export const modeloDocumento = pgTable(
+  'modelo_documento',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tipo: text('tipo').notNull(),
+    nome: text('nome').notNull(),
+    conteudo: jsonb('conteudo').notNull(),
+    padrao: boolean('padrao').notNull().default(false),
+    arquivado: boolean('arquivado').notNull().default(false),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('modelo_documento_tipo', sql`${t.tipo} in ('rider_camarim', 'rider_tecnico', 'rider_efeitos', 'room_list', 'flight_list', 'checklist')`),
+    unique('modelo_documento_nome').on(t.tipo, t.nome),
+    uniqueIndex('modelo_documento_padrao').on(t.tipo).where(sql`${t.padrao} and not ${t.arquivado}`),
+  ],
+);
+
 export const usuario = pgTable('usuario', {
   id: uuid('id').primaryKey().defaultRandom(),
   /** id do usuário no Supabase Auth (auth.users). Nulo até o primeiro login. */

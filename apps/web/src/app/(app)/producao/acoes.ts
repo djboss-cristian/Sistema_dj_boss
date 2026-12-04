@@ -20,6 +20,7 @@ import {
   revogarLink,
   salvarSecao,
   SECOES,
+  usarModelo,
   type StatusCampo,
   type TipoSecao,
 } from '@djboss/producao';
@@ -75,6 +76,14 @@ export async function restaurarPadraoAcao(_: Resultado, f: FormData): Promise<Re
     await restaurarPadrao(db(), await obterAcesso(), texto(f, 'eventoId'), tipoDaSecao(f), texto(f, 'chave'));
     revalidar();
     return 'Texto padrão restaurado.';
+  });
+}
+
+export async function usarModeloAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await usarModelo(db(), await obterAcesso(), texto(f, 'eventoId'), tipoDaSecao(f), texto(f, 'chave'), texto(f, 'modeloId'));
+    revalidar();
+    return 'Modelo aplicado. Revise e ajuste o que precisar.';
   });
 }
 

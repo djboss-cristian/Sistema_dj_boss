@@ -1,6 +1,7 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { bpDePercentual } from '@djboss/eventos';
+import { arquivarModelo, criarModelo, editarModelo, marcarPadrao, TIPOS_MODELO, type TipoModelo } from '@djboss/producao';
 import { ITENS_CONFIGURACAO, paraCentavos, salvarConfiguracao } from '@djboss/financeiro';
 import { db } from '@/lib/db';
 import { rodar, texto, type Resultado } from '@/lib/acao';
@@ -40,5 +41,58 @@ export async function salvarConfiguracaoAcao(_: Resultado, f: FormData): Promise
     await salvarConfiguracao(db(), await obterAcesso(), chave, valor);
     revalidatePath('/', 'layout');
     return `${item.rotulo}: salvo.`;
+  });
+}
+
+// Modelos de documento (riders, room list, flight list, checklist) -------------------------------
+
+/** Conteúdo vindo do formulário: texto (riders), um item por linha (checklist) ou linhas "m_<n>_<coluna>" (room list e flight list). */
+function conteudoDoModelo(f: FormData, tipo: TipoModelo): unknown {
+  if (tipo === 'room_list' || tipo === 'flight_list') {
+    const colunas = tipo === 'room_list' ? ['tipo', 'hospedes'] : ['nome', 'origem'];
+    const n = Math.min(Number(texto(f, 'linhas')) || 0, 100);
+    return Array.from({ length: n }, (_, i) => Object.fromEntries(colunas.map((c) => [c, texto(f, `m_${i}_${c}`)])));
+  }
+  if (tipo === 'checklist') return texto(f, 'conteudo').split('\n');
+  return texto(f, 'conteudo');
+}
+
+function tipoDoModelo(f: FormData): TipoModelo {
+  const t = texto(f, 'tipo') as TipoModelo;
+  if (!TIPOS_MODELO.includes(t)) throw new Error('Tipo de modelo inválido.');
+  return t;
+}
+
+export async function criarModeloAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const tipo = tipoDoModelo(f);
+    await criarModelo(db(), await obterAcesso(), { tipo, nome: texto(f, 'nome'), conteudo: conteudoDoModelo(f, tipo), padrao: f.has('padrao') });
+    revalidatePath('/', 'layout');
+    return 'Modelo criado.';
+  });
+}
+
+export async function editarModeloAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const tipo = tipoDoModelo(f);
+    await editarModelo(db(), await obterAcesso(), texto(f, 'id'), { nome: texto(f, 'nome'), conteudo: conteudoDoModelo(f, tipo) });
+    revalidatePath('/', 'layout');
+    return 'Modelo salvo.';
+  });
+}
+
+export async function marcarPadraoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await marcarPadrao(db(), await obterAcesso(), texto(f, 'id'));
+    revalidatePath('/', 'layout');
+    return 'Modelo padrão atualizado.';
+  });
+}
+
+export async function arquivarModeloAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await arquivarModelo(db(), await obterAcesso(), texto(f, 'id'));
+    revalidatePath('/', 'layout');
+    return 'Modelo arquivado.';
   });
 }

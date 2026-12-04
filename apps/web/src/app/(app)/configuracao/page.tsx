@@ -7,23 +7,29 @@ import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
 import { dataHora, ehAdministrador } from '@djboss/core';
 import { modeloDeContratoAtivo } from '@djboss/crm';
+import { listarTodosOsModelos } from '@djboss/producao';
 import { enviarModeloContratoAcao } from '../crm/acoes-venda';
 import { valorParaCampo } from '@/lib/formatar';
 import { exigirAdministradorOu404 } from '@/lib/sessao';
 import { salvarConfiguracaoAcao } from './acoes';
+import { ModelosDeDocumento } from './modelos';
+
+/** Itens que agora são editados como modelos de documento (a linha antiga fica no banco, só para consulta). */
+const CHAVES_DE_MODELO = ['rider_camarim', 'rider_tecnico', 'rider_efeitos', 'room_list', 'flight_list'];
 
 export const metadata: Metadata = { title: 'Configuração' };
 
 export default async function PaginaConfiguracao({ searchParams }: { searchParams: Promise<{ secao?: string }> }) {
   const acesso = await exigirAdministradorOu404();
   const { secao: pedida } = await searchParams;
-  const itens = await itensDeConfiguracao(db(), acesso);
+  const itens = (await itensDeConfiguracao(db(), acesso)).filter((i) => !CHAVES_DE_MODELO.includes(i.chave));
   const grupos = itensPorSecao(itens);
   const atual = grupos.find((g) => g.secao === pedida) ?? grupos[0]!;
   const faltam = itens.filter((i) => i.status === 'a_preencher').length;
   const faltamNaSecao = (g: (typeof grupos)[number]) => g.itens.filter((i) => i.status === 'a_preencher').length;
   const modelo = ehAdministrador(acesso) && atual.secao === 'documentos' ? await modeloDeContratoAtivo(db()) : null;
   const ehDocumentos = atual.secao === 'documentos';
+  const modelosDeDocumento = ehDocumentos ? await listarTodosOsModelos(db(), acesso) : null;
 
   return (
     <>
@@ -101,6 +107,7 @@ export default async function PaginaConfiguracao({ searchParams }: { searchParam
               {modelo && <p className="ajuda">Ao trocar, os contratos já gerados continuam guardados como estavam.</p>}
             </section>
           )}
+          {modelosDeDocumento && <ModelosDeDocumento modelos={modelosDeDocumento} />}
           <ul className="grid gap-3 md:grid-cols-2">
             {atual.itens.map((i) => (
               <li key={i.chave} className={`painel ${i.status === 'a_preencher' ? 'border-amarelo/60' : ''}`}>

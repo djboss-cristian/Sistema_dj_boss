@@ -1,6 +1,6 @@
 'use client';
 import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
-import { anexarArquivoAcao } from './acoes';
+import { anexarArquivoAcao, usarModeloAcao } from './acoes';
 
 const LADO_MAXIMO = 2000;
 
@@ -98,5 +98,60 @@ export function LinkDoGrupo({ caminho }: { caminho: string }) {
         </a>
       </div>
     </div>
+  );
+}
+
+/** "Usar modelo:" escolhe um modelo e copia para o campo. Se o campo já tem conteúdo, pede confirmação antes de trocar. */
+export function SeletorModelo({
+  eventoId,
+  tipo,
+  chave,
+  modelos,
+  temConteudo,
+}: {
+  eventoId: string;
+  tipo: string;
+  chave: string;
+  modelos: { id: string; nome: string; padrao: boolean }[];
+  temConteudo: boolean;
+}) {
+  const [estado, enviar, enviando] = useActionState(usarModeloAcao, {});
+  if (modelos.length === 0) return null;
+
+  function aoEnviar(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const dados = new FormData(e.currentTarget);
+    if (!dados.get('modeloId')) return;
+    if (temConteudo && !window.confirm('Este campo já tem conteúdo. Trocar pelo modelo escolhido?')) return;
+    startTransition(() => enviar(dados));
+  }
+
+  return (
+    <form onSubmit={aoEnviar} className="grid gap-1">
+      <input type="hidden" name="eventoId" value={eventoId} />
+      <input type="hidden" name="tipo" value={tipo} />
+      <input type="hidden" name="chave" value={chave} />
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="block min-w-0 flex-1">
+          <span className="rotulo">Usar modelo:</span>
+          <select name="modeloId" defaultValue="" className="campo">
+            <option value="">Escolha…</option>
+            {modelos.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.nome}
+                {m.padrao ? ' (padrão)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="submit" disabled={enviando} className="botao-secundario w-full sm:w-auto">
+          {enviando ? 'Aplicando…' : 'Aplicar'}
+        </button>
+      </div>
+      <p aria-live="polite" className="min-h-5 text-sm">
+        {estado.erro && <span className="font-semibold text-vermelho">{estado.erro}</span>}
+        {estado.ok && !estado.erro && <span className="font-semibold text-pasto">{estado.ok}</span>}
+      </p>
+    </form>
   );
 }

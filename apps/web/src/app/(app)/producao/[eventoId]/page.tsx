@@ -16,6 +16,7 @@ import {
   linkSite,
   linkWaze,
   linkWhatsApp,
+  listarTodosOsModelos,
   minutaDoShow,
   NOMES_STATUS_CAMPO,
   nomeDoQuarto,
@@ -24,6 +25,7 @@ import {
   type FichaCompleta,
   type SecaoDaFicha,
   type StatusCampo,
+  type TipoModelo,
   type Voo,
 } from '@djboss/producao';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
@@ -45,9 +47,11 @@ import {
   revogarLinkAcao,
   salvarSecaoAcao,
 } from '../acoes';
-import { BotaoCopiar, EnviarAnexo, LinkDoGrupo } from '../cliente';
+import { BotaoCopiar, EnviarAnexo, LinkDoGrupo, SeletorModelo } from '../cliente';
 
 export const metadata: Metadata = { title: 'Ficha de produção' };
+
+type Modelos = Partial<Record<TipoModelo, { id: string; nome: string; padrao: boolean }[]>>;
 
 const OPCOES_STATUS = (Object.keys(NOMES_STATUS_CAMPO) as StatusCampo[]).map((s) => ({ valor: s, texto: NOMES_STATUS_CAMPO[s] }));
 
@@ -281,7 +285,7 @@ function CampoLeitura({ c }: { c: CampoDaFicha }) {
 }
 
 /** Rider em caixa própria: texto do show, salvar e restaurar o padrão da Configuração. */
-function CaixaTexto({ f, s, c }: { f: FichaCompleta; s: SecaoDaFicha; c: CampoDaFicha }) {
+function CaixaTexto({ f, s, c, modelos }: { f: FichaCompleta; s: SecaoDaFicha; c: CampoDaFicha; modelos: Modelos }) {
   if (!f.podeEditar) {
     return (
       <div className="flex flex-col rounded-xl border border-borda p-3">
@@ -305,13 +309,14 @@ function CaixaTexto({ f, s, c }: { f: FichaCompleta; s: SecaoDaFicha; c: CampoDa
         <input type="hidden" name="tipo" value={s.tipo} />
         <input type="hidden" name="chave" value={c.chave} />
       </Formulario>
-      <p className="ajuda">Restaurar troca o texto deste show pelo padrão da Configuração.</p>
+      <p className="ajuda">Restaurar troca o texto deste show pelo modelo padrão.</p>
+      <SeletorModelo eventoId={f.eventoId} tipo={s.tipo} chave={c.chave} modelos={modelos[c.padraoDe as TipoModelo] ?? []} temConteudo={temValor(c)} />
     </div>
   );
 }
 
 /** Seção como cartão: status da seção, campos, contatos, checklist, anexos, observações e responsável. */
-function CartaoSecao({ f, s, pessoas, minuta }: { f: FichaCompleta; s: SecaoDaFicha; pessoas: { id: string; nome: string }[]; minuta: string | null }) {
+function CartaoSecao({ f, s, pessoas, minuta, modelos }: { f: FichaCompleta; s: SecaoDaFicha; pessoas: { id: string; nome: string }[]; minuta: string | null; modelos: Modelos }) {
   const editar = f.podeEditar;
   const pendentes = s.status === 'nao_se_aplica' ? 0 : s.campos.filter((c) => c.obrigatorio && c.status === 'pendente').length;
   const feitos = s.checklist.filter((i) => i.feito).length;
@@ -344,12 +349,18 @@ function CartaoSecao({ f, s, pessoas, minuta }: { f: FichaCompleta; s: SecaoDaFi
       {caixas.length > 0 && (
         <div className="mt-3 grid items-stretch gap-3 md:grid-cols-3">
           {caixas.map((c) => (
-            <CaixaTexto key={c.chave} f={f} s={s} c={c} />
+            <CaixaTexto key={c.chave} f={f} s={s} c={c} modelos={modelos} />
           ))}
         </div>
       )}
 
       {/* Campos, status da seção, responsável e observações */}
+      {editar && campos.filter((c) => c.padraoDe && (c.tipo === 'lista_voos' || c.tipo === 'lista_quartos')).map((c) => (
+        <div key={c.chave} className="mt-3 rounded-xl border border-borda p-3">
+          <p className="font-bold">{c.rotulo}</p>
+          <SeletorModelo eventoId={f.eventoId} tipo={s.tipo} chave={c.chave} modelos={modelos[c.padraoDe as TipoModelo] ?? []} temConteudo={temValor(c)} />
+        </div>
+      ))}
       {editar ? (
         <Formulario
           acao={salvarSecaoAcao}
@@ -547,6 +558,7 @@ export default async function PaginaFicha({ params }: { params: Promise<{ evento
     throw e;
   }
   const pessoas = f.podeEditar ? await pessoasDoSistema(db(), acesso) : [];
+  const modelos: Modelos = f.podeEditar ? await listarTodosOsModelos(db(), acesso) : {};
   const minuta = await minutaDoShow(db(), acesso, eventoId);
   const podeDocx = f.podeEditar || tem(acesso, 'financeiro', 'ver');
   const doc = f.documento;
@@ -660,7 +672,7 @@ export default async function PaginaFicha({ params }: { params: Promise<{ evento
       {/* Seções na ordem do PDF */}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {f.secoes.map((s) => (
-          <CartaoSecao key={s.tipo} f={f} s={s} pessoas={pessoas} minuta={s.tipo === 'hospedagem' ? minuta : null} />
+          <CartaoSecao key={s.tipo} f={f} s={s} pessoas={pessoas} minuta={s.tipo === 'hospedagem' ? minuta : null} modelos={modelos} />
         ))}
       </div>
     </>

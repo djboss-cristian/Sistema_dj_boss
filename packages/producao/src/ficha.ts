@@ -13,6 +13,7 @@ import {
   fichaContato,
   fichaDocumento,
   fichaSecao,
+  modeloDocumento,
   usuario,
 } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, exigir, tem, type Acesso } from '@djboss/core';
@@ -35,6 +36,7 @@ import {
   type StatusCampo,
   type TipoSecao,
 } from './regras';
+import { modeloPadrao, tipoTemModelos, type TipoModelo } from './modelos';
 
 type Evento = typeof evento.$inferSelect;
 
@@ -98,10 +100,21 @@ async function exigirEdicao(db: Db, a: Acesso, eventoId: string): Promise<Evento
 // Criação e leitura
 // ---------------------------------------------------------------------------
 
-/** Valor sugerido pela Configuração (riders, flight list, room list), já no formato gravado. */
+/**
+ * Valor sugerido para o campo (riders, flight list, room list), já no formato gravado.
+ * Vem do modelo padrão do tipo. Só enquanto o tipo nunca teve modelo, vale o item antigo da Configuração.
+ */
 async function valorPadrao(db: Db, def: DefinicaoCampo): Promise<string | null> {
   if (!def.padraoDe) return null;
-  const config = await lerConfiguracao(db, def.padraoDe);
+  const tipo = def.padraoDe as TipoModelo;
+  const padrao = await modeloPadrao(db, tipo);
+  if (padrao !== null) return valorDoConteudo(def, padrao);
+  if (await tipoTemModelos(db, tipo)) return null;
+  return valorDoConteudo(def, await lerConfiguracao(db, def.padraoDe));
+}
+
+/** Converte o conteúdo (de um modelo ou da Configuração) no valor que a ficha grava. */
+export function valorDoConteudo(def: DefinicaoCampo, config: unknown): string | null {
   try {
     if (def.tipo === 'lista_voos') return validarVoos(voosDaConfiguracao(config));
     if (def.tipo === 'lista_quartos') return validarQuartos(config);
@@ -471,6 +484,27 @@ export async function restaurarPadrao(db: Db, a: Acesso, eventoId: string, tipo:
   if (!def?.padraoDe) throw new Error('Este campo não tem valor padrão na Configuração.');
   const { fichaId, secaoId } = await secaoDoShow(db, a, eventoId, tipo);
   const valor = await valorPadrao(db, def);
+  const status = statusAutomatico(def, valor);
+  await executarComo(db, a.usuarioId, async (tx) => {
+    await tx
+      .insert(fichaCampo)
+      .values({ secaoId, chave, valor, status })
+      .onConflictDoUpdate({ target: [fichaCampo.secaoId, fichaCampo.chave], set: { valor, status } });
+    await tocar(tx, a, fichaId);
+  });
+}
+
+/**
+ * "Usar modelo": copia o conteúdo do modelo para o campo deste show (rider, room list, flight list).
+ * A ficha não fica ligada ao modelo: depois a pessoa edita como quiser.
+ */
+export async function usarModelo(db: Db, a: Acesso, eventoId: string, tipo: TipoSecao, chave: string, modeloId: string): Promise<void> {
+  const def = CAMPOS[tipo]?.find((d) => d.chave === chave);
+  if (!def?.padraoDe) throw new Error('Este campo não tem modelos.');
+  const { fichaId, secaoId } = await secaoDoShow(db, a, eventoId, tipo);
+  const [m] = await db.select().from(modeloDocumento).where(eq(modeloDocumento.id, modeloId));
+  if (!m || m.arquivado || m.tipo !== def.padraoDe) throw new Error('Modelo não encontrado para este campo.');
+  const valor = valorDoConteudo(def, m.conteudo);
   const status = statusAutomatico(def, valor);
   await executarComo(db, a.usuarioId, async (tx) => {
     await tx
