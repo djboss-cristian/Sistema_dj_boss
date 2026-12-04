@@ -158,6 +158,8 @@ export const dispositivo = pgTable(
     descricao: text('descricao'),
     primeiroAcesso: criadoEm('primeiro_acesso'),
     ultimoAcesso: timestamp('ultimo_acesso', { withTimezone: true }).notNull().defaultNow(),
+    /** Preenchido quando o administrador desconecta o aparelho. Um identificador revogado nunca volta. */
+    revogadoEm: timestamp('revogado_em', { withTimezone: true }),
   },
   (t) => [unique().on(t.usuarioId, t.identificador)],
 );

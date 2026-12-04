@@ -4,10 +4,13 @@ import {
   MODULOS,
   MODULOS_FINANCEIROS,
   NOMES_MODULO,
+  dataHora,
+  listarAparelhos,
   listarPerfis,
   listarUsuarios,
   type BasePerfil,
   type Modulo,
+  type AparelhoDaPessoa,
   type Nivel,
   type PerfilAcesso,
 } from '@djboss/core';
@@ -21,6 +24,7 @@ import {
   aplicarPerfilAcao,
   criarMetaDoVendedor,
   criarPerfilAcao,
+  desconectarAparelhoAcao,
   desligarPessoa,
   editarPerfilAcao,
   removerMetaDoVendedor,
@@ -129,6 +133,34 @@ function EditorDePerfis({ perfis }: { perfis: PerfilAcesso[] }) {
   );
 }
 
+/** Aparelhos da pessoa, com o botão de desconectar. */
+function AparelhosDaPessoa({ aparelhos }: { aparelhos: AparelhoDaPessoa[] }) {
+  return (
+    <details className="mt-4 border-t border-borda pt-3">
+      <summary className="cursor-pointer font-semibold">Aparelhos ({aparelhos.length})</summary>
+      {aparelhos.length === 0 ? (
+        <p className="ajuda mt-2">Nenhum aparelho registrado ainda.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-borda">
+          {aparelhos.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <span className="text-sm">
+                {a.descricao} · último acesso {dataHora(a.ultimoAcesso)}
+                {a.revogadoEm && <span className="font-semibold text-vermelho"> · desconectado</span>}
+              </span>
+              {!a.revogadoEm && (
+                <Formulario acao={desconectarAparelhoAcao} rotulo="Desconectar" variante="secundario">
+                  <input type="hidden" name="dispositivoId" value={a.id} />
+                </Formulario>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
+  );
+}
+
 /** Comissão padrão, status de pagamento e metas de um vendedor. */
 function VendasDoVendedor({ usuarioId, padrao, metas }: { usuarioId: string; padrao: ComissaoPadrao; metas: MetaCadastrada[] }) {
   return (
@@ -224,11 +256,20 @@ export default async function PaginaUsuarios() {
     metasDosVendedores(db(), acesso),
   ]);
 
+  const aparelhos = Object.fromEntries(
+    await Promise.all(pessoas.map(async (p) => [p.id, await listarAparelhos(db(), acesso, p.id)] as const)),
+  );
+
   return (
     <>
       <CabecalhoPagina
         titulo="Usuários e permissões"
         ajuda="Cada pessoa tem login próprio. Toda mudança de permissão pede o código do app e fica registrada."
+        acao={
+          <Link href="/usuarios/atividade" className="botao-secundario">
+            Ver atividade
+          </Link>
+        }
       />
 
       <p className="ajuda mb-8">
@@ -311,6 +352,8 @@ export default async function PaginaUsuarios() {
                 </details>
               </div>
             ) : null}
+
+            <AparelhosDaPessoa aparelhos={aparelhos[p.id] ?? []} />
 
             {p.papel === 'vendedor' && p.ativo && (
               <VendasDoVendedor

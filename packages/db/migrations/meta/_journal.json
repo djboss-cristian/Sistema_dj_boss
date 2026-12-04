@@ -204,6 +204,13 @@
       "when": 1796333000000,
       "tag": "0028_perfis_acesso",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796334000000,
+      "tag": "0029_aparelho_revogado",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@ import {
   ajustarPermissao,
   aplicarPerfil,
   criarPerfil,
+  desconectarAparelho,
   desligarUsuario,
   editarPerfil,
   type BasePerfil,
@@ -123,5 +124,13 @@ export async function desligarPessoa(_: Resultado, f: FormData): Promise<Resulta
     await desligarUsuario(db(), acesso, texto(f, 'usuarioId'));
     revalidatePath('/usuarios');
     return 'Acesso encerrado. A pessoa não entra mais a partir de agora.';
+  });
+}
+
+export async function desconectarAparelhoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await desconectarAparelho(db(), await obterAcesso(), texto(f, 'dispositivoId'));
+    revalidatePath('/usuarios');
+    return 'Aparelho desconectado. A sessão dele encerra na próxima ação.';
   });
 }

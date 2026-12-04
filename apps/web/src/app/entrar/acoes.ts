@@ -1,6 +1,6 @@
 'use server';
 import { cookies, headers } from 'next/headers';
-import { registrarAparelho, vincularContaDeLogin } from '@djboss/core';
+import { aparelhoRevogado, registrarAparelho, vincularContaDeLogin } from '@djboss/core';
 import { db } from '@/lib/db';
 import { supabaseServidor } from '@/lib/supabase/servidor';
 
@@ -26,7 +26,8 @@ export async function registrarAparelhoAtual(): Promise<void> {
 
   const jar = await cookies();
   let id = jar.get(COOKIE_APARELHO)?.value;
-  if (!id) {
+  // Aparelho desconectado pelo administrador nunca volta: um novo login gera um identificador novo.
+  if (!id || (await aparelhoRevogado(db(), usuarioId, id))) {
     id = crypto.randomUUID();
     jar.set(COOKIE_APARELHO, id, { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 400 });
   }

@@ -1,7 +1,9 @@
 import 'server-only';
+import { cookies } from 'next/headers';
 import { cache } from 'react';
 import { notFound, redirect } from 'next/navigation';
 import {
+  aparelhoRevogado,
   carregarAcesso,
   ehAdministrador,
   podeVerRelatorioFinanceiro,
@@ -37,6 +39,10 @@ export const obterAcesso = cache(async (): Promise<Acesso> => {
 
   const acesso = await carregarAcesso(db(), usuarioId);
   if (!acesso.ativo) redirect('/entrar?motivo=sem-cadastro');
+
+  // Aparelho desconectado pelo administrador: a página de entrada encerra a sessão no navegador.
+  const aparelho = (await cookies()).get('djb_aparelho')?.value ?? '';
+  if (await aparelhoRevogado(db(), usuarioId, aparelho)) redirect('/entrar?motivo=aparelho-desconectado');
   return acesso;
 });
 
