@@ -9,13 +9,13 @@ import { dataHora, ehAdministrador } from '@djboss/core';
 import { modeloDeContratoAtivo } from '@djboss/crm';
 import { enviarModeloContratoAcao } from '../crm/acoes-venda';
 import { valorParaCampo } from '@/lib/formatar';
-import { exigirModulo } from '@/lib/sessao';
+import { exigirAdministradorOu404 } from '@/lib/sessao';
 import { salvarConfiguracaoAcao } from './acoes';
 
 export const metadata: Metadata = { title: 'Configuração' };
 
 export default async function PaginaConfiguracao({ searchParams }: { searchParams: Promise<{ secao?: string }> }) {
-  const acesso = await exigirModulo('financeiro', 'editar');
+  const acesso = await exigirAdministradorOu404();
   const { secao: pedida } = await searchParams;
   const itens = await itensDeConfiguracao(db(), acesso);
   const grupos = itensPorSecao(itens);

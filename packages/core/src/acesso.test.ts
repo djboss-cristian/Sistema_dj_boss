@@ -130,7 +130,7 @@ describe('menu', () => {
   it('Configuração aparece para quem edita o financeiro', async () => {
     const fin = await novo('financeiro', 'menu-fin@exemplo.test');
     // Quem tem Financeiro vê todos os shows (para conferir repasses), então vê a agenda.
-    expect(itensDoMenu(fin)).toEqual(['painel', 'financeiro', 'eventos', 'configuracao', 'relatorios', 'assistente']);
+    expect(itensDoMenu(fin)).toEqual(['painel', 'financeiro', 'eventos', 'relatorios', 'assistente']);
   });
 });
 

@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '@djboss/db';
 import { caixa, categoria, configuracao, despesaModelo, grupoPessoa, subcategoria } from '@djboss/db/schema';
-import { executarComo, exigir, type Acesso } from '@djboss/core';
+import { executarComo, exigir, exigirAdministrador, type Acesso } from '@djboss/core';
 import { atualizarValorRecorrente, criarDespesaRecorrente } from './recorrentes';
 import { hojeEmSaoPaulo, mesDe } from './regras';
 import { validar } from './validar';
@@ -319,8 +319,9 @@ const definicao = (chave: string) => {
   return d;
 };
 
+/** Tela de Configuração: só o administrador. Leitores de outros módulos usam `lerConfiguracao`, sem esta trava. */
 export async function itensDeConfiguracao(db: Db, acesso: Acesso): Promise<ItemConfiguracao[]> {
-  exigir(acesso, 'financeiro', 'ver');
+  exigirAdministrador(acesso);
   const gravados = await db.select().from(configuracao);
   return ITENS_CONFIGURACAO.map((d) => {
     const g = gravados.find((x) => x.chave === d.chave);
@@ -487,7 +488,7 @@ export async function salvarConfiguracao(
   valor: unknown,
   opcoes: { hoje?: string } = {},
 ): Promise<void> {
-  exigir(acesso, 'financeiro', 'editar');
+  exigirAdministrador(acesso);
   const d = definicao(chave);
   let gravar: unknown;
   let status: 'a_preencher' | 'preenchido' = 'preenchido';

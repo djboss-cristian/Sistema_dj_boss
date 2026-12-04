@@ -136,7 +136,8 @@ export function itensDoMenu(acesso: Acesso): ItemMenu[] {
   if (tem(acesso, 'producao', 'ver')) itens.push('producao');
   // Cadastro de pessoas (equipe e músicos): mesma regra da Produção; o dono sempre tem.
   if (ehAdministrador(acesso) || tem(acesso, 'producao', 'ver')) itens.push('pessoas');
-  if (tem(acesso, 'financeiro', 'editar')) itens.push('configuracao');
+  // Configuração da empresa: só o administrador.
+  if (ehAdministrador(acesso)) itens.push('configuracao');
   if (ehAdministrador(acesso)) itens.push('usuarios');
   if (tem(acesso, 'relatorios', 'ver') || podeVerRelatorioFinanceiro(acesso)) itens.push('relatorios');
   if (tem(acesso, 'assistente', 'ver')) itens.push('assistente');

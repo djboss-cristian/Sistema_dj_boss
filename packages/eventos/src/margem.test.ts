@@ -56,7 +56,7 @@ describe('margem por show', () => {
   });
 
   it('usa os limites salvos na Configuração', async () => {
-    await salvarConfiguracao(c.db, c.financeiro, 'marcador_simulador', { boaBp: 5500, ressalvaBp: 4000 }, { hoje: '2027-03-01' });
+    await salvarConfiguracao(c.db, c.dono, 'marcador_simulador', { boaBp: 5500, ressalvaBp: 4000 }, { hoje: '2027-03-01' });
     expect((await margemDoEvento(c.db, c.financeiro, principal))!.classe).toBe('vale');
   });
 
@@ -65,7 +65,7 @@ describe('margem por show', () => {
   });
 
   it('com alíquota na Configuração, o imposto sobre o cachê entra na margem', async () => {
-    await salvarConfiguracao(c.db, c.financeiro, 'aliquota_imposto', { aliquotaBp: 600 }, { hoje: '2027-03-01' });
+    await salvarConfiguracao(c.db, c.dono, 'aliquota_imposto', { aliquotaBp: 600 }, { hoje: '2027-03-01' });
     // 6% de 1.000.000 = 60.000; resultado 586.667 − 60.000 = 526.667
     expect(await margemDoEvento(c.db, c.financeiro, principal)).toMatchObject({
       aliquotaImpostoBp: 600,
@@ -74,7 +74,7 @@ describe('margem por show', () => {
       resultadoCentavos: 526667,
       margemBp: 5267,
     });
-    await salvarConfiguracao(c.db, c.financeiro, 'aliquota_imposto', { aliquotaBp: null }, { hoje: '2027-03-01' });
+    await salvarConfiguracao(c.db, c.dono, 'aliquota_imposto', { aliquotaBp: null }, { hoje: '2027-03-01' });
     expect((await margemDoEvento(c.db, c.financeiro, principal))!.impostoCentavos).toBe(0);
   });
 

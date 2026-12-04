@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { asc } from 'drizzle-orm';
 import { grupoPessoa } from '@djboss/db/schema';
 import { AcessoNegado } from '@djboss/core';
+import { mensagemDeErro } from '@djboss/db/teste';
 import { montarCenario } from './teste-apoio';
 import { ITENS_CONFIGURACAO, SECOES_CONFIGURACAO, custoMensal, garantirConfiguracaoInicial, itensDeConfiguracao, itensPorSecao, lerLimitesDeSessao, lerConfiguracao, listarLancamentos, salvarConfiguracao } from './index';
 
@@ -13,7 +14,7 @@ beforeAll(async () => {
 });
 afterAll(() => c.fechar());
 
-const item = async (chave: string) => (await itensDeConfiguracao(c.db, c.leitor)).find((i) => i.chave === chave)!;
+const item = async (chave: string) => (await itensDeConfiguracao(c.db, c.dono)).find((i) => i.chave === chave)!;
 
 describe('configuração', () => {
   it('lista cada item com status; limites e nomes já vêm preenchidos', async () => {
@@ -39,7 +40,7 @@ describe('configuração', () => {
 
   it('preencher o valor mensal atualiza os pendentes e o status', async () => {
     const antes = await custoMensal(c.db, c.dono, '2027-01-01');
-    await salvarConfiguracao(c.db, c.financeiro, 'pro_labore', { valorCentavos: 70000, dia: 15 }, { hoje });
+    await salvarConfiguracao(c.db, c.dono, 'pro_labore', { valorCentavos: 70000, dia: 15 }, { hoje });
     expect(await item('pro_labore')).toMatchObject({ status: 'preenchido', valor: { valorCentavos: 70000, dia: 15 } });
     const janeiro = await listarLancamentos(c.db, c.dono, { mes: '2027-01-01', hoje });
     expect(janeiro.find((l) => l.descricao === 'Pró-labore')).toMatchObject({ valorCentavos: 70000, vencimento: '2027-01-15' });
@@ -47,19 +48,19 @@ describe('configuração', () => {
   });
 
   it('regime "ainda não definido" continua a preencher; os outros ficam preenchidos', async () => {
-    await salvarConfiguracao(c.db, c.financeiro, 'regime_tributario', 'nao_definido', { hoje });
+    await salvarConfiguracao(c.db, c.dono, 'regime_tributario', 'nao_definido', { hoje });
     expect((await item('regime_tributario')).status).toBe('a_preencher');
-    await salvarConfiguracao(c.db, c.financeiro, 'regime_tributario', 'simples_nacional', { hoje });
+    await salvarConfiguracao(c.db, c.dono, 'regime_tributario', 'simples_nacional', { hoje });
     expect(await item('regime_tributario')).toMatchObject({ status: 'preenchido', valor: 'simples_nacional' });
   });
 
   it('alíquota de imposto: começa a preencher, aceita 0% a 100% e pode voltar a vazio', async () => {
     expect(await item('aliquota_imposto')).toMatchObject({ status: 'a_preencher', tipo: 'percentual', valor: null });
-    await salvarConfiguracao(c.db, c.financeiro, 'aliquota_imposto', { aliquotaBp: 600 }, { hoje });
+    await salvarConfiguracao(c.db, c.dono, 'aliquota_imposto', { aliquotaBp: 600 }, { hoje });
     expect(await item('aliquota_imposto')).toMatchObject({ status: 'preenchido', valor: { aliquotaBp: 600 } });
-    await salvarConfiguracao(c.db, c.financeiro, 'aliquota_imposto', { aliquotaBp: null }, { hoje });
+    await salvarConfiguracao(c.db, c.dono, 'aliquota_imposto', { aliquotaBp: null }, { hoje });
     expect((await item('aliquota_imposto')).status).toBe('a_preencher');
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'aliquota_imposto', { aliquotaBp: 10001 }, { hoje })).rejects.toThrow(/100%/);
+    await expect(salvarConfiguracao(c.db, c.dono, 'aliquota_imposto', { aliquotaBp: 10001 }, { hoje })).rejects.toThrow(/100%/);
   });
 
   it('riders: texto de exemplo fica "a preencher" até o dono salvar o texto real', async () => {
@@ -68,7 +69,7 @@ describe('configuração', () => {
       expect(r).toMatchObject({ status: 'a_preencher', tipo: 'texto_longo' });
       expect(String(r.valor)).toMatch(/exemplo/i);
     }
-    await salvarConfiguracao(c.db, c.financeiro, 'rider_camarim', '  Água sem gás\nToalhas pretas  ', { hoje });
+    await salvarConfiguracao(c.db, c.dono, 'rider_camarim', '  Água sem gás\nToalhas pretas  ', { hoje });
     expect(await item('rider_camarim')).toMatchObject({ status: 'preenchido', valor: 'Água sem gás\nToalhas pretas' });
     expect(await lerConfiguracao(c.db, 'rider_camarim')).toBe('Água sem gás\nToalhas pretas');
     expect(String(await lerConfiguracao(c.db, 'rider_efeitos'))).toMatch(/exemplo/i);
@@ -79,7 +80,7 @@ describe('configuração', () => {
     expect(await item('flight_list')).toMatchObject({ status: 'a_preencher', tipo: 'lista' });
     await salvarConfiguracao(
       c.db,
-      c.financeiro,
+      c.dono,
       'room_list',
       [
         { tipo: 'single', hospedes: 'Artista' },
@@ -95,32 +96,40 @@ describe('configuração', () => {
         { tipo: 'duplo', hospedes: 'Roadie Exemplo, Filmmaker Exemplo' },
       ],
     });
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'room_list', [{ tipo: 'suite', hospedes: 'X' }], { hoje })).rejects.toThrow(/opç/);
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'flight_list', [{ nome: '', origem: '' }], { hoje })).rejects.toThrow(/pelo menos uma linha/);
-    await salvarConfiguracao(c.db, c.financeiro, 'flight_list', [{ nome: 'Artista', origem: 'GRU' }], { hoje });
+    await expect(salvarConfiguracao(c.db, c.dono, 'room_list', [{ tipo: 'suite', hospedes: 'X' }], { hoje })).rejects.toThrow(/opç/);
+    await expect(salvarConfiguracao(c.db, c.dono, 'flight_list', [{ nome: '', origem: '' }], { hoje })).rejects.toThrow(/pelo menos uma linha/);
+    await salvarConfiguracao(c.db, c.dono, 'flight_list', [{ nome: 'Artista', origem: 'GRU' }], { hoje });
     expect(await lerConfiguracao(c.db, 'flight_list')).toEqual([{ nome: 'Artista', origem: 'GRU' }]);
   });
 
   it('prazos do CRM: já vêm com o padrão (lead parado 7 dias, aviso de hold 2 dias) e aceitam só números inteiros na faixa', async () => {
     expect(await lerConfiguracao(c.db, 'crm_lead_parado_dias')).toBe(7);
     expect(await lerConfiguracao(c.db, 'crm_aviso_hold_dias')).toBe(2);
-    await salvarConfiguracao(c.db, c.financeiro, 'crm_lead_parado_dias', 10, { hoje });
+    await salvarConfiguracao(c.db, c.dono, 'crm_lead_parado_dias', 10, { hoje });
     expect(await lerConfiguracao(c.db, 'crm_lead_parado_dias')).toBe(10);
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'crm_lead_parado_dias', 0, { hoje })).rejects.toThrow(/de 1 a 90/);
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'crm_aviso_hold_dias', 2.5, { hoje })).rejects.toThrow(/número inteiro/);
+    await expect(salvarConfiguracao(c.db, c.dono, 'crm_lead_parado_dias', 0, { hoje })).rejects.toThrow(/de 1 a 90/);
+    await expect(salvarConfiguracao(c.db, c.dono, 'crm_aviso_hold_dias', 2.5, { hoje })).rejects.toThrow(/número inteiro/);
   });
 
   it('recusa valores inválidos', async () => {
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'regime_tributario', 'outro', { hoje })).rejects.toThrow();
+    await expect(salvarConfiguracao(c.db, c.dono, 'regime_tributario', 'outro', { hoje })).rejects.toThrow();
     await expect(
-      salvarConfiguracao(c.db, c.financeiro, 'marcador_simulador', { boaBp: 4000, ressalvaBp: 5000 }, { hoje }),
+      salvarConfiguracao(c.db, c.dono, 'marcador_simulador', { boaBp: 4000, ressalvaBp: 5000 }, { hoje }),
     ).rejects.toThrow(/maior/);
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'chave_inexistente', 'x', { hoje })).rejects.toThrow();
+    await expect(salvarConfiguracao(c.db, c.dono, 'chave_inexistente', 'x', { hoje })).rejects.toThrow();
   });
 
-  it('só quem edita o financeiro altera', async () => {
+  it('só o administrador vê e altera; financeiro com editar é recusado, mas a leitura interna segue aberta', async () => {
+    const msg = await mensagemDeErro(salvarConfiguracao(c.db, c.financeiro, 'sessao_max_admin_min', 480, { hoje }));
+    expect(msg).toMatch(/administrador/);
+    await expect(salvarConfiguracao(c.db, c.financeiro, 'comissao_padrao_bp', 1000, { hoje })).rejects.toThrow(AcessoNegado);
     await expect(salvarConfiguracao(c.db, c.leitor, 'pro_labore', { valorCentavos: 1, dia: 1 }, { hoje })).rejects.toThrow(AcessoNegado);
+    await expect(itensDeConfiguracao(c.db, c.financeiro)).rejects.toThrow(AcessoNegado);
     await expect(itensDeConfiguracao(c.db, c.vendedor)).rejects.toThrow(AcessoNegado);
+    await salvarConfiguracao(c.db, c.dono, 'sessao_max_admin_min', 480, { hoje });
+    // Leitura que não passa pela tela (limites de sessão, comissão) não depende de quem pergunta.
+    expect(await lerLimitesDeSessao(c.db)).toMatchObject({ maxAdmin: 480 });
+    expect(await lerConfiguracao(c.db, 'comissao_padrao_bp')).toBeTypeOf('number');
   });
 });
 
@@ -129,7 +138,7 @@ describe('configuração por seção e itens novos', () => {
     expect(SECOES_CONFIGURACAO.map((s) => s.chave)).toEqual([
       'empresa', 'pessoal', 'financeiro', 'documentos', 'producao', 'crm', 'acessos', 'notificacoes', 'assistente', 'lixeira',
     ]);
-    const grupos = itensPorSecao(await itensDeConfiguracao(c.db, c.leitor));
+    const grupos = itensPorSecao(await itensDeConfiguracao(c.db, c.dono));
     expect(grupos.map((g) => g.secao)).toEqual(SECOES_CONFIGURACAO.map((s) => s.chave));
     for (const g of grupos) {
       expect(g.itens.length).toBeGreaterThan(0);
@@ -157,39 +166,39 @@ describe('configuração por seção e itens novos', () => {
   });
 
   it('comissão padrão: pontos-base de 0 a 10000', async () => {
-    await salvarConfiguracao(c.db, c.financeiro, 'comissao_padrao_bp', 1500, { hoje });
+    await salvarConfiguracao(c.db, c.dono, 'comissao_padrao_bp', 1500, { hoje });
     expect(await lerConfiguracao(c.db, 'comissao_padrao_bp')).toBe(1500);
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'comissao_padrao_bp', 10001, { hoje })).rejects.toThrow(/0% a 100%/);
+    await expect(salvarConfiguracao(c.db, c.dono, 'comissao_padrao_bp', 10001, { hoje })).rejects.toThrow(/0% a 100%/);
   });
 
   it('CNPJ: 14 dígitos (com ou sem máscara; guarda com máscara); vazio volta a preencher', async () => {
     expect(await item('cnpj')).toMatchObject({ status: 'a_preencher' });
-    await salvarConfiguracao(c.db, c.financeiro, 'cnpj', '12345678000195', { hoje });
+    await salvarConfiguracao(c.db, c.dono, 'cnpj', '12345678000195', { hoje });
     expect(await item('cnpj')).toMatchObject({ status: 'preenchido', valor: '12.345.678/0001-95' });
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'cnpj', '123', { hoje })).rejects.toThrow(/14 dígitos/);
-    await salvarConfiguracao(c.db, c.financeiro, 'cnpj', '', { hoje });
+    await expect(salvarConfiguracao(c.db, c.dono, 'cnpj', '123', { hoje })).rejects.toThrow(/14 dígitos/);
+    await salvarConfiguracao(c.db, c.dono, 'cnpj', '', { hoje });
     expect(await item('cnpj')).toMatchObject({ status: 'a_preencher', valor: '' });
   });
 
   it('textos da empresa aceitam vazio; datas de início exigem AAAA-MM-DD válido', async () => {
-    await salvarConfiguracao(c.db, c.financeiro, 'contador_nome', '  Contador Exemplo ', { hoje });
+    await salvarConfiguracao(c.db, c.dono, 'contador_nome', '  Contador Exemplo ', { hoje });
     expect(await item('contador_nome')).toMatchObject({ status: 'preenchido', valor: 'Contador Exemplo' });
-    await salvarConfiguracao(c.db, c.financeiro, 'data_inicio_pj', '2026-01-01', { hoje });
+    await salvarConfiguracao(c.db, c.dono, 'data_inicio_pj', '2026-01-01', { hoje });
     expect(await lerConfiguracao(c.db, 'data_inicio_pj')).toBe('2026-01-01');
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'data_inicio_pj', '01/01/2026', { hoje })).rejects.toThrow(/data/i);
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'data_inicio_pf', '2026-02-30', { hoje })).rejects.toThrow(/data/i);
-    await salvarConfiguracao(c.db, c.financeiro, 'data_inicio_pj', '', { hoje });
+    await expect(salvarConfiguracao(c.db, c.dono, 'data_inicio_pj', '01/01/2026', { hoje })).rejects.toThrow(/data/i);
+    await expect(salvarConfiguracao(c.db, c.dono, 'data_inicio_pf', '2026-02-30', { hoje })).rejects.toThrow(/data/i);
+    await salvarConfiguracao(c.db, c.dono, 'data_inicio_pj', '', { hoje });
     expect(await item('data_inicio_pj')).toMatchObject({ status: 'preenchido', valor: '' });
   });
 
   it('limite de sessão: positivo, admin até 480 e outros não passa do admin', async () => {
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'sessao_max_outros_min', 0, { hoje })).rejects.toThrow(/de 15 a 480/);
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'sessao_max_admin_min', 481, { hoje })).rejects.toThrow(/de 15 a 480/);
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'sessao_max_outros_min', 500, { hoje })).rejects.toThrow(/de 15 a 480/);
-    await salvarConfiguracao(c.db, c.financeiro, 'sessao_max_admin_min', 240, { hoje });
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'sessao_max_outros_min', 300, { hoje })).rejects.toThrow(/não pode passar/);
-    await salvarConfiguracao(c.db, c.financeiro, 'sessao_max_outros_min', 60, { hoje });
-    await expect(salvarConfiguracao(c.db, c.financeiro, 'sessao_max_admin_min', 30, { hoje })).rejects.toThrow(/não pode ser menor/);
+    await expect(salvarConfiguracao(c.db, c.dono, 'sessao_max_outros_min', 0, { hoje })).rejects.toThrow(/de 15 a 480/);
+    await expect(salvarConfiguracao(c.db, c.dono, 'sessao_max_admin_min', 481, { hoje })).rejects.toThrow(/de 15 a 480/);
+    await expect(salvarConfiguracao(c.db, c.dono, 'sessao_max_outros_min', 500, { hoje })).rejects.toThrow(/de 15 a 480/);
+    await salvarConfiguracao(c.db, c.dono, 'sessao_max_admin_min', 240, { hoje });
+    await expect(salvarConfiguracao(c.db, c.dono, 'sessao_max_outros_min', 300, { hoje })).rejects.toThrow(/não pode passar/);
+    await salvarConfiguracao(c.db, c.dono, 'sessao_max_outros_min', 60, { hoje });
+    await expect(salvarConfiguracao(c.db, c.dono, 'sessao_max_admin_min', 30, { hoje })).rejects.toThrow(/não pode ser menor/);
     expect(await lerLimitesDeSessao(c.db)).toEqual({ maxOutros: 60, maxAdmin: 240 });
   });
 });
