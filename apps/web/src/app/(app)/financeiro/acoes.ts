@@ -5,6 +5,7 @@ import {
   atualizarValorRecorrente,
   cancelarLancamento,
   criarCartao,
+  criarCategoria,
   criarConta,
   criarDespesaRecorrente,
   criarLancamento,
@@ -23,6 +24,7 @@ import {
   type FormaPagamento,
 } from '@djboss/financeiro';
 import { db } from '@/lib/db';
+import { escopoAtual } from '@/lib/escopo';
 import { numero, rodar, texto, type Resultado } from '@/lib/acao';
 import { enviarComprovante, TAMANHO_MAXIMO, TIPOS_ACEITOS } from '@/lib/armazenamento';
 import { obterAcesso } from '@/lib/sessao';
@@ -290,4 +292,17 @@ export async function salvarOrcamentoAcao(_: Resultado, f: FormData): Promise<Re
     revalidarFinanceiro();
     return limite ? 'Limite salvo.' : 'Limite removido.';
   });
+}
+
+/**
+ * Cria uma categoria direto do campo do lançamento ("caixinha com +").
+ * Herda o caixa em uso (PJ/PF) e o tipo do lançamento (receita ou despesa).
+ */
+export async function criarCategoriaRapida(nome: string, modo: 'receita' | 'despesa'): Promise<{ id?: string; erro?: string }> {
+  const r = await rodar(async () => {
+    const id = await criarCategoria(db(), await obterAcesso(), { nome, tipo: modo, escopo: await escopoAtual() });
+    revalidatePath('/financeiro/categorias');
+    return id;
+  });
+  return r.erro ? { erro: r.erro } : { id: r.ok };
 }

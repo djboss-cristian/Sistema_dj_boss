@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import type { obterPessoa } from '@djboss/core';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
-import { criarFuncaoAcao, moverPessoaAcao, salvarPessoaAcao } from './acoes';
+import { ListaComCriacao } from '@/components/lista-com-criacao';
+import { criarFuncaoRapida, criarGrupoRapido, moverPessoaAcao, salvarPessoaAcao } from './acoes';
 
 type Ficha = Awaited<ReturnType<typeof obterPessoa>>;
 type Opcao = { id: string; nome: string };
@@ -73,17 +74,21 @@ export function FichaPessoa({
           <Campo rotulo="Nome completo" nome="nomeCompleto" required defaultValue={v('nomeCompleto')} />
           <Campo rotulo="Nome artístico" nome="nomeArtistico" defaultValue={v('nomeArtistico')} />
           <div className="grid gap-4 sm:grid-cols-2">
-            <Escolha
+            <ListaComCriacao
               rotulo="Função"
               nome="funcaoId"
-              defaultValue={v('funcaoId')}
-              opcoes={[{ valor: '', texto: 'Sem função' }, ...funcoes.map((f) => ({ valor: f.id, texto: f.nome }))]}
+              itens={funcoes}
+              valor={v('funcaoId')}
+              vazioTexto="Sem função"
+              criar={administrador ? criarFuncaoRapida : undefined}
             />
-            <Escolha
+            <ListaComCriacao
               rotulo="Grupo"
               nome="grupoId"
-              defaultValue={v('grupoId')}
-              opcoes={[{ valor: '', texto: 'Sem grupo' }, ...grupos.map((g) => ({ valor: g.id, texto: g.nome }))]}
+              itens={grupos}
+              valor={v('grupoId')}
+              vazioTexto="Sem grupo"
+              criar={administrador ? criarGrupoRapido : undefined}
             />
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
@@ -124,15 +129,6 @@ export function FichaPessoa({
         </Secao>
       </Formulario>
 
-      {administrador && (
-        <section className="painel mt-6 max-w-xl">
-          <h2 className="text-lg font-semibold">Nova função</h2>
-          <p className="ajuda mb-3 mt-1">Não achou a função na lista? Crie aqui e escolha na ficha.</p>
-          <Formulario acao={criarFuncaoAcao} rotulo="Criar função">
-            <Campo rotulo="Nome da função" nome="nome" required />
-          </Formulario>
-        </section>
-      )}
     </>
   );
 }

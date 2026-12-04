@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { criarFuncao, criarPessoa, darAcesso, editarPessoa, moverPessoa, type DadosPessoa } from '@djboss/core';
+import { criarFuncao, criarGrupo, criarPessoa, darAcesso, editarPessoa, moverPessoa, type DadosPessoa } from '@djboss/core';
 import { db } from '@/lib/db';
 import { rodar, texto, type Resultado } from '@/lib/acao';
 import { enviarArquivoProducao } from '@/lib/armazenamento';
@@ -78,12 +78,24 @@ export async function moverPessoaAcao(_: Resultado, f: FormData): Promise<Result
   });
 }
 
-export async function criarFuncaoAcao(_: Resultado, f: FormData): Promise<Resultado> {
-  return rodar(async () => {
-    await criarFuncao(db(), await obterAcesso(), texto(f, 'nome'));
+/** Cria a função direto do campo da ficha ("caixinha com +"). */
+export async function criarFuncaoRapida(nome: string): Promise<{ id?: string; erro?: string }> {
+  const r = await rodar(async () => {
+    const id = await criarFuncao(db(), await obterAcesso(), nome);
     revalidatePath('/pessoas', 'layout');
-    return 'Função criada. Já aparece na lista da ficha.';
+    return id;
   });
+  return r.erro ? { erro: r.erro } : { id: r.ok };
+}
+
+/** Cria o grupo direto do campo da ficha ("caixinha com +"). */
+export async function criarGrupoRapido(nome: string): Promise<{ id?: string; erro?: string }> {
+  const r = await rodar(async () => {
+    const id = await criarGrupo(db(), await obterAcesso(), nome);
+    revalidatePath('/pessoas', 'layout');
+    return id;
+  });
+  return r.erro ? { erro: r.erro } : { id: r.ok };
 }
 
 export async function darAcessoAcao(_: Resultado, f: FormData): Promise<Resultado> {

@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
 import { useMemo, useRef, useState, useTransition } from 'react';
-import { salvarLancamento } from '../acoes';
+import { ListaComCriacao } from '@/components/lista-com-criacao';
+import { criarCategoriaRapida, salvarLancamento } from '../acoes';
 import { ehFalhaDeRede, guardarNaFila } from './fila';
 import { podeGuardarOffline, type Modo, type PayloadLancamento, type Repeticao } from './tipos';
 
@@ -42,6 +43,8 @@ export function FormularioLancamento(d: DadosFormulario) {
   const [repeticao, setRepeticao] = useState<Repeticao>(d.repeticaoInicial);
   const [caixaId, setCaixaId] = useState(d.caixas[0]?.id ?? '');
   const [categoriaId, setCategoriaId] = useState('');
+  /** Categorias criadas pelo campo "+" nesta tela, para valerem na troca de Despesa/Receita. */
+  const [criadas, setCriadas] = useState<{ id: string; nome: string; tipo: 'receita' | 'despesa' }[]>([]);
   const [forma, setForma] = useState(d.repeticaoInicial === 'unica' ? 'pix' : 'boleto');
   const [jaPago, setJaPago] = useState(false);
   const [divisao, setDivisao] = useState<Linha[]>([]);
@@ -187,19 +190,21 @@ export function FormularioLancamento(d: DadosFormulario) {
 
       {modo !== 'transferencia' && (
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block">
-            <span className="rotulo">Categoria</span>
-            <select name="categoriaId" value={categoriaId} onChange={(e) => setCategoriaId(e.target.value)} required className="campo">
-              <option value="" disabled>
-                Escolha…
-              </option>
-              {categorias.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nome}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ListaComCriacao
+            rotulo="Categoria"
+            nome="categoriaId"
+            itens={[...categorias, ...criadas.filter((c) => c.tipo === (modo === 'receita' ? 'receita' : 'despesa'))].map((c) => ({ id: c.id, nome: c.nome }))}
+            valor={categoriaId}
+            obrigatorio
+            onChange={setCategoriaId}
+            criar={async (nome) => {
+              const tipo = modo === 'receita' ? 'receita' : 'despesa';
+              const r = await criarCategoriaRapida(nome, tipo);
+              if (r.id) setCriadas((c) => [...c, { id: r.id!, nome, tipo }]);
+              return r;
+            }}
+            gerenciarHref="/financeiro/categorias"
+          />
           {subcategorias.length > 0 && (
             <label className="block">
               <span className="rotulo">Subcategoria</span>
