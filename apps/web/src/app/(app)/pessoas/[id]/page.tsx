@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { ehAdministrador, listarFuncoes, listarGrupos, obterPessoa, tem } from '@djboss/core';
+import { ehAdministrador, listarFuncoes, listarGrupos, listarPerfis, obterPessoa, tem } from '@djboss/core';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
 import { dataBR } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
+import { DarAcesso } from '../dar-acesso';
 import { ChipAcesso, ChipFicha, FichaPessoa, VoltarParaLista } from '../componentes';
 
 export const metadata: Metadata = { title: 'Ficha da pessoa' };
@@ -56,13 +57,19 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ id: s
     );
   }
 
-  const [grupos, funcoes] = await Promise.all([listarGrupos(db(), acesso), listarFuncoes(db(), acesso)]);
+  const admin = ehAdministrador(acesso);
+  const [grupos, funcoes, perfis] = await Promise.all([
+    listarGrupos(db(), acesso),
+    listarFuncoes(db(), acesso),
+    admin && !pessoa.temAcesso ? listarPerfis(db(), acesso) : Promise.resolve([]),
+  ]);
   return (
     <>
       {cabecalho}
       {chips}
       <div className="max-w-2xl">
-        <FichaPessoa pessoa={pessoa} grupos={grupos} funcoes={funcoes} administrador={ehAdministrador(acesso)} />
+        <FichaPessoa pessoa={pessoa} grupos={grupos} funcoes={funcoes} administrador={admin} />
+        {admin && !pessoa.temAcesso && <DarAcesso id={pessoa.id} faltando={pessoa.faltando} perfis={perfis} />}
       </div>
     </>
   );

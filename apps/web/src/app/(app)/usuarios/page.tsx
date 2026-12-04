@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import {
   MODULOS,
   MODULOS_FINANCEIROS,
@@ -17,7 +18,6 @@ import { db } from '@/lib/db';
 import { nomeDaMeta, quantiaDaMeta, valorDaRegraNoCampo } from '@/lib/comissao';
 import { exigirAdministradorOu404 } from '@/lib/sessao';
 import {
-  adicionarPessoa,
   aplicarPerfilAcao,
   criarMetaDoVendedor,
   criarPerfilAcao,
@@ -231,15 +231,13 @@ export default async function PaginaUsuarios() {
         ajuda="Cada pessoa tem login próprio. Toda mudança de permissão pede o código do app e fica registrada."
       />
 
-      <section className="painel mb-8 max-w-xl">
-        <h2 className="text-xl font-bold">Adicionar pessoa</h2>
-        <p className="ajuda mb-4 mt-1">O perfil define as permissões. Depois você pode ajustar só para a pessoa.</p>
-        <Formulario acao={adicionarPessoa} rotulo="Adicionar pessoa">
-          <Campo rotulo="Nome" nome="nome" required />
-          <Campo rotulo="E-mail" nome="email" type="email" required />
-          <Escolha rotulo="Perfil" nome="perfilId" opcoes={perfis.map((p) => ({ valor: p.id, texto: p.nome }))} />
-        </Formulario>
-      </section>
+      <p className="ajuda mb-8">
+        Para dar acesso a alguém, cadastre a pessoa em{' '}
+        <Link href="/pessoas" className="font-semibold underline">
+          Pessoas
+        </Link>
+        .
+      </p>
 
       <EditorDePerfis perfis={perfis} />
 

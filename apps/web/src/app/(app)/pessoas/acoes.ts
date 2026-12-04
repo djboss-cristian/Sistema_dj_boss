@@ -2,10 +2,11 @@
 import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { criarFuncao, criarPessoa, editarPessoa, moverPessoa, type DadosPessoa } from '@djboss/core';
+import { criarFuncao, criarPessoa, darAcesso, editarPessoa, moverPessoa, type DadosPessoa } from '@djboss/core';
 import { db } from '@/lib/db';
 import { rodar, texto, type Resultado } from '@/lib/acao';
 import { enviarArquivoProducao } from '@/lib/armazenamento';
+import { convidar } from '@/lib/convite';
 import { obterAcesso } from '@/lib/sessao';
 
 const TIPOS_FOTO = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
@@ -82,5 +83,19 @@ export async function criarFuncaoAcao(_: Resultado, f: FormData): Promise<Result
     await criarFuncao(db(), await obterAcesso(), texto(f, 'nome'));
     revalidatePath('/pessoas', 'layout');
     return 'Função criada. Já aparece na lista da ficha.';
+  });
+}
+
+export async function darAcessoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const perfilId = texto(f, 'perfilId');
+    if (!perfilId) throw new Error('Escolha um perfil.');
+    const { email } = await darAcesso(db(), await obterAcesso(), texto(f, 'id'), perfilId);
+    revalidatePath('/pessoas', 'layout');
+    revalidatePath('/usuarios');
+    // O acesso já está criado; se o convite falhar, o administrador cria o login no Supabase.
+    return (await convidar(email))
+      ? 'Acesso criado. O convite de login foi enviado por e-mail.'
+      : 'Acesso criado, mas o convite não foi enviado. Crie o login dela no painel do Supabase com o mesmo e-mail.';
   });
 }

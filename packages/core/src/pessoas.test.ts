@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { criarBancoDeTeste } from '@djboss/db/teste';
-import { funcao, grupoPessoa, pessoa, usuario } from '@djboss/db/schema';
+import { funcao, grupoPessoa, perfilAcesso, pessoa, usuario } from '@djboss/db/schema';
 import type { Db } from '@djboss/db';
 import {
   AcessoNegado,
@@ -9,8 +9,10 @@ import {
   camposFaltando,
   carregarAcesso,
   cpfValido,
+  criarPerfil,
   criarPessoa,
   criarUsuario,
+  darAcesso,
   editarPessoa,
   esquemaPessoa,
   listarPessoas,
@@ -173,5 +175,54 @@ describe('cadastro de pessoas', () => {
     expect(p.grupoId).toBe(grupoB);
     await db.update(pessoa).set({ apagadoEm: new Date() }).where(eq(pessoa.id, id));
     expect((await listarPessoas(db, admin, { grupoId: grupoB })).length).toBe(0);
+  });
+  it('darAcesso: ficha incompleta lista os campos que faltam', async () => {
+    const perfilId = await criarPerfil(db, admin, { nome: 'Filmmaker', base: 'producao', niveis: { producao: 'ver' } });
+    const id = await criarPessoa(db, admin, {
+      nomeCompleto: 'Acesso Incompleto',
+      nascimento: '2000-01-01',
+      email: 'incompleto@exemplo.test',
+      whatsapp: '11987654321',
+    });
+    await expect(darAcesso(db, admin, id, perfilId)).rejects.toThrow('Complete a ficha antes: CPF, endereço');
+    expect((await obterPessoa(db, admin, id)).temAcesso).toBe(false);
+  });
+
+  it('darAcesso: ficha completa cria o usuário com o perfil e a segunda chamada falha', async () => {
+    const perfilId = (await db.select().from(perfilAcesso)).find((p) => p.nome === 'Filmmaker')!.id;
+    const id = await criarPessoa(db, admin, {
+      nomeCompleto: 'Acesso Completo',
+      cpf: gerarCpf('987654321'),
+      nascimento: '1999-05-05',
+      email: '  Completo@Exemplo.TEST ',
+      whatsapp: '11987654322',
+      endereco: 'Rua B, 2',
+    });
+    const r = await darAcesso(db, admin, id, perfilId);
+    expect(r.email).toBe('completo@exemplo.test');
+    const [u] = await db.select().from(usuario).where(eq(usuario.id, r.usuarioId));
+    expect(u!.nome).toBe('Acesso Completo');
+    expect(u!.papel).toBe('producao');
+    expect(u!.perfilId).toBe(perfilId);
+    const acesso = await carregarAcesso(db, r.usuarioId);
+    expect(acesso.niveis.producao).toBe('ver');
+    const p = await obterPessoa(db, admin, id);
+    expect(p.usuarioId).toBe(r.usuarioId);
+    expect(p.temAcesso).toBe(true);
+    await expect(darAcesso(db, admin, id, perfilId)).rejects.toThrow('Essa pessoa já tem acesso');
+  });
+
+  it('darAcesso: e-mail de outro usuário e não administrador', async () => {
+    const perfilId = (await db.select().from(perfilAcesso)).find((p) => p.nome === 'Filmmaker')!.id;
+    const id = await criarPessoa(db, admin, {
+      nomeCompleto: 'Email Repetido',
+      cpf: gerarCpf('111222333'),
+      nascimento: '1990-01-01',
+      email: 'dono@exemplo.test',
+      whatsapp: '11987654323',
+      endereco: 'Rua C, 3',
+    });
+    await expect(darAcesso(db, admin, id, perfilId)).rejects.toThrow('Esse e-mail já é de outro usuário.');
+    await expect(darAcesso(db, prodEditar, id, perfilId)).rejects.toBeInstanceOf(AcessoNegado);
   });
 });

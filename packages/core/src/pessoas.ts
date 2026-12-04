@@ -1,10 +1,21 @@
 import { and, asc, eq, ilike, isNull, or, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '@djboss/db';
-import { funcao, pessoa } from '@djboss/db/schema';
-import { AcessoNegado, ehAdministrador, executarComo, tem, type Acesso } from './acesso';
+import { funcao, perfilAcesso, pessoa, usuario } from '@djboss/db/schema';
+import {
+  AcessoNegado,
+  ehAdministrador,
+  executarComo,
+  exigirAdministrador,
+  tem,
+  type Acesso,
+  type Modulo,
+  type Nivel,
+  type Papel,
+} from './acesso';
 import { normalizarTelefone } from './contato';
 import { cpfValido, mascararCpf } from './formatos';
+import { aplicarNiveisDoPerfil } from './gravacao-acesso';
 
 /** Campos que contam para a ficha estar completa. */
 export const CAMPOS_FICHA_COMPLETA = ['nomeCompleto', 'cpf', 'nascimento', 'email', 'whatsapp', 'endereco'] as const;
@@ -183,4 +194,45 @@ export async function obterPessoa(db: Db, a: Acesso, id: string) {
     cpf: p.cpf && (completo ? p.cpf : mascararCpf(p.cpf)),
     rg: completo ? p.rg : null,
   };
+}
+
+/** "CPF", "endereço": siglas e marcas ficam como estão; o resto vai para minúscula. */
+const emFrase = (r: string) => (/^([A-Z]{2}|WhatsApp)/.test(r) ? r : r.charAt(0).toLowerCase() + r.slice(1));
+
+/**
+ * Dá acesso ao sistema a uma pessoa cadastrada: só com a ficha completa. Na mesma transação cria o usuário
+ * (nome e e-mail da ficha), liga a pessoa a ele e aplica o perfil. Só o administrador.
+ */
+export async function darAcesso(db: Db, a: Acesso, pessoaId: string, perfilId: string): Promise<{ usuarioId: string; email: string }> {
+  exigirAdministrador(a);
+  return executarComo(db, a.usuarioId, async (tx) => {
+    const [p] = await tx
+      .select()
+      .from(pessoa)
+      .where(and(eq(pessoa.id, pessoaId), isNull(pessoa.apagadoEm)));
+    if (!p) throw new Error('Pessoa não encontrada.');
+    if (p.usuarioId) throw new Error('Essa pessoa já tem acesso.');
+    const faltando = camposFaltando(p);
+    if (faltando.length > 0) throw new Error(`Complete a ficha antes: ${faltando.map(emFrase).join(', ')}`);
+
+    const [perfil] = await tx
+      .select()
+      .from(perfilAcesso)
+      .where(and(eq(perfilAcesso.id, perfilId), eq(perfilAcesso.arquivado, false)));
+    if (!perfil) throw new Error('Perfil não encontrado.');
+
+    const email = p.email!.trim().toLowerCase();
+    const [existente] = await tx.select({ id: usuario.id }).from(usuario).where(eq(usuario.email, email));
+    if (existente) throw new Error('Esse e-mail já é de outro usuário.');
+
+    const base = perfil.base as Exclude<Papel, 'dono'>;
+    const [u] = await tx.insert(usuario).values({ nome: p.nomeCompleto, email, papel: base }).returning({ id: usuario.id });
+    await tx.update(pessoa).set({ usuarioId: u!.id }).where(eq(pessoa.id, pessoaId));
+    await aplicarNiveisDoPerfil(tx, a.usuarioId, u!.id, {
+      id: perfil.id,
+      base,
+      niveis: perfil.niveis as Partial<Record<Modulo, Nivel>>,
+    });
+    return { usuarioId: u!.id, email };
+  });
 }

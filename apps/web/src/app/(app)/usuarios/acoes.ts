@@ -1,12 +1,10 @@
 'use server';
-import { createClient } from '@supabase/supabase-js';
 import { revalidatePath } from 'next/cache';
 import {
   MODULOS,
   ajustarPermissao,
   aplicarPerfil,
   criarPerfil,
-  criarUsuario,
   desligarUsuario,
   editarPerfil,
   type BasePerfil,
@@ -17,35 +15,10 @@ import { criarMetaVendedor, definirComissaoPadrao, desativarMetaVendedor } from 
 import { paraCentavos } from '@djboss/financeiro';
 import { db } from '@/lib/db';
 import { regraDoFormulario } from '@/lib/comissao';
-import { env } from '@/lib/env';
 import { rodar, texto, type Resultado } from '@/lib/acao';
 import { confirmarCodigo2FA, obterAcesso } from '@/lib/sessao';
 
 const NIVEIS: Nivel[] = ['nenhum', 'ver', 'editar'];
-
-/** Envia o convite de login pelo Supabase. Só funciona com a chave de serviço configurada no servidor. */
-async function convidar(email: string): Promise<boolean> {
-  const chave = process.env.SUPABASE_SECRET_KEY;
-  if (!chave) return false;
-  const admin = createClient(env.supabaseUrl, chave, { auth: { persistSession: false } });
-  const { error } = await admin.auth.admin.inviteUserByEmail(email);
-  return !error;
-}
-
-export async function adicionarPessoa(_: Resultado, f: FormData): Promise<Resultado> {
-  return rodar(async () => {
-    const acesso = await obterAcesso();
-    const perfilId = texto(f, 'perfilId');
-    if (!perfilId) throw new Error('Escolha um perfil.');
-    const email = texto(f, 'email');
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Informe um e-mail válido.');
-    await criarUsuario(db(), acesso, { nome: texto(f, 'nome'), email, perfilId });
-    revalidatePath('/usuarios');
-    return (await convidar(email))
-      ? 'Pessoa adicionada. O convite de acesso foi enviado por e-mail.'
-      : 'Pessoa adicionada. Crie o login dela no painel do Supabase com o mesmo e-mail.';
-  });
-}
 
 /** Níveis do formulário (campos nivel_<área>); área ausente = sem acesso. */
 function niveisDoFormulario(f: FormData): Partial<Record<Modulo, Nivel>> {
