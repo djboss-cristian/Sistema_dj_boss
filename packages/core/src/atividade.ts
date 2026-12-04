@@ -215,3 +215,9 @@ export async function aparelhoRevogado(db: Db, usuarioId: string, identificador:
     .where(and(eq(dispositivo.usuarioId, usuarioId), eq(dispositivo.identificador, identificador), isNotNull(dispositivo.revogadoEm)));
   return Boolean(d);
 }
+
+/** Decide o que fazer com a sessão: sem identificador do aparelho não dá para revogar, então pede novo login. */
+export function decidirAparelho(identificador: string | undefined, revogado: boolean): 'ok' | 'revogado' | 'desconhecido' {
+  if (!identificador) return 'desconhecido';
+  return revogado ? 'revogado' : 'ok';
+}

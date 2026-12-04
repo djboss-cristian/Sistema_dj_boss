@@ -5,6 +5,7 @@ import { notFound, redirect } from 'next/navigation';
 import {
   aparelhoRevogado,
   carregarAcesso,
+  decidirAparelho,
   ehAdministrador,
   podeVerRelatorioFinanceiro,
   tem,
@@ -41,8 +42,11 @@ export const obterAcesso = cache(async (): Promise<Acesso> => {
   if (!acesso.ativo) redirect('/entrar?motivo=sem-cadastro');
 
   // Aparelho desconectado pelo administrador: a página de entrada encerra a sessão no navegador.
+  // Sem o cookie do aparelho, a sessão não pode ser revogada: pede novo login, que emite o cookie.
   const aparelho = (await cookies()).get('djb_aparelho')?.value ?? '';
-  if (await aparelhoRevogado(db(), usuarioId, aparelho)) redirect('/entrar?motivo=aparelho-desconectado');
+  const situacao = decidirAparelho(aparelho, aparelho ? await aparelhoRevogado(db(), usuarioId, aparelho) : false);
+  if (situacao === 'revogado') redirect('/entrar?motivo=aparelho-desconectado');
+  if (situacao === 'desconhecido') redirect('/entrar?motivo=aparelho-desconhecido');
   return acesso;
 });
 

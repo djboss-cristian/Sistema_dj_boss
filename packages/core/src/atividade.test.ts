@@ -7,6 +7,7 @@ import {
   aparelhoRevogado,
   carregarAcesso,
   criarUsuario,
+  decidirAparelho,
   desconectarAparelho,
   executarComo,
   listarAparelhos,
@@ -21,7 +22,6 @@ let dono: Acesso;
 let ana: Acesso;
 let anaId: string;
 
-const hoje = new Date().toISOString().slice(0, 10);
 const amanha = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
 const ontem = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
 
@@ -79,7 +79,6 @@ describe('atividade', () => {
     await registrarAparelho(db, anaId, 'ap-entrada', 'Chrome no Windows');
     const r = await listarAtividade(db, dono, { ...filtro, usuarioId: anaId, area: 'acessos' });
     expect(r.itens.some((i) => i.acao === 'entrou' && i.quem === 'Ana')).toBe(true);
-    expect(hoje).toBeTruthy();
   });
 });
 
@@ -101,5 +100,14 @@ describe('aparelhos', () => {
 
   it('identificador desconhecido ou vazio não é revogado', async () => {
     expect(await aparelhoRevogado(db, anaId, '')).toBe(false);
+  });
+});
+
+describe('decisão sobre o aparelho da sessão', () => {
+  it('sem identificador é desconhecido; revogado encerra; o resto segue', () => {
+    expect(decidirAparelho(undefined, false)).toBe('desconhecido');
+    expect(decidirAparelho('', false)).toBe('desconhecido');
+    expect(decidirAparelho('ap', true)).toBe('revogado');
+    expect(decidirAparelho('ap', false)).toBe('ok');
   });
 });

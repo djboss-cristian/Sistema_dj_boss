@@ -15,7 +15,10 @@ const AREAS: { valor: AreaAtividade; texto: string }[] = [
   { valor: 'acessos', texto: 'Acessos' },
 ];
 const VERBO = { entrou: 'entrou', criou: 'criou', editou: 'editou', apagou: 'apagou', restaurou: 'restaurou', exportou: 'exportou' };
-const DATA = /^\d{4}-\d{2}-\d{2}$/;
+const dataReal = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && (() => {
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+  })();
 
 const dia = (d: Date) => d.toISOString().slice(0, 10);
 const valor = (v: string | string[] | undefined) => (typeof v === 'string' ? v : '');
@@ -25,8 +28,9 @@ export default async function PaginaAtividade({ searchParams }: PageProps<'/usua
   const q = await searchParams;
 
   const hoje = new Date();
-  const de = DATA.test(valor(q.de)) ? valor(q.de) : dia(new Date(hoje.getTime() - 6 * 86_400_000));
-  const ate = DATA.test(valor(q.ate)) ? valor(q.ate) : dia(hoje);
+  const deInformado = dataReal(valor(q.de)) ? valor(q.de) : dia(new Date(hoje.getTime() - 6 * 86_400_000));
+  const ateInformado = dataReal(valor(q.ate)) ? valor(q.ate) : dia(hoje);
+  const [de, ate] = deInformado <= ateInformado ? [deInformado, ateInformado] : [ateInformado, deInformado];
   const usuarioId = valor(q.pessoa);
   const area = AREAS.find((a) => a.valor === valor(q.area))?.valor;
   const pagina = Math.max(0, Number.parseInt(valor(q.pagina), 10) || 0);

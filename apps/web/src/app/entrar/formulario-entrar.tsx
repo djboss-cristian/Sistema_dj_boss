@@ -50,7 +50,7 @@ export function CampoSenha({
   );
 }
 
-export function FormularioEntrar({ sairAntes }: { sairAntes: boolean }) {
+export function FormularioEntrar({ sairAntes, soNesteAparelho = false }: { sairAntes: boolean; soNesteAparelho?: boolean }) {
   const router = useRouter();
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
@@ -60,7 +60,8 @@ export function FormularioEntrar({ sairAntes }: { sairAntes: boolean }) {
 
   useEffect(() => {
     // Quem chegou aqui sem cadastro ativo tem a sessão encerrada.
-    if (sairAntes) supabaseNavegador().auth.signOut();
+    // Aparelho desconectado ou desconhecido: sai só deste aparelho, sem derrubar os outros.
+    if (sairAntes) supabaseNavegador().auth.signOut(soNesteAparelho ? { scope: 'local' } : undefined);
     try {
       const salvo = JSON.parse(localStorage.getItem(CHAVE_LEMBRAR) ?? 'null') as { lembrar: boolean; email: string } | null;
       if (salvo) {
@@ -70,7 +71,7 @@ export function FormularioEntrar({ sairAntes }: { sairAntes: boolean }) {
     } catch {
       /* sem armazenamento: segue sem lembrar */
     }
-  }, [sairAntes]);
+  }, [sairAntes, soNesteAparelho]);
 
   async function entrar(dados: FormData) {
     setErro('');
