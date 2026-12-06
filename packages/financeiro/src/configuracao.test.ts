@@ -21,7 +21,8 @@ describe('configuração', () => {
     expect(await item('pro_labore')).toMatchObject({ status: 'a_preencher', tipo: 'valor_mensal' });
     expect(await item('regime_tributario')).toMatchObject({ status: 'a_preencher' });
     expect(await item('marcador_simulador')).toMatchObject({ status: 'preenchido', valor: { boaBp: 6000, ressalvaBp: 5000 } });
-    expect(await item('nome_documentos')).toMatchObject({ status: 'preenchido', valor: 'Christian André' });
+    // Sem nome fixo no código: o preparo do sistema grava o nome do dono.
+    expect(await item('nome_documentos')).toMatchObject({ status: 'a_preencher', valor: '' });
     expect(await item('nome_exibicao')).toMatchObject({ status: 'preenchido', valor: 'DJ Boss' });
   });
 
@@ -63,16 +64,16 @@ describe('configuração', () => {
     await expect(salvarConfiguracao(c.db, c.dono, 'aliquota_imposto', { aliquotaBp: 10001 }, { hoje })).rejects.toThrow(/100%/);
   });
 
-  it('riders: texto de exemplo fica "a preencher" até o dono salvar o texto real', async () => {
+  it('riders: começam vazios, "a preencher", até o dono salvar o texto real', async () => {
     for (const chave of ['rider_camarim', 'rider_tecnico', 'rider_efeitos']) {
       const r = await item(chave);
       expect(r).toMatchObject({ status: 'a_preencher', tipo: 'texto_longo' });
-      expect(String(r.valor)).toMatch(/exemplo/i);
+      expect(r.valor).toBe('');
     }
     await salvarConfiguracao(c.db, c.dono, 'rider_camarim', '  Água sem gás\nToalhas pretas  ', { hoje });
     expect(await item('rider_camarim')).toMatchObject({ status: 'preenchido', valor: 'Água sem gás\nToalhas pretas' });
     expect(await lerConfiguracao(c.db, 'rider_camarim')).toBe('Água sem gás\nToalhas pretas');
-    expect(String(await lerConfiguracao(c.db, 'rider_efeitos'))).toMatch(/exemplo/i);
+    expect(await lerConfiguracao(c.db, 'rider_efeitos')).toBe('');
   });
 
   it('room list e flight list: linhas vazias somem; quarto precisa de tipo válido', async () => {

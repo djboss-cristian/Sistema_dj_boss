@@ -55,9 +55,10 @@ describe('ficha do show', () => {
     expect(campo(f, 'apresentacao', 'local')).toMatchObject({ valor: 'Arena Exemplo', status: 'pendente' });
     expect(campo(f, 'apresentacao', 'horario_set')).toMatchObject({ valor: '22:00', status: 'pendente' });
     expect(campo(f, 'transporte', 'tipo')).toMatchObject({ valor: 'terrestre', status: 'confirmado' });
-    expect(campo(f, 'tecnica', 'rider_camarim').valor).toMatch(/exemplo/i);
-    expect(lerVoos(campo(f, 'transporte', 'voos').valor).map((v) => v.nome)).toEqual(['Artista (exemplo)', 'Equipe (exemplo)']);
-    expect(lerQuartos(campo(f, 'hospedagem', 'quartos_lista').valor)[0]).toEqual({ tipo: 'single', hospedes: 'Artista (exemplo)' });
+    // Sem modelo nem texto na Configuração, riders, voos e quartos começam vazios.
+    expect(campo(f, 'tecnica', 'rider_camarim').valor).toBeNull();
+    expect(campo(f, 'transporte', 'voos').valor).toBeNull();
+    expect(campo(f, 'hospedagem', 'quartos_lista').valor).toBeNull();
     // Pendências: só horário do set, local e hotel.
     expect(f.pendentes).toBe(3);
     expect(f.status).toBe('em_edicao');

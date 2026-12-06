@@ -1,14 +1,15 @@
 import { eq } from 'drizzle-orm';
 import type { Db } from '@djboss/db';
-import { usuario } from '@djboss/db/schema';
+import { configuracao, usuario } from '@djboss/db/schema';
 import { carregarAcesso } from '@djboss/core';
 import { criarCaixasPadrao } from './cadastros';
 import { garantirCategoriasPadrao } from './categorias';
-import { garantirConfiguracaoInicial } from './configuracao';
+import { garantirConfiguracaoInicial, salvarConfiguracao } from './configuracao';
 
 /**
  * Prepara um banco de produção recém-migrado com o mínimo para o sistema abrir:
- * o dono, os três caixas, as categorias padrão e a configuração inicial. Nenhum dado de exemplo.
+ * o dono, os três caixas, as categorias padrão e a configuração inicial (o nome do dono vai para os
+ * documentos). Nenhum dado de exemplo.
  * Pode rodar de novo com o mesmo e-mail sem duplicar nada. Recusa um banco que já tem outras pessoas.
  * O login do dono é criado no Supabase (Authentication) com o mesmo e-mail.
  */
@@ -34,4 +35,7 @@ export async function prepararProducao(db: Db, dados: { nome: string; email: str
   await criarCaixasPadrao(db, acesso);
   await garantirCategoriasPadrao(db, acesso);
   await garantirConfiguracaoInicial(db, acesso, dados.hoje ? { hoje: dados.hoje } : {});
+  // O nome do dono nos documentos; rodar de novo não troca o que ele já ajustou.
+  const [nomeDocs] = await db.select().from(configuracao).where(eq(configuracao.chave, 'nome_documentos'));
+  if (!nomeDocs) await salvarConfiguracao(db, acesso, 'nome_documentos', nome);
 }

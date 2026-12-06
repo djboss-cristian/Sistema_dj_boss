@@ -3,6 +3,7 @@ import { criarBancoDeTeste, mensagemDeErro } from '@djboss/db/teste';
 import { caixa, cartao, categoria, cliente, conta, evento, usuario } from '@djboss/db/schema';
 import type { Db } from '@djboss/db';
 import { prepararProducao } from './preparar';
+import { lerConfiguracao } from './configuracao';
 
 let db: Db;
 let fechar: () => Promise<void>;
@@ -28,6 +29,7 @@ describe('preparo do banco de produção', () => {
     expect(await db.select().from(cartao)).toHaveLength(0);
     expect(await db.select().from(cliente)).toHaveLength(0);
     expect(await db.select().from(evento)).toHaveLength(0);
+    expect(await lerConfiguracao(db, 'nome_documentos')).toBe('Dono Exemplo');
   });
 
   it('rodar de novo não duplica nada', async () => {
@@ -36,6 +38,7 @@ describe('preparo do banco de produção', () => {
     expect(await db.select().from(usuario)).toHaveLength(1);
     expect((await db.select().from(caixa)).length).toBe(antes.caixas);
     expect((await db.select().from(categoria)).length).toBe(antes.categorias);
+    expect(await lerConfiguracao(db, 'nome_documentos')).toBe('Dono Exemplo');
   });
 
   it('recusa se o banco já tem outra pessoa cadastrada (não é um banco novo)', async () => {

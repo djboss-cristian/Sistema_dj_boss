@@ -36,10 +36,10 @@ export type LinhaLista = Record<string, string>;
 export type DefinicaoItem =
   | (ItemBase & { tipo: 'escolha'; opcoes: { valor: string; texto: string }[]; aPreencher?: string[] })
   | (ItemBase & { tipo: 'texto'; padrao?: string })
-  /** Texto longo com um exemplo: fica "a preencher" até o dono salvar o texto real. */
-  | (ItemBase & { tipo: 'texto_longo'; exemplo: string })
-  /** Lista de linhas (room list, flight list). O exemplo fica "a preencher" até o dono salvar. */
-  | (ItemBase & { tipo: 'lista'; colunas: ColunaLista[]; exemplo: LinhaLista[] })
+  /** Texto longo: começa vazio, "a preencher", até o dono salvar o texto real. */
+  | (ItemBase & { tipo: 'texto_longo' })
+  /** Lista de linhas (room list, flight list): começa vazia, "a preencher", até o dono salvar. */
+  | (ItemBase & { tipo: 'lista'; colunas: ColunaLista[] })
   | (ItemBase & { tipo: 'valor_mensal'; descricao: string; categoria: string; subcategoria?: string; referencia?: string })
   | (ItemBase & { tipo: 'marcador'; padrao: { boaBp: number; ressalvaBp: number } })
   | (ItemBase & { tipo: 'percentual' })
@@ -109,7 +109,7 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     tipo: 'texto_opcional',
     formato: 'data',
     vazioValido: true,
-    ajuda: 'Em branco: vale desde sempre. Lançamentos antes desta data ficam fora das contas.',
+    ajuda: 'Em branco: vale desde sempre. Saldos de abertura e parcelas já recebidas ficam em Configuração > Início do controle.',
   },
   {
     chave: 'data_inicio_pf',
@@ -118,7 +118,7 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     tipo: 'texto_opcional',
     formato: 'data',
     vazioValido: true,
-    ajuda: 'Em branco: vale desde sempre. Lançamentos antes desta data ficam fora das contas.',
+    ajuda: 'Em branco: vale desde sempre. Saldos de abertura e parcelas já recebidas ficam em Configuração > Início do controle.',
   },
   {
     chave: 'comissao_padrao_bp',
@@ -249,28 +249,31 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     ],
     ajuda: 'Se a busca falhar após o usuário confirmar: "consumir" mantém a quota gasta (simples, evita abuso de tentativas); "estornar" devolve a quota (mais generoso, mas pode permitir tentativas repetidas).',
   },
-  { chave: 'nome_documentos', secao: 'documentos', rotulo: 'Nome para documentos', tipo: 'texto', padrao: 'Christian André' },
+  {
+    chave: 'nome_documentos',
+    secao: 'documentos',
+    rotulo: 'Nome para documentos',
+    tipo: 'texto',
+    ajuda: 'Nome completo que sai nos documentos. O preparo do sistema já traz o nome do dono.',
+  },
   { chave: 'nome_exibicao', secao: 'documentos', rotulo: 'Nome de exibição', tipo: 'texto', padrao: 'DJ Boss' },
   {
     chave: 'rider_camarim', secao: 'documentos',
     rotulo: 'Rider de camarim (padrão)',
     tipo: 'texto_longo',
     ajuda: 'Texto que a ficha de cada show já traz. Cada show pode ajustar o seu.',
-    exemplo: 'EXEMPLO: substitua pelo rider real.\n- Água sem gás\n- Toalhas\n- Frutas da estação',
   },
   {
     chave: 'rider_tecnico', secao: 'documentos',
     rotulo: 'Rider técnico (padrão)',
     tipo: 'texto_longo',
     ajuda: 'Texto que a ficha de cada show já traz. Cada show pode ajustar o seu.',
-    exemplo: 'EXEMPLO: substitua pelo rider real.\n- Equipamento de DJ\n- Retorno no palco\n- Microfone sem fio',
   },
   {
     chave: 'rider_efeitos', secao: 'documentos',
     rotulo: 'Rider de efeitos (padrão)',
     tipo: 'texto_longo',
     ajuda: 'Texto que a ficha de cada show já traz. Cada show pode ajustar o seu.',
-    exemplo: 'EXEMPLO: substitua pelo rider real.\n- Máquina de fumaça\n- Jatos de CO2',
   },
   {
     chave: 'room_list', secao: 'producao',
@@ -281,10 +284,6 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
       { chave: 'tipo', rotulo: 'Quarto', opcoes: TIPOS_DE_QUARTO },
       { chave: 'hospedes', rotulo: 'Quem fica', dica: 'Ex.: Roadie, Filmmaker' },
     ],
-    exemplo: [
-      { tipo: 'single', hospedes: 'Artista (exemplo)' },
-      { tipo: 'duplo', hospedes: 'Equipe (exemplo)' },
-    ],
   },
   {
     chave: 'flight_list', secao: 'producao',
@@ -294,10 +293,6 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     colunas: [
       { chave: 'nome', rotulo: 'Nome' },
       { chave: 'origem', rotulo: 'Aeroporto de origem', dica: 'Ex.: GRU' },
-    ],
-    exemplo: [
-      { nome: 'Artista (exemplo)', origem: 'GRU' },
-      { nome: 'Equipe (exemplo)', origem: 'GRU' },
     ],
   },
 ];
@@ -326,15 +321,14 @@ export async function itensDeConfiguracao(db: Db, acesso: Acesso): Promise<ItemC
   return ITENS_CONFIGURACAO.map((d) => {
     const g = gravados.find((x) => x.chave === d.chave);
     const padrao = d.tipo === 'texto' || d.tipo === 'marcador' || d.tipo === 'numero' || d.tipo === 'bp' ? d.padrao : undefined;
-    const exemplo = d.tipo === 'texto_longo' || d.tipo === 'lista' ? d.exemplo : undefined;
-    const vazio = d.tipo === 'texto_opcional' ? '' : undefined;
+    const vazio = d.tipo === 'texto_opcional' || d.tipo === 'texto_longo' || (d.tipo === 'texto' && d.padrao === undefined) ? '' : d.tipo === 'lista' ? [] : undefined;
     return {
       chave: d.chave,
       secao: d.secao,
       rotulo: d.rotulo,
       tipo: d.tipo,
       definicao: d,
-      valor: g ? g.valor : (padrao ?? exemplo ?? vazio ?? null),
+      valor: g ? g.valor : (padrao ?? vazio ?? null),
       status: g ? g.status : padrao !== undefined || (d.tipo === 'texto_opcional' && d.vazioValido) ? 'preenchido' : 'a_preencher',
       atualizadoEm: g?.atualizadoEm ?? null,
     };
@@ -353,7 +347,7 @@ export async function lerLimitesDeSessao(db: Db): Promise<{ maxOutros: number; m
 }
 
 /**
- * Valor em uso de um item (gravado, ou o padrão/exemplo), para outros módulos (ex.: a ficha de produção).
+ * Valor em uso de um item (gravado, ou o padrão; texto e lista sem padrão voltam vazios), para outros módulos.
  * Sem checagem de permissão: só leitura de textos de configuração, nunca valores financeiros.
  */
 export async function lerConfiguracao(db: Db, chave: string): Promise<unknown> {
@@ -361,9 +355,10 @@ export async function lerConfiguracao(db: Db, chave: string): Promise<unknown> {
   if (d.tipo === 'valor_mensal' || d.tipo === 'percentual' || d.tipo === 'marcador') throw new Error('Item financeiro: use itensDeConfiguracao.');
   const [g] = await db.select().from(configuracao).where(eq(configuracao.chave, chave));
   if (g) return g.valor;
-  if (d.tipo === 'texto' || d.tipo === 'numero' || d.tipo === 'bp') return d.padrao ?? null;
-  if (d.tipo === 'texto_opcional') return '';
-  return d.tipo === 'texto_longo' || d.tipo === 'lista' ? d.exemplo : null;
+  if (d.tipo === 'texto') return d.padrao ?? '';
+  if (d.tipo === 'numero' || d.tipo === 'bp') return d.padrao ?? null;
+  if (d.tipo === 'texto_opcional' || d.tipo === 'texto_longo') return '';
+  return d.tipo === 'lista' ? [] : null;
 }
 
 /** Linhas da lista: tira espaços, descarta linhas vazias, confere opções. */
