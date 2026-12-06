@@ -8,6 +8,7 @@ import {
   criarMeta,
   definirOrcamento,
   editarMeta,
+  juntarCategorias,
   lerPreferencia,
   marcarComemorada,
   moverCategoria,
@@ -111,6 +112,14 @@ export async function restaurarCategoriaAcao(_: Resultado, f: FormData): Promise
 }
 
 /** Botões ↑ ↓: sem mensagem, a lista já mostra a nova ordem. */
+export async function juntarCategoriasAcao(origemId: string, destinoId: string): Promise<Resultado> {
+  return rodar(async () => {
+    const r = await juntarCategorias(db(), await obterAcesso(), origemId, destinoId);
+    revalidar();
+    return `Categorias juntas. ${r.lancamentos} ${r.lancamentos === 1 ? 'lançamento mudou' : 'lançamentos mudaram'} de categoria.`;
+  });
+}
+
 export async function moverCategoriaAcao(f: FormData): Promise<void> {
   await moverCategoria(db(), await obterAcesso(), texto(f, 'id'), texto(f, 'direcao') === 'subir' ? 'subir' : 'descer');
   revalidar();

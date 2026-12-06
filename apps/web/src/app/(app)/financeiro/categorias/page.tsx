@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { tem } from '@djboss/core';
-import { listarCategorias, listarCategoriasRemovidas, nomeDoEscopo } from '@djboss/financeiro';
+import { contarLancamentosPorCategoria, listarCategorias, listarCategoriasRemovidas, nomeDoEscopo } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
@@ -15,9 +15,10 @@ export default async function PaginaCategorias() {
   const acesso = await exigirModulo('financeiro');
   const podeEditar = tem(acesso, 'financeiro', 'editar');
   const escopo = await escopoAtual();
-  const [categorias, removidas] = await Promise.all([
+  const [categorias, removidas, contagem] = await Promise.all([
     listarCategorias(db(), acesso, escopo),
     listarCategoriasRemovidas(db(), acesso, escopo),
+    contarLancamentosPorCategoria(db(), acesso),
   ]);
 
   return (
@@ -49,7 +50,12 @@ export default async function PaginaCategorias() {
                         </div>
                         {podeEditar && <SetasCategoria id={c.id} nome={c.nome} primeira={i === 0} ultima={i === lista.length - 1} />}
                       </div>
-                      {podeEditar && <EditarCategoria id={c.id} nome={c.nome} />}
+                      {podeEditar && <EditarCategoria
+                          id={c.id}
+                          nome={c.nome}
+                          destinos={lista.filter((o) => o.id !== c.id).map((o) => ({ id: o.id, nome: o.nome }))}
+                          lancamentos={contagem[c.id] ?? 0}
+                        />}
                     </li>
                   ))}
                 </ul>

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { tem } from '@djboss/core';
-import { aplicarOrdem, ESCOPOS, garantirCategoriasDoEscopo, lerPreferencia, sincronizarRecorrentes } from '@djboss/financeiro';
+import { aplicarOrdem, atualizarCategoriasPadrao, ESCOPOS, garantirCategoriasDoEscopo, lerPreferencia, sincronizarRecorrentes } from '@djboss/financeiro';
 import { db } from '@/lib/db';
 import { escopoAtual } from '@/lib/escopo';
 import { exigirModulo } from '@/lib/sessao';
@@ -20,6 +20,8 @@ export default async function LayoutFinanceiro({ children }: { children: React.R
   // Caixa que nunca teve categoria (ex.: o PF logo depois de separar PJ e PF) ganha as iniciais.
   if (tem(acesso, 'financeiro', 'editar')) {
     await garantirCategoriasDoEscopo(db(), acesso, escopo).catch((e) => console.error('Falha ao criar categorias iniciais', e));
+    // Instalações antigas recebem uma vez as categorias padrão novas (versão guardada na configuração).
+    await atualizarCategoriasPadrao(db(), acesso).catch((e) => console.error('Falha ao atualizar categorias padrão', e));
   }
   const ordem = aplicarOrdem(CHAVES_ABAS, await lerPreferencia<string[]>(db(), acesso.usuarioId, PREF_ABAS, []));
   const abas = ordem.map((k) => ABAS_FINANCEIRO.find((a) => a.chave === k)!).map(({ href, texto }) => ({ href, texto }));
