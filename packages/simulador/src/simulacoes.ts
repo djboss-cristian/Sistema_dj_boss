@@ -5,7 +5,7 @@
  */
 import { and, desc, eq, or, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { cliente, modeloOutros, rotaSalva, simulacao, usuario } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, tem, type Acesso } from '@djboss/core';
 import { contextoDeMargem } from '@djboss/eventos';
@@ -30,7 +30,7 @@ function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
 /** Cliente da simulação precisa estar na carteira de quem simula (o administrador vê todas). */
 async function conferirCliente(db: Db, a: Acesso, clienteId: string | null) {
   if (!clienteId) return null;
-  const [c] = await db.select({ nome: cliente.nome, carteira: cliente.carteiraVendedorId }).from(cliente).where(eq(cliente.id, clienteId));
+  const [c] = await db.select({ nome: cliente.nome, carteira: cliente.carteiraVendedorId }).from(cliente).where(and(eq(cliente.id, clienteId), vivo(cliente)));
   if (!c) throw new Error('Cliente não encontrado.');
   if (!ehAdministrador(a) && !veAnaliseInterna(a) && c.carteira !== a.usuarioId) throw new AcessoNegado('Este cliente não está na sua carteira.');
   return c.nome;

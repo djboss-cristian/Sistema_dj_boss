@@ -5,7 +5,7 @@
  */
 import { and, asc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { cliente, comissaoVenda, comissaoVendedor, evento, lancamento } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, exigir, type Acesso } from '@djboss/core';
 import { menosMeses } from './localizacao';
@@ -87,7 +87,7 @@ export async function ajustarComissaoDaVenda(db: Db, a: Acesso, eventoId: string
     .select({ id: evento.id, status: evento.status })
     .from(evento)
     .leftJoin(cliente, eq(cliente.id, evento.clienteId))
-    .where(and(eq(evento.id, eventoId), ehAdministrador(a) ? undefined : daMinhaCarteira(a.usuarioId)));
+    .where(and(eq(evento.id, eventoId), vivo(evento), ehAdministrador(a) ? undefined : daMinhaCarteira(a.usuarioId)));
   if (!r) throw new AcessoNegado('Esta venda não está na sua carteira.');
   if (r.status !== 'verde') throw new Error('Só shows confirmados têm comissão.');
   const regra = validarRegra(dados);
@@ -149,6 +149,7 @@ export async function vendasDaCarteira(db: Db, a: Acesso, desde: string | null):
         daMinhaCarteira(a.usuarioId),
         eq(evento.status, 'verde'),
         eq(evento.semFinanceiro, false),
+        vivo(evento),
         desde ? gte(evento.data, desde) : undefined,
       ),
     )
@@ -168,6 +169,7 @@ export async function vendasDaCarteira(db: Db, a: Acesso, desde: string | null):
           inArray(lancamento.eventoId, linhas.map((l) => l.e.id)),
           eq(lancamento.origemEvento, 'cache'),
           sql`${lancamento.status} <> 'cancelado'`,
+          vivo(lancamento),
         ),
       )
       .groupBy(lancamento.eventoId);

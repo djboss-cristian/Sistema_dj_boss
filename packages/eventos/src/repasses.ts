@@ -1,6 +1,6 @@
 import { and, asc, between, desc, eq, gt, gte, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { caixa, conta, evento, lancamento, repasse, transacaoBancaria } from '@djboss/db/schema';
 import { executarComo, exigir, tem, type Acesso } from '@djboss/core';
 import { somarDias, validar } from '@djboss/financeiro';
@@ -34,7 +34,7 @@ export async function quartasDeRepasse(db: Db, a: Acesso): Promise<QuartaDeRepas
     .select({ l: lancamento, e: evento })
     .from(lancamento)
     .innerJoin(evento, eq(evento.id, lancamento.eventoId))
-    .where(and(isNotNull(lancamento.origemEvento), eq(lancamento.status, 'previsto')))
+    .where(and(isNotNull(lancamento.origemEvento), eq(lancamento.status, 'previsto'), vivo(lancamento), vivo(evento)))
     .orderBy(asc(lancamento.vencimento), asc(evento.data), asc(evento.inicio), asc(lancamento.parcelaNumero));
 
   const shows = new Map<string, ShowDoRepasse & { quarta: string }>();
@@ -128,11 +128,11 @@ export async function registrarRepasse(
     }
 
     const ids = [...new Set(d.eventoIds)];
-    const eventos = await tx.select().from(evento).where(inArray(evento.id, ids));
+    const eventos = await tx.select().from(evento).where(and(inArray(evento.id, ids), vivo(evento)));
     const ls = await tx
       .select()
       .from(lancamento)
-      .where(and(inArray(lancamento.eventoId, ids), isNotNull(lancamento.origemEvento), ne(lancamento.status, 'cancelado')));
+      .where(and(inArray(lancamento.eventoId, ids), isNotNull(lancamento.origemEvento), ne(lancamento.status, 'cancelado'), vivo(lancamento)));
 
     let esperado = 0;
     const pagar: string[] = [];
@@ -284,7 +284,7 @@ export async function listarRepasses(db: Db, a: Acesso): Promise<LinhaRepasse[]>
     .select({ repasseId: lancamento.repasseId, e: evento })
     .from(lancamento)
     .innerJoin(evento, eq(evento.id, lancamento.eventoId))
-    .where(and(inArray(lancamento.repasseId, rs.map((r) => r.id)), eq(lancamento.origemEvento, 'cache')));
+    .where(and(inArray(lancamento.repasseId, rs.map((r) => r.id)), eq(lancamento.origemEvento, 'cache'), vivo(lancamento), vivo(evento)));
   return rs.map((r) => ({
     id: r.id,
     quarta: r.quarta,

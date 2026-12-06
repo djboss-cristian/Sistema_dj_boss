@@ -4,7 +4,7 @@
  * Só o nome da cidade e a UF saem do sistema; nenhum dado de cliente. Distância em linha reta.
  */
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { cidadeLocal, cliente } from '@djboss/db/schema';
 import { ehAdministrador, executarComo, exigir, type Acesso } from '@djboss/core';
 import type { Buscar } from './cnpj';
@@ -115,7 +115,7 @@ export async function localizarPendentes(
   const cidades = await db
     .selectDistinct({ cidade: cliente.cidade, uf: cliente.uf })
     .from(cliente)
-    .where(and(isNotNull(cliente.cidade), ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId)));
+    .where(and(isNotNull(cliente.cidade), vivo(cliente), ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId)));
   const guardadas = new Set((await db.select({ chave: cidadeLocal.chave }).from(cidadeLocal)).map((c) => c.chave));
   const vistas = new Set<string>();
   const pendentes = cidades.filter((c) => {
@@ -159,7 +159,7 @@ export async function situacaoDasCidades(
   const linhas = await db
     .select({ cidade: cliente.cidade, uf: cliente.uf, clientes: sql<number>`count(*)::int` })
     .from(cliente)
-    .where(and(isNotNull(cliente.cidade), ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId)))
+    .where(and(isNotNull(cliente.cidade), vivo(cliente), ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId)))
     .groupBy(cliente.cidade, cliente.uf);
   const locais = new Map((await db.select({ chave: cidadeLocal.chave, origem: cidadeLocal.origem }).from(cidadeLocal)).map((l) => [l.chave, l.origem]));
   // Mesma cidade escrita com e sem acento vira uma linha só.

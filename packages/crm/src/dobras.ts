@@ -4,7 +4,7 @@
  * (cachê de referência = último cachê confirmado da casa; custo extra = ida e volta em linha reta).
  */
 import { and, desc, eq, gte, inArray, isNotNull, ne } from 'drizzle-orm';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { cidadeLocal, cliente, evento } from '@djboss/db/schema';
 import { ehAdministrador, exigir, tem, type Acesso } from '@djboss/core';
 import { contextoDeMargem, type ClasseMargem } from '@djboss/eventos';
@@ -49,7 +49,7 @@ export async function showsParaDobra(db: Db, a: Acesso, hoje: string) {
   return db
     .select({ id: evento.id, nome: evento.nome, data: evento.data, cidade: evento.cidade, uf: evento.uf })
     .from(evento)
-    .where(and(eq(evento.status, 'verde'), gte(evento.data, hoje)))
+    .where(and(eq(evento.status, 'verde'), vivo(evento), gte(evento.data, hoje)))
     .orderBy(evento.data)
     .limit(100);
 }
@@ -63,7 +63,7 @@ export async function buscarDobras(
   exigir(a, 'crm', 'ver');
   if (!Number.isInteger(o.raioKm) || o.raioKm < 10 || o.raioKm > 2000) throw new Error('Raio: de 10 a 2.000 km.');
   if (!Number.isInteger(o.semShowMeses) || o.semShowMeses < 0 || o.semShowMeses > 120) throw new Error('Sem show há: de 0 a 120 meses.');
-  const [show] = await db.select().from(evento).where(eq(evento.id, eventoId));
+  const [show] = await db.select().from(evento).where(and(eq(evento.id, eventoId), vivo(evento)));
   if (!show) throw new Error('Show não encontrado.');
   if (show.status !== 'verde') throw new Error('A busca de dobra parte de um show confirmado.');
   const dia = diaDaSemana(show.data);
@@ -74,7 +74,7 @@ export async function buscarDobras(
   const candidatas = await db
     .select({ id: cliente.id, nome: cliente.nome, cidade: cliente.cidade, uf: cliente.uf, dias: cliente.diasFuncionamento })
     .from(cliente)
-    .where(and(ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId), show.clienteId ? ne(cliente.id, show.clienteId) : undefined))
+    .where(and(vivo(cliente), ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId), show.clienteId ? ne(cliente.id, show.clienteId) : undefined))
     .limit(5000);
   const abertas = candidatas.filter((c) => c.dias.length === 0 || c.dias.includes(dia));
   const ids = abertas.map((c) => c.id);
@@ -84,7 +84,7 @@ export async function buscarDobras(
     ? await db
         .select({ clienteId: evento.clienteId, data: evento.data, status: evento.status, cache: evento.cacheCentavos })
         .from(evento)
-        .where(and(inArray(evento.clienteId, ids), ne(evento.status, 'cinza'), isNotNull(evento.clienteId)))
+        .where(and(inArray(evento.clienteId, ids), ne(evento.status, 'cinza'), vivo(evento), isNotNull(evento.clienteId)))
         .orderBy(desc(evento.data))
     : [];
   const desde = o.semShowMeses > 0 ? menosMeses(o.hoje, o.semShowMeses) : null;

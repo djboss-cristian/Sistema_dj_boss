@@ -3,7 +3,7 @@
  * Quem tem Financeiro vê todos; o vendedor vê só os clientes da própria carteira.
  */
 import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { cliente, evento } from '@djboss/db/schema';
 import { AcessoNegado, tem, type Acesso } from '@djboss/core';
 
@@ -23,7 +23,7 @@ export interface LinhaCache {
 export async function tabelaDeCaches(db: Db, a: Acesso, f: { termo?: string; cidade?: string }): Promise<LinhaCache[]> {
   const todos = tem(a, 'financeiro', 'ver');
   if (!todos && !tem(a, 'crm', 'ver')) throw new AcessoNegado();
-  const condicoes: (SQL | undefined)[] = [eq(evento.status, 'verde'), sql`${evento.cacheCentavos} is not null`];
+  const condicoes: (SQL | undefined)[] = [eq(evento.status, 'verde'), vivo(evento), sql`${evento.cacheCentavos} is not null`];
   // Vendedor: só shows ligados a clientes da carteira dele (show sem cliente não tem dono de carteira).
   if (!todos) condicoes.push(eq(cliente.carteiraVendedorId, a.usuarioId));
   if (f.cidade?.trim()) condicoes.push(sql`lower(${evento.cidade}) = lower(${f.cidade.trim()})`);

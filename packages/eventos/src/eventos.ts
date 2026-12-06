@@ -1,6 +1,6 @@
 import { and, asc, eq, exists, gte, ilike, inArray, isNotNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { caixa, categoria, deslocamento, evento, eventoEquipe, eventoParcela, lancamento, subcategoria, usuario } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, exigir, tem, type Acesso } from '@djboss/core';
 import { mesDe, somarDias, validar } from '@djboss/financeiro';
@@ -68,7 +68,7 @@ async function carregarVisivel(db: Db, a: Acesso, id: string): Promise<Evento> {
   const [e] = await db
     .select()
     .from(evento)
-    .where(and(eq(evento.id, id), filtroVisivel(a)));
+    .where(and(eq(evento.id, id), vivo(evento), filtroVisivel(a)));
   if (!e) throw new Error('Show não encontrado.');
   return e;
 }
@@ -171,7 +171,7 @@ export async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Pr
   const atuais = await tx
     .select()
     .from(lancamento)
-    .where(and(eq(lancamento.eventoId, e.id), isNotNull(lancamento.origemEvento), ne(lancamento.status, 'cancelado')));
+    .where(and(eq(lancamento.eventoId, e.id), isNotNull(lancamento.origemEvento), ne(lancamento.status, 'cancelado'), vivo(lancamento)));
   // Recebido de verdade (repasse ou baixa): trava. O recebido antes do controle pode ser refeito.
   const travado = (l: (typeof atuais)[number]) => l.status === 'pago' && !l.antesDoControle;
 
@@ -446,7 +446,7 @@ export async function atualizarEventoImportado(
   id: string,
   mudancas: EdicaoEvento & { systemOneId?: string | null },
 ): Promise<void> {
-  const [atual] = await tx.select().from(evento).where(eq(evento.id, id));
+  const [atual] = await tx.select().from(evento).where(and(eq(evento.id, id), vivo(evento)));
   if (!atual) throw new Error('Show não encontrado.');
   const { systemOneId, ...resto } = mudancas;
   const d = validar(esquemaEdicao, resto);
@@ -693,7 +693,7 @@ export interface EventoNaAgenda {
 
 export async function listarEventos(db: Db, a: Acesso, f: FiltrosAgenda): Promise<EventoNaAgenda[]> {
   exigirAgenda(a);
-  const condicoes: (SQL | undefined)[] = [gte(evento.data, f.de), lte(evento.data, f.ate), filtroVisivel(a)];
+  const condicoes: (SQL | undefined)[] = [gte(evento.data, f.de), lte(evento.data, f.ate), vivo(evento), filtroVisivel(a)];
   if (f.status) condicoes.push(eq(evento.status, f.status));
   if (f.cidade?.trim()) condicoes.push(ilike(evento.cidade, `%${f.cidade.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`));
   if (f.pessoaId) {
@@ -800,7 +800,7 @@ export async function obterEvento(db: Db, a: Acesso, id: string): Promise<Evento
     const ls = await db
       .select()
       .from(lancamento)
-      .where(eq(lancamento.eventoId, id))
+      .where(and(eq(lancamento.eventoId, id), vivo(lancamento)))
       .orderBy(asc(lancamento.criadoEm));
     financeiro = {
       comissaoCentavos: e.cacheCentavos == null ? null : comissaoCentavos(e.cacheCentavos, e.comissaoBp),
@@ -850,7 +850,7 @@ export async function showsParaLancamento(db: Db, a: Acesso, hoje: string): Prom
   const linhas = await db
     .select()
     .from(evento)
-    .where(and(ne(evento.status, 'cinza'), gte(evento.data, somarDias(hoje, -120)), lte(evento.data, somarDias(hoje, 180))))
+    .where(and(ne(evento.status, 'cinza'), vivo(evento), gte(evento.data, somarDias(hoje, -120)), lte(evento.data, somarDias(hoje, 180))))
     .orderBy(asc(evento.data));
   return linhas.map((e) => ({ id: e.id, rotulo: rotuloEvento(e) }));
 }

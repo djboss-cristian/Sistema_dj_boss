@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, gte, inArray, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import {
   configuracao,
   evento,
@@ -67,7 +67,7 @@ interface Permissao {
  * vendedor só nos shows que fechou, para consulta. Edita: Produção (editar) nos shows que vê.
  */
 async function permissao(db: Db, a: Acesso, eventoId: string): Promise<Permissao> {
-  const [e] = await db.select().from(evento).where(eq(evento.id, eventoId));
+  const [e] = await db.select().from(evento).where(and(eq(evento.id, eventoId), vivo(evento)));
   if (!e) throw new Error('Show não encontrado.');
   const naEquipe = await escalado(db, a, eventoId);
   const producao = tem(a, 'producao', 'ver') && (ehAdministrador(a) || naEquipe);
@@ -715,7 +715,7 @@ export async function pdfPorToken(db: Db, token: string, agora = new Date()): Pr
     .from(fichaDocumento)
     .innerJoin(ficha, eq(ficha.id, fichaDocumento.fichaId))
     .innerJoin(evento, eq(evento.id, ficha.eventoId))
-    .where(eq(fichaDocumento.token, token));
+    .where(and(eq(fichaDocumento.token, token), vivo(evento)));
   if (!d || d.revogadoEm || d.expiraEm <= agora) return null;
   const nome = `${d.data.slice(8, 10)}-${d.data.slice(5, 7)} ${d.nome}`.replace(/[^\p{L}\p{N} ._-]/gu, '').trim();
   return { caminho: d.caminho, nomeArquivo: `Ficha ${nome} v${d.versao}.pdf` };
@@ -744,7 +744,7 @@ export async function listarQuadro(db: Db, a: Acesso, hoje: string): Promise<Car
   const shows = await db
     .select()
     .from(evento)
-    .where(and(gte(evento.data, hoje), ne(evento.status, 'cinza')))
+    .where(and(gte(evento.data, hoje), ne(evento.status, 'cinza'), vivo(evento)))
     .orderBy(asc(evento.data), asc(evento.inicio));
   const visiveis = [];
   for (const e of shows) {

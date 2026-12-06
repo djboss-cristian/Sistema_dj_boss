@@ -127,7 +127,7 @@ export async function sobraMediaDoPj(db: Db, a: Acesso, hoje: string): Promise<{
     sql`select to_char(case when l.cartao_id is not null then coalesce(l.data_compra, l.vencimento) else l.data_pagamento end, 'YYYY-MM-01') as mes,
                sum(case when l.tipo = 'receita' then l.valor_centavos else -l.valor_centavos end) as resultado
         from lancamento l
-        where l.tipo in ('receita', 'despesa') and l.status <> 'cancelado' and l.valor_centavos is not null
+        where l.tipo in ('receita', 'despesa') and l.status <> 'cancelado' and l.apagado_em is null and l.valor_centavos is not null
           and not l.antes_do_controle
           and (l.status = 'pago' or l.cartao_id is not null)
           and (case when l.cartao_id is not null then coalesce(l.data_compra, l.vencimento) else l.data_pagamento end) between ${meses[0]!} and ${ultimoDiaDoMes(ultimo)}

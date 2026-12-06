@@ -4,7 +4,7 @@
  */
 import { and, asc, desc, eq, gte, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { cliente, hold, negociacao, negociacaoHistorico, usuario } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, exigir, tem, type Acesso } from '@djboss/core';
 import { lerConfiguracao } from '@djboss/financeiro';
@@ -77,6 +77,7 @@ export async function negociacaoDaCarteira(db: Db, a: Acesso, id: string) {
     .innerJoin(cliente, eq(cliente.id, negociacao.clienteId))
     .where(eq(negociacao.id, id));
   if (!r || !daCarteira(a, { carteiraVendedorId: r.carteira })) throw new AcessoNegado('Esta negociação não está na sua carteira.');
+  if (r.n.apagadoEm) throw new Error('Esta negociação está na lixeira.');
   return r.n;
 }
 
@@ -187,7 +188,7 @@ export async function listarFunil(db: Db, a: Acesso, opcoes: { agora?: Date } = 
     .from(negociacao)
     .innerJoin(cliente, eq(cliente.id, negociacao.clienteId))
     .innerJoin(usuario, eq(usuario.id, cliente.carteiraVendedorId))
-    .where(and(filtroCarteira(a), or(inArray(negociacao.etapa, ETAPAS_ABERTAS), gte(negociacao.etapaDesde, corte))))
+    .where(and(vivo(negociacao), filtroCarteira(a), or(inArray(negociacao.etapa, ETAPAS_ABERTAS), gte(negociacao.etapaDesde, corte))))
     .orderBy(asc(negociacao.etapaDesde))
     .limit(1000);
   const ids = linhas.map((l) => l.n.id);
@@ -262,7 +263,7 @@ export async function negociacoesDoCliente(db: Db, a: Acesso, clienteId: string)
   return db
     .select({ id: negociacao.id, titulo: negociacao.titulo, etapa: negociacao.etapa, etapaDesde: negociacao.etapaDesde, dataDesejada: negociacao.dataDesejada })
     .from(negociacao)
-    .where(eq(negociacao.clienteId, clienteId))
+    .where(and(eq(negociacao.clienteId, clienteId), vivo(negociacao)))
     .orderBy(desc(negociacao.criadoEm));
 }
 
@@ -330,7 +331,7 @@ export async function alertasDoCrm(db: Db, a: Acesso, opcoes: { hoje: string; ag
     .from(hold)
     .innerJoin(negociacao, eq(negociacao.id, hold.negociacaoId))
     .innerJoin(cliente, eq(cliente.id, negociacao.clienteId))
-    .where(and(filtroCarteira(a), eq(hold.situacao, 'ativo'), lte(hold.validade, limite), gte(hold.data, opcoes.hoje)))
+    .where(and(vivo(negociacao), filtroCarteira(a), eq(hold.situacao, 'ativo'), lte(hold.validade, limite), gte(hold.data, opcoes.hoje)))
     .orderBy(asc(hold.validade));
 
   const diasParado = await diasParaParado(db);
@@ -339,7 +340,7 @@ export async function alertasDoCrm(db: Db, a: Acesso, opcoes: { hoje: string; ag
     .select({ n: negociacao, clienteNome: cliente.nome })
     .from(negociacao)
     .innerJoin(cliente, eq(cliente.id, negociacao.clienteId))
-    .where(and(filtroCarteira(a), inArray(negociacao.etapa, ETAPAS_ABERTAS), lte(negociacao.ultimaAtividadeEm, corte)))
+    .where(and(vivo(negociacao), filtroCarteira(a), inArray(negociacao.etapa, ETAPAS_ABERTAS), lte(negociacao.ultimaAtividadeEm, corte)))
     .orderBy(asc(negociacao.ultimaAtividadeEm))
     .limit(50);
 

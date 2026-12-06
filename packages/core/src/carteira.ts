@@ -1,5 +1,5 @@
 import { and, eq, ilike, type SQL } from 'drizzle-orm';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { cliente, transferenciaCarteira, usuario } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, exigir, exigirAdministrador, type Acesso } from './acesso';
 
@@ -12,7 +12,7 @@ function filtroCarteira(acesso: Acesso): SQL | undefined {
 
 export async function listarClientes(db: Db, acesso: Acesso): Promise<Cliente[]> {
   exigir(acesso, 'crm', 'ver');
-  return db.select().from(cliente).where(filtroCarteira(acesso)).orderBy(cliente.nome);
+  return db.select().from(cliente).where(and(vivo(cliente), filtroCarteira(acesso))).orderBy(cliente.nome);
 }
 
 export async function buscarClientes(db: Db, acesso: Acesso, termo: string): Promise<Cliente[]> {
@@ -21,14 +21,14 @@ export async function buscarClientes(db: Db, acesso: Acesso, termo: string): Pro
   return db
     .select()
     .from(cliente)
-    .where(and(filtroCarteira(acesso), ilike(cliente.nome, padrao)))
+    .where(and(vivo(cliente), filtroCarteira(acesso), ilike(cliente.nome, padrao)))
     .orderBy(cliente.nome);
 }
 
 /** Devolve null se o cliente não existe ou não é da carteira de quem pede. */
 export async function obterCliente(db: Db, acesso: Acesso, id: string): Promise<Cliente | null> {
   exigir(acesso, 'crm', 'ver');
-  const [c] = await db.select().from(cliente).where(and(eq(cliente.id, id), filtroCarteira(acesso)));
+  const [c] = await db.select().from(cliente).where(and(eq(cliente.id, id), vivo(cliente), filtroCarteira(acesso)));
   return c ?? null;
 }
 
@@ -56,7 +56,7 @@ export async function transferirCliente(
   if (!motivo.trim()) throw new Error('Informe o motivo da transferência.');
 
   await executarComo(db, acesso.usuarioId, async (tx) => {
-    const [c] = await tx.select().from(cliente).where(eq(cliente.id, clienteId));
+    const [c] = await tx.select().from(cliente).where(and(eq(cliente.id, clienteId), vivo(cliente)));
     if (!c) throw new Error('Cliente não encontrado.');
     const [destino] = await tx.select().from(usuario).where(eq(usuario.id, paraVendedorId));
     if (!destino?.ativo) throw new AcessoNegado('O vendedor de destino não está ativo.');

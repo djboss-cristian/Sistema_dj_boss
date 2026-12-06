@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { and, asc, count, eq, gte } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { cliente, clienteContato, envioPublico, negociacao, negociacaoHistorico, usuario } from '@djboss/db/schema';
 import { executarComo, normalizarTelefone } from '@djboss/core';
 
@@ -111,7 +111,8 @@ export async function receberLead(db: Db, dados: DadosLead, opcoes: { chave: str
     const [existente] = await tx
       .select({ clienteId: clienteContato.clienteId })
       .from(clienteContato)
-      .where(and(eq(clienteContato.whatsapp, d.whatsapp), eq(clienteContato.removido, false)))
+      .innerJoin(cliente, eq(cliente.id, clienteContato.clienteId))
+      .where(and(eq(clienteContato.whatsapp, d.whatsapp), eq(clienteContato.removido, false), vivo(cliente)))
       .limit(1);
     let clienteId = existente?.clienteId;
     if (!clienteId) {

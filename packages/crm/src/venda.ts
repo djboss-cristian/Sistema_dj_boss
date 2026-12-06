@@ -4,7 +4,7 @@
  */
 import { and, asc, desc, eq, gt, inArray, isNotNull, lt, lte, ne, notExists, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { cliente, contrato, evento, eventoParcela, hold, modeloContrato, negociacao, negociacaoHistorico, posVenda, usuario } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, exigir, tem, type Acesso } from '@djboss/core';
 import { esquemaParcelas, inserirEventoDeVenda, type ParcelaDoShow } from '@djboss/eventos';
@@ -30,7 +30,7 @@ async function showDaCarteira(db: Db, a: Acesso, eventoId: string) {
     .select({ e: evento, carteira: cliente.carteiraVendedorId, c: cliente })
     .from(evento)
     .leftJoin(cliente, eq(cliente.id, evento.clienteId))
-    .where(eq(evento.id, eventoId));
+    .where(and(eq(evento.id, eventoId), vivo(evento)));
   if (!r) throw new Error('Show não encontrado.');
   const permitido = ehAdministrador(a) || (r.carteira ? daCarteira(a, { carteiraVendedorId: r.carteira }) : r.e.vendedorId === a.usuarioId);
   if (!permitido) throw new AcessoNegado('Este show não está na sua carteira.');
@@ -73,7 +73,11 @@ export async function fecharVenda(db: Db, a: Acesso, negociacaoId: string, dados
     // Trava a negociação: o segundo clique espera o primeiro terminar e encontra o show pronto.
     const [n] = await tx.select().from(negociacao).where(eq(negociacao.id, negociacaoId)).for('update');
     if (!n) throw new Error('Negociação não encontrada.');
-    if (n.eventoId) return { eventoId: n.eventoId, criado: false };
+    if (n.eventoId) {
+      const [show] = await tx.select({ apagadoEm: evento.apagadoEm }).from(evento).where(eq(evento.id, n.eventoId));
+      if (show?.apagadoEm) throw new Error('O show desta venda está na lixeira. Restaure o show antes.');
+      return { eventoId: n.eventoId, criado: false };
+    }
     if (n.etapa === 'perdido') throw new Error('Esta negociação está perdida. Volte para uma etapa aberta antes de fechar a venda.');
     const d = validar(esquemaVenda, dados);
     const [c] = await tx.select().from(cliente).where(eq(cliente.id, n.clienteId));
@@ -216,7 +220,7 @@ export async function registrarContrato(
       .from(contrato)
       .where(eq(contrato.eventoId, e.id));
     const versao = (m?.max ?? 0) + 1;
-    const [n] = await tx.select({ id: negociacao.id }).from(negociacao).where(eq(negociacao.eventoId, e.id));
+    const [n] = await tx.select({ id: negociacao.id }).from(negociacao).where(and(eq(negociacao.eventoId, e.id), vivo(negociacao)));
     const nomeArquivo = `Contrato - ${e.nome.replace(/[\\/:*?"<>|]/g, '-')} - ${dataBr(e.data).replace(/\//g, '-')} - v${versao}.docx`;
     const [r] = await tx
       .insert(contrato)
@@ -252,7 +256,7 @@ async function listarContratos(db: Db, filtro: ReturnType<typeof eq>): Promise<C
     .from(contrato)
     .innerJoin(evento, eq(evento.id, contrato.eventoId))
     .innerJoin(usuario, eq(usuario.id, contrato.geradoPor))
-    .where(filtro)
+    .where(and(filtro, vivo(evento)))
     .orderBy(desc(evento.data), desc(contrato.versao));
   return linhas.map(({ k, showNome, showData, geradoPor }) => ({
     id: k.id,
@@ -342,7 +346,7 @@ export async function registrarPosVenda(
     const shows = await db
       .select({ data: evento.data })
       .from(evento)
-      .where(and(eq(evento.clienteId, e.clienteId), eq(evento.status, 'verde'), lte(evento.data, e.data)));
+      .where(and(eq(evento.clienteId, e.clienteId), eq(evento.status, 'verde'), vivo(evento), lte(evento.data, e.data)));
     proxima = sugerirProximaData(
       shows.map((s) => s.data),
       hoje,
@@ -378,6 +382,7 @@ export async function posVendaPendentes(db: Db, a: Acesso, hoje: string): Promis
       and(
         ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId),
         eq(evento.status, 'verde'),
+        vivo(evento),
         lt(evento.data, hoje),
         gt(evento.data, somarDias(hoje, -DIAS_LEMBRETE_POS_VENDA - 1)),
         notExists(db.select({ x: sql`1` }).from(posVenda).where(eq(posVenda.eventoId, evento.id))),
@@ -413,7 +418,7 @@ export async function posVendasDoCliente(db: Db, a: Acesso, clienteId: string) {
     .select({ id: posVenda.id, eventoId: posVenda.eventoId, showNome: evento.nome, showData: evento.data, nota: posVenda.nota, feedback: posVenda.feedback, proximaDataSugerida: posVenda.proximaDataSugerida })
     .from(posVenda)
     .innerJoin(evento, eq(evento.id, posVenda.eventoId))
-    .where(eq(posVenda.clienteId, clienteId))
+    .where(and(eq(posVenda.clienteId, clienteId), vivo(evento)))
     .orderBy(desc(evento.data));
 }
 
@@ -444,17 +449,17 @@ export async function clientesParaReativar(db: Db, a: Acesso, hoje: string, mese
   const clientes = await db
     .select()
     .from(cliente)
-    .where(ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId));
+    .where(and(vivo(cliente), ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId)));
   if (!clientes.length) return [];
   const ids = clientes.map((c) => c.id);
   const shows = await db
     .select({ clienteId: evento.clienteId, data: evento.data })
     .from(evento)
-    .where(and(inArray(evento.clienteId, ids), ne(evento.status, 'cinza')));
+    .where(and(inArray(evento.clienteId, ids), ne(evento.status, 'cinza'), vivo(evento)));
   const negs = await db
     .select({ clienteId: negociacao.clienteId, em: negociacao.ultimaAtividadeEm })
     .from(negociacao)
-    .where(inArray(negociacao.clienteId, ids));
+    .where(and(inArray(negociacao.clienteId, ids), vivo(negociacao)));
 
   const corte = menosMeses(hoje, meses);
   const lista: ClienteParaReativar[] = [];
@@ -533,13 +538,13 @@ export async function parceriasDaCarteira(db: Db, a: Acesso, hoje: string): Prom
   const casas = await db
     .select()
     .from(cliente)
-    .where(and(eq(cliente.parceria, true), ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId)))
+    .where(and(eq(cliente.parceria, true), vivo(cliente), ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId)))
     .orderBy(asc(cliente.nome));
   if (!casas.length) return [];
   const shows = await db
     .select({ clienteId: evento.clienteId, data: evento.data })
     .from(evento)
-    .where(and(inArray(evento.clienteId, casas.map((c) => c.id)), ne(evento.status, 'cinza'), isNotNull(evento.clienteId)));
+    .where(and(inArray(evento.clienteId, casas.map((c) => c.id)), ne(evento.status, 'cinza'), vivo(evento), isNotNull(evento.clienteId)));
   return casas.map((c) => ({
     clienteId: c.id,
     nome: c.nome,

@@ -1,6 +1,6 @@
 import { aliasedTable, and, asc, desc, eq, inArray, like, ne, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import {
   anexo,
   caixa,
@@ -110,7 +110,7 @@ async function pagamentoDaFatura(tx: Db, faturaId: string) {
   const [p] = await tx
     .select()
     .from(lancamento)
-    .where(and(eq(lancamento.faturaPagaId, faturaId), ne(lancamento.status, 'cancelado')));
+    .where(and(eq(lancamento.faturaPagaId, faturaId), ne(lancamento.status, 'cancelado'), vivo(lancamento)));
   return p;
 }
 
@@ -185,7 +185,7 @@ export async function criarLancamento(
         if (!ct || ct.caixaId !== d.caixaId) throw new Error('A conta escolhida é de outro caixa.');
       }
       if (d.eventoId) {
-        const [ev] = await tx.select({ id: evento.id }).from(evento).where(eq(evento.id, d.eventoId));
+        const [ev] = await tx.select({ id: evento.id }).from(evento).where(and(eq(evento.id, d.eventoId), vivo(evento)));
         if (!ev) throw new Error('Show não encontrado.');
       }
 
@@ -342,7 +342,7 @@ export async function criarTransferencia(
 }
 
 async function carregar(tx: Db, id: string): Promise<Lancamento> {
-  const [l] = await tx.select().from(lancamento).where(eq(lancamento.id, id));
+  const [l] = await tx.select().from(lancamento).where(and(eq(lancamento.id, id), vivo(lancamento)));
   if (!l) throw new Error('Lançamento não encontrado.');
   return l;
 }
@@ -451,12 +451,12 @@ export async function cancelarLancamento(db: Db, acesso: Acesso, id: string, mot
     await tx
       .update(lancamento)
       .set({ status: 'cancelado', motivoCancelamento: `Parcela de origem cancelada: ${m}`, canceladoEm: new Date(), canceladoPor: acesso.usuarioId })
-      .where(and(eq(lancamento.ajusteDeId, id), ne(lancamento.status, 'cancelado')));
+      .where(and(eq(lancamento.ajusteDeId, id), ne(lancamento.status, 'cancelado'), vivo(lancamento)));
     if (l.tipo === 'pagamento_fatura' && l.faturaPagaId) {
       await tx
         .update(lancamento)
         .set({ status: 'previsto', dataPagamento: null, atualizadoPor: acesso.usuarioId, atualizadoEm: new Date() })
-        .where(and(eq(lancamento.faturaId, l.faturaPagaId), eq(lancamento.status, 'pago')));
+        .where(and(eq(lancamento.faturaId, l.faturaPagaId), eq(lancamento.status, 'pago'), vivo(lancamento)));
     }
   });
 }
@@ -488,13 +488,13 @@ export async function faturasDoCartao(db: Db, acesso: Acesso, cartaoId: string):
       mesReferencia: fatura.mesReferencia,
       fechamento: fatura.fechamento,
       vencimento: fatura.vencimento,
-      totalCentavos: sql<number>`coalesce((select sum(c.valor_centavos) from lancamento c where c.fatura_id = ${fatura.id} and c.status <> 'cancelado'), 0)`.mapWith(Number),
-      quantidadeCompras: sql<number>`(select count(*) from lancamento c where c.fatura_id = ${fatura.id} and c.status <> 'cancelado')`.mapWith(Number),
+      totalCentavos: sql<number>`coalesce((select sum(c.valor_centavos) from lancamento c where c.fatura_id = ${fatura.id} and c.status <> 'cancelado' and c.apagado_em is null), 0)`.mapWith(Number),
+      quantidadeCompras: sql<number>`(select count(*) from lancamento c where c.fatura_id = ${fatura.id} and c.status <> 'cancelado' and c.apagado_em is null)`.mapWith(Number),
       pagamentoId: pagamento.id,
       dataPagamento: pagamento.dataPagamento,
     })
     .from(fatura)
-    .leftJoin(pagamento, and(eq(pagamento.faturaPagaId, fatura.id), ne(pagamento.status, 'cancelado')))
+    .leftJoin(pagamento, and(eq(pagamento.faturaPagaId, fatura.id), ne(pagamento.status, 'cancelado'), vivo(pagamento)))
     .where(eq(fatura.cartaoId, cartaoId))
     .orderBy(desc(fatura.mesReferencia));
   return linhas.map((f) => ({ ...f, paga: f.pagamentoId != null }));
@@ -525,7 +525,7 @@ export async function pagarFatura(db: Db, acesso: Acesso, dados: z.input<typeof 
       const [{ total }] = (await tx
         .select({ total: sql<number>`coalesce(sum(${lancamento.valorCentavos}), 0)`.mapWith(Number) })
         .from(lancamento)
-        .where(and(eq(lancamento.faturaId, f.id), ne(lancamento.status, 'cancelado')))) as [{ total: number }];
+        .where(and(eq(lancamento.faturaId, f.id), ne(lancamento.status, 'cancelado'), vivo(lancamento)))) as [{ total: number }];
       if (total <= 0) throw new Error('A fatura não tem compras para pagar.');
       const [p] = await tx
         .insert(lancamento)
@@ -548,7 +548,7 @@ export async function pagarFatura(db: Db, acesso: Acesso, dados: z.input<typeof 
       await tx
         .update(lancamento)
         .set({ status: 'pago', dataPagamento: d.dataPagamento, atualizadoPor: acesso.usuarioId, atualizadoEm: new Date() })
-        .where(and(eq(lancamento.faturaId, f.id), eq(lancamento.status, 'previsto')));
+        .where(and(eq(lancamento.faturaId, f.id), eq(lancamento.status, 'previsto'), vivo(lancamento)));
       return p!.id;
     });
   } catch (e) {
@@ -637,7 +637,7 @@ export async function obterLancamento(db: Db, acesso: Acesso, id: string, hoje =
   const ajustes = await db
     .select()
     .from(lancamento)
-    .where(and(eq(lancamento.ajusteDeId, id), ne(lancamento.status, 'cancelado')))
+    .where(and(eq(lancamento.ajusteDeId, id), ne(lancamento.status, 'cancelado'), vivo(lancamento)))
     .orderBy(asc(lancamento.tipoAjuste));
   const totalPagoCentavos = l.valorCentavos == null ? null : ajustes.reduce((s, a) => s + (a.valorCentavos ?? 0), l.valorCentavos);
   return { ...l, ...nomes!, divisao, etiquetas: etiquetas.map((e) => e.nome), anexos, ajustes, totalPagoCentavos };
@@ -661,7 +661,7 @@ async function buscar(db: Db, onde: SQL | undefined, hoje: string): Promise<Linh
     .leftJoin(categoria, eq(categoria.id, lancamento.categoriaId))
     .leftJoin(subcategoria, eq(subcategoria.id, lancamento.subcategoriaId))
     .leftJoin(cartao, eq(cartao.id, lancamento.cartaoId))
-    .where(onde)
+    .where(and(vivo(lancamento), onde))
     .orderBy(asc(lancamento.vencimento), asc(lancamento.criadoEm));
   type Linha = Omit<LinhaLancamento, keyof Lancamento | 'statusExibido'> & { l: Lancamento };
   return (linhas as Linha[]).map(({ l, ...nomes }) => ({ ...l, ...nomes, statusExibido: statusExibido(l, hoje) }));

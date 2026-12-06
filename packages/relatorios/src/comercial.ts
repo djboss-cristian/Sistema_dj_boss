@@ -62,19 +62,19 @@ export async function relatorioComercial(db: Db, a: Acesso, intervalo: Intervalo
     db,
     sql`select c.carteira_vendedor_id as vendedor_id, u.nome, 'nova' as indicador, count(*) as n, 0 as valor
           from negociacao n join cliente c on c.id = n.cliente_id join usuario u on u.id = c.carteira_vendedor_id
-         where n.criado_em >= ${inicio}::timestamptz and n.criado_em < ${fim}::timestamptz ${carteira}
+         where n.apagado_em is null and n.criado_em >= ${inicio}::timestamptz and n.criado_em < ${fim}::timestamptz ${carteira}
          group by 1, 2
         union all
         select c.carteira_vendedor_id, u.nome, h.para::text, count(distinct n.id), coalesce(sum(n.valor_centavos), 0)
           from negociacao_historico h join negociacao n on n.id = h.negociacao_id
           join cliente c on c.id = n.cliente_id join usuario u on u.id = c.carteira_vendedor_id
-         where h.tipo = 'etapa' and h.para in ('proposta', 'fechado', 'perdido')
+         where h.tipo = 'etapa' and h.para in ('proposta', 'fechado', 'perdido') and n.apagado_em is null
            and h.criado_em >= ${inicio}::timestamptz and h.criado_em < ${fim}::timestamptz ${carteira}
          group by 1, 2, 3
         union all
         select c.carteira_vendedor_id, u.nome, 'aberta:' || n.etapa::text, count(*), coalesce(sum(n.valor_centavos), 0)
           from negociacao n join cliente c on c.id = n.cliente_id join usuario u on u.id = c.carteira_vendedor_id
-         where n.etapa in ('lead', 'qualificado', 'proposta', 'negociacao') ${carteira}
+         where n.etapa in ('lead', 'qualificado', 'proposta', 'negociacao') and n.apagado_em is null ${carteira}
          group by 1, 2, 3`,
   );
 

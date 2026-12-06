@@ -11,7 +11,7 @@
  */
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { caixa, cartao, categoria, conta, fatura, lancamento, saldoAbertura } from '@djboss/db/schema';
 import { executarComo, exigirAdministrador, type Acesso } from '@djboss/core';
 import { lerConfiguracao, salvarConfiguracao } from './configuracao';
@@ -120,7 +120,7 @@ async function faturaPaga(tx: Db, faturaId: string): Promise<boolean> {
   const [p] = await tx
     .select({ id: lancamento.id })
     .from(lancamento)
-    .where(and(eq(lancamento.faturaPagaId, faturaId), ne(lancamento.status, 'cancelado')));
+    .where(and(eq(lancamento.faturaPagaId, faturaId), ne(lancamento.status, 'cancelado'), vivo(lancamento)));
   return Boolean(p);
 }
 
@@ -163,6 +163,7 @@ export async function registrarFaturaAnterior(
           eq(lancamento.antesDoControle, true),
           eq(lancamento.descricao, DESCRICAO_FATURA_ANTERIOR),
           ne(lancamento.status, 'cancelado'),
+          vivo(lancamento),
         ),
       );
     if (atual) {
@@ -220,7 +221,7 @@ export async function faturasAnteriores(db: Db, a: Acesso): Promise<FaturaAnteri
     .select({ lancamentoId: lancamento.id, cartaoId: lancamento.cartaoId, valorCentavos: lancamento.valorCentavos, vencimento: lancamento.vencimento })
     .from(lancamento)
     .where(
-      and(eq(lancamento.antesDoControle, true), eq(lancamento.descricao, DESCRICAO_FATURA_ANTERIOR), ne(lancamento.status, 'cancelado')),
+      and(eq(lancamento.antesDoControle, true), eq(lancamento.descricao, DESCRICAO_FATURA_ANTERIOR), ne(lancamento.status, 'cancelado'), vivo(lancamento)),
     );
   return r.map((x) => ({ lancamentoId: x.lancamentoId, cartaoId: x.cartaoId!, valorCentavos: x.valorCentavos ?? 0, vencimento: x.vencimento }));
 }

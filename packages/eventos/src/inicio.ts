@@ -5,7 +5,7 @@
  * A data de início é a do caixa PJ (shows são sempre da empresa). Tudo aqui é do administrador.
  */
 import { and, asc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { evento, eventoParcela, lancamento } from '@djboss/db/schema';
 import { executarComo, exigirAdministrador, type Acesso } from '@djboss/core';
 import { lerInicio } from '@djboss/financeiro';
@@ -36,7 +36,7 @@ export async function parcelasParaMarcar(db: Db, a: Acesso): Promise<ShowComParc
     .select({ e: evento, p: eventoParcela })
     .from(eventoParcela)
     .innerJoin(evento, eq(evento.id, eventoParcela.eventoId))
-    .where(and(eq(eventoParcela.ativo, true), eq(evento.status, 'verde'), eq(evento.semFinanceiro, false)))
+    .where(and(eq(eventoParcela.ativo, true), eq(evento.status, 'verde'), eq(evento.semFinanceiro, false), vivo(evento)))
     .orderBy(asc(evento.data), asc(evento.nome), asc(eventoParcela.numero));
   const comAntiga = new Set(linhas.filter((l) => l.p.vencimento < inicio).map((l) => l.e.id));
   const porShow = new Map<string, ShowComParcelas>();
@@ -61,7 +61,7 @@ export async function marcarParcelaRecebida(db: Db, a: Acesso, parcelaId: string
   await executarComo(db, a.usuarioId, async (tx) => {
     const [p] = await tx.select().from(eventoParcela).where(and(eq(eventoParcela.id, parcelaId), eq(eventoParcela.ativo, true)));
     if (!p) throw new Error('Parcela não encontrada.');
-    const [e] = await tx.select().from(evento).where(eq(evento.id, p.eventoId));
+    const [e] = await tx.select().from(evento).where(and(eq(evento.id, p.eventoId), vivo(evento)));
     if (!e) throw new Error('Show não encontrado.');
     if (e.semFinanceiro) throw new Error('Este show é histórico, sem financeiro.');
     if (e.status !== 'verde') throw new Error('Só show confirmado (verde) tem parcelas a receber.');
@@ -74,6 +74,7 @@ export async function marcarParcelaRecebida(db: Db, a: Acesso, parcelaId: string
           isNotNull(lancamento.origemEvento),
           eq(lancamento.parcelaNumero, p.numero),
           ne(lancamento.status, 'cancelado'),
+          vivo(lancamento),
         ),
       );
     if (ls.some((l) => l.status === 'pago' && !l.antesDoControle)) throw new Error(JA_RECEBIDA);
@@ -103,7 +104,7 @@ async function candidatos(db: Db, inicio: string, ids?: string[]) {
   const eventos = await db
     .select()
     .from(evento)
-    .where(and(eq(evento.semFinanceiro, false), ne(evento.status, 'cinza'), ids ? inArray(evento.id, ids) : undefined))
+    .where(and(eq(evento.semFinanceiro, false), ne(evento.status, 'cinza'), vivo(evento), ids ? inArray(evento.id, ids) : undefined))
     .orderBy(asc(evento.data), asc(evento.nome));
   const antes = eventos.filter((e) => e.data < inicio);
   if (!antes.length) return [];
@@ -132,7 +133,7 @@ export async function marcarSemFinanceiro(db: Db, a: Acesso, eventoIds: string[]
     const ls = await tx
       .select()
       .from(lancamento)
-      .where(and(inArray(lancamento.eventoId, ids), isNotNull(lancamento.origemEvento), ne(lancamento.status, 'cancelado')));
+      .where(and(inArray(lancamento.eventoId, ids), isNotNull(lancamento.origemEvento), ne(lancamento.status, 'cancelado'), vivo(lancamento)));
     for (const e of validos) {
       if (ls.some((l) => l.eventoId === e.id && l.status === 'pago' && !l.antesDoControle)) {
         throw new Error(`O show ${rotuloEvento(e)} já tem recebimento registrado no sistema.`);

@@ -6,7 +6,7 @@
  */
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { caixa, categoria, lancamento, subcategoria } from '@djboss/db/schema';
 import { executarComo, exigir, type Acesso } from '@djboss/core';
 import { escopoDoTipoCaixa, tiposDoEscopo, type Escopo } from './escopo';
@@ -42,7 +42,7 @@ async function categoriaDeAjustes(tx: Db, escopo: Escopo): Promise<{ id: string;
 }
 
 async function parcelaDeOrigem(tx: Db, id: string): Promise<Lanc> {
-  const [p] = await tx.select().from(lancamento).where(eq(lancamento.id, id));
+  const [p] = await tx.select().from(lancamento).where(and(eq(lancamento.id, id), vivo(lancamento)));
   if (!p) throw new Error('Parcela não encontrada.');
   if (p.tipo !== 'despesa' || p.ajusteDeId) throw new Error('Ajuste só vale para uma despesa (parcela), não para outro ajuste.');
   if (p.status === 'cancelado') throw new Error('Parcela cancelada não recebe ajuste.');
@@ -66,7 +66,7 @@ async function gravarAjuste(tx: Db, usuarioId: string, p: Lanc, a: z.infer<typeo
   const [existente] = await tx
     .select({ id: lancamento.id })
     .from(lancamento)
-    .where(and(eq(lancamento.ajusteDeId, p.id), eq(lancamento.tipoAjuste, a.tipo), ne(lancamento.status, 'cancelado')));
+    .where(and(eq(lancamento.ajusteDeId, p.id), eq(lancamento.tipoAjuste, a.tipo), ne(lancamento.status, 'cancelado'), vivo(lancamento)));
   if (existente) {
     await tx.update(lancamento).set({ ...campos, atualizadoPor: usuarioId, atualizadoEm: new Date() }).where(eq(lancamento.id, existente.id));
     return existente.id;
@@ -177,6 +177,7 @@ export async function listarAjustes(
       and(
         sql`${lancamento.ajusteDeId} is not null`,
         ne(lancamento.status, 'cancelado'),
+        vivo(lancamento),
         filtros.de ? sql`${lancamento.dataPagamento} >= ${filtros.de}` : undefined,
         filtros.ate ? sql`${lancamento.dataPagamento} <= ${filtros.ate}` : undefined,
       ),

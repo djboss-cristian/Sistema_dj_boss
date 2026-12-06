@@ -28,7 +28,7 @@ const DATA_MOVIMENTO = sql`(case when l.cartao_id is not null then coalesce(l.da
                                  when l.status = 'pago' then l.data_pagamento
                                  else l.vencimento end)`;
 const REALIZADO = sql`(l.status = 'pago' or l.cartao_id is not null)`;
-const VALE = sql`l.tipo in ('receita', 'despesa') and l.status <> 'cancelado' and l.valor_centavos is not null`;
+const VALE = sql`l.tipo in ('receita', 'despesa') and l.status <> 'cancelado' and l.apagado_em is null and l.valor_centavos is not null`;
 
 export interface Totais {
   entradasCentavos: number;
@@ -123,7 +123,7 @@ export async function relatorioDoPeriodo(
   const [sv] = await linhas<{ n: string | number }>(
     db,
     sql`select count(*) as n from lancamento l
-        where l.tipo = 'despesa' and l.status <> 'cancelado' and l.valor_centavos is null
+        where l.tipo = 'despesa' and l.status <> 'cancelado' and l.apagado_em is null and l.valor_centavos is null
           and l.vencimento between ${intervalo.de} and ${intervalo.ate} ${doEscopo(o.escopo, sql`l.caixa_id`)}`,
   );
 

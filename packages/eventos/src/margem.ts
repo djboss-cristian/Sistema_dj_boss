@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { configuracao, evento, lancamento } from '@djboss/db/schema';
 import { exigir, type Acesso } from '@djboss/core';
 import { mesDe, somarMeses } from '@djboss/financeiro';
@@ -24,6 +24,7 @@ export async function custoFixoDoMes(db: Db, a: Acesso, mes: string): Promise<{ 
         inArray(lancamento.tipoDespesa, [...TIPOS_FIXOS]),
         eq(lancamento.competencia, mesDe(mes)),
         ne(lancamento.status, 'cancelado'),
+        vivo(lancamento),
       ),
     );
   return { totalCentavos: Number(r!.total), semValor: Number(r!.semValor) };
@@ -60,7 +61,7 @@ export async function contextoDeMargem(db: Db, a: Acesso, data: string): Promise
   const [shows] = await db
     .select({ n: sql<string>`count(*)` })
     .from(evento)
-    .where(and(ne(evento.status, 'cinza'), sql`${evento.data} >= ${mes} and ${evento.data} < ${somarMeses(mes, 1)}`));
+    .where(and(ne(evento.status, 'cinza'), vivo(evento), sql`${evento.data} >= ${mes} and ${evento.data} < ${somarMeses(mes, 1)}`));
   return {
     custoFixoCentavos: fixo.totalCentavos,
     rateioIncompleto: fixo.semValor > 0,
@@ -92,7 +93,7 @@ export interface MargemDoEvento {
 /** Margem do show. Sem cachê (reserva sem valor, cancelado sem cachê): null. */
 export async function margemDoEvento(db: Db, a: Acesso, eventoId: string): Promise<MargemDoEvento | null> {
   exigir(a, 'financeiro', 'ver');
-  const [e] = await db.select().from(evento).where(eq(evento.id, eventoId));
+  const [e] = await db.select().from(evento).where(and(eq(evento.id, eventoId), vivo(evento)));
   if (!e) throw new Error('Show não encontrado.');
   if (e.cacheCentavos == null) return null;
 
@@ -105,6 +106,7 @@ export async function margemDoEvento(db: Db, a: Acesso, eventoId: string): Promi
         eq(lancamento.tipo, 'despesa'),
         isNull(lancamento.origemEvento),
         ne(lancamento.status, 'cancelado'),
+        vivo(lancamento),
       ),
     );
   const custosCentavos = custos.reduce((s, c) => s + (c.valorCentavos ?? 0), 0);
@@ -112,7 +114,7 @@ export async function margemDoEvento(db: Db, a: Acesso, eventoId: string): Promi
   const [comissaoGravada] = await db
     .select({ v: lancamento.valorCentavos })
     .from(lancamento)
-    .where(and(eq(lancamento.eventoId, eventoId), eq(lancamento.origemEvento, 'comissao'), ne(lancamento.status, 'cancelado')));
+    .where(and(eq(lancamento.eventoId, eventoId), eq(lancamento.origemEvento, 'comissao'), ne(lancamento.status, 'cancelado'), vivo(lancamento)));
   const comissao = comissaoGravada?.v ?? comissaoCentavos(e.cacheCentavos, e.comissaoBp);
 
   const mes = mesDe(e.data);
@@ -120,7 +122,7 @@ export async function margemDoEvento(db: Db, a: Acesso, eventoId: string): Promi
   const [shows] = await db
     .select({ n: sql<string>`count(*)` })
     .from(evento)
-    .where(and(ne(evento.status, 'cinza'), sql`${evento.data} >= ${mes} and ${evento.data} < ${somarMeses(mes, 1)}`));
+    .where(and(ne(evento.status, 'cinza'), vivo(evento), sql`${evento.data} >= ${mes} and ${evento.data} < ${somarMeses(mes, 1)}`));
   const showsNoMes = Number(shows!.n);
   const rateioCentavos = ratear(fixo.totalCentavos, showsNoMes);
   const aliquotaImpostoBp = await aliquotaImposto(db);

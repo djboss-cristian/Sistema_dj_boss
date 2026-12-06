@@ -8,7 +8,7 @@
  * - O mesmo movimento nunca entra duas vezes (provedor + identificador do banco).
  */
 import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { caixa, cartao, conta, lancamento, transacaoBancaria } from '@djboss/db/schema';
 import { executarComo, exigir, type Acesso } from '@djboss/core';
 import { escopoDoTipoCaixa, tiposDoEscopo, type Escopo } from './escopo';
@@ -195,6 +195,7 @@ async function procurarCorrespondente(db: Db, t: Transacao) {
         and(
           eq(lancamento.cartaoId, t.cartaoId),
           ne(lancamento.status, 'cancelado'),
+          vivo(lancamento),
           sql`abs(${lancamento.valorCentavos} - ${valor}) <= 1`,
           t.parcelaNumero
             ? and(eq(lancamento.parcelaNumero, t.parcelaNumero), eq(lancamento.parcelaTotal, t.parcelaTotal ?? 0))
@@ -214,6 +215,7 @@ async function procurarCorrespondente(db: Db, t: Transacao) {
         eq(lancamento.tipo, tipo),
         isNull(lancamento.cartaoId),
         ne(lancamento.status, 'cancelado'),
+        vivo(lancamento),
         eq(lancamento.valorCentavos, valor),
         sql`coalesce(${lancamento.dataPagamento}, ${lancamento.vencimento}) between ${somarDias(t.data, -5)} and ${somarDias(t.data, 5)}`,
         sql`${lancamento.caixaId} in (select id from caixa where tipo::text in (${sql.join(
@@ -240,7 +242,7 @@ export async function conciliarTransacao(db: Db, acesso: Acesso, transacaoId: st
   exigir(acesso, 'financeiro', 'editar');
   const t = await obterTransacao(db, transacaoId);
   await executarComo(db, acesso.usuarioId, async (tx) => {
-    const [l] = await tx.select().from(lancamento).where(eq(lancamento.id, lancamentoId));
+    const [l] = await tx.select().from(lancamento).where(and(eq(lancamento.id, lancamentoId), vivo(lancamento)));
     if (!l) throw new Error('Lançamento não encontrado.');
     if (l.status === 'previsto' && !l.cartaoId && l.valorCentavos != null) {
       await tx

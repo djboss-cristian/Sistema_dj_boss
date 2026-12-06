@@ -6,7 +6,7 @@
  * Pagamento em dinheiro e compra no cartão não passam pela conta, então não entram.
  */
 import { and, asc, between, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { lancamento, repasse, transacaoBancaria } from '@djboss/db/schema';
 import { exigir, type Acesso } from '@djboss/core';
 import { caixasDoEscopo, type Escopo } from './escopo';
@@ -54,6 +54,7 @@ export async function conciliacao(db: Db, acesso: Acesso, o: { escopo: Escopo; d
       and(
         inArray(lancamento.caixaId, caixas),
         eq(lancamento.status, 'pago'),
+        vivo(lancamento),
         // Pago antes do início do controle: não tem movimento no banco do período controlado.
         eq(lancamento.antesDoControle, false),
         inArray(lancamento.tipo, ['receita', 'despesa']),

@@ -4,7 +4,7 @@
  * aqui como qualquer outra. Só lê. Exige Relatórios (ver) e Financeiro (ver).
  */
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { caixa, despesaModelo, lancamento } from '@djboss/db/schema';
 import type { Acesso } from '@djboss/core';
 import { escopoDoTipoCaixa, ocorrenciasDoModelo, somarMeses, type DespesaModelo, type Escopo } from '@djboss/financeiro';
@@ -124,13 +124,14 @@ async function dividasDe(db: Db, hoje: string): Promise<Divida[]> {
     .select({ m: despesaModelo, caixaNome: caixa.nome, caixaTipo: caixa.tipo })
     .from(despesaModelo)
     .innerJoin(caixa, eq(caixa.id, despesaModelo.caixaId))
+    .where(vivo(despesaModelo))
     .orderBy(asc(despesaModelo.descricao));
   const escolhidos = modelos.filter((x) => (TIPOS_DIVIDA as readonly string[]).includes(x.m.tipo));
   if (!escolhidos.length) return [];
   const lancs = await db
     .select()
     .from(lancamento)
-    .where(and(inArray(lancamento.despesaModeloId, escolhidos.map((x) => x.m.id)), ne(lancamento.status, 'cancelado')));
+    .where(and(inArray(lancamento.despesaModeloId, escolhidos.map((x) => x.m.id)), ne(lancamento.status, 'cancelado'), vivo(lancamento)));
   return escolhidos.map((x) =>
     calcularDivida(
       { ...x.m, caixaNome: x.caixaNome, caixaTipo: x.caixaTipo },

@@ -68,7 +68,7 @@ export async function previsaoDeCaixa(db: Db, a: Acesso, o: { escopo: Escopo; ho
             from lancamento l
             join caixa co on co.id = l.caixa_id
             left join caixa cd on cd.id = l.caixa_destino_id
-           where l.status <> 'cancelado' and l.valor_centavos is not null and not l.antes_do_controle
+           where l.status <> 'cancelado' and l.valor_centavos is not null and not l.antes_do_controle and l.apagado_em is null
         )
         select status::text as status, to_char(data, 'YYYY-MM-01') as mes,
                sum(case when tipo = 'receita' and origem_no then v
@@ -83,9 +83,9 @@ export async function previsaoDeCaixa(db: Db, a: Acesso, o: { escopo: Escopo; ho
           from fatura f
           join cartao k on k.id = f.cartao_id
           join caixa ck on ck.id = k.caixa_id
-          join lancamento l on l.fatura_id = f.id and l.status <> 'cancelado' and l.valor_centavos is not null
+          join lancamento l on l.fatura_id = f.id and l.status <> 'cancelado' and l.apagado_em is null and l.valor_centavos is not null
          where ck.tipo::text in (${tipos})
-           and not exists (select 1 from lancamento p where p.fatura_paga_id = f.id and p.status <> 'cancelado')
+           and not exists (select 1 from lancamento p where p.fatura_paga_id = f.id and p.status <> 'cancelado' and p.apagado_em is null)
          group by 1, 2`,
   );
 

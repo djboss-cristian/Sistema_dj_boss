@@ -1,6 +1,6 @@
 /** Painel do CRM: conversão por origem e tempo de resposta, da carteira de quem vê. */
-import { eq } from 'drizzle-orm';
-import type { Db } from '@djboss/db';
+import { and, eq } from 'drizzle-orm';
+import { vivo, type Db } from '@djboss/db';
 import { cliente, negociacao } from '@djboss/db/schema';
 import { ehAdministrador, exigir, type Acesso } from '@djboss/core';
 import { ORIGENS, type Origem } from './funil';
@@ -33,7 +33,7 @@ export async function painelDoCrm(db: Db, a: Acesso): Promise<{ origens: LinhaOr
     .select({ origem: negociacao.origem, etapa: negociacao.etapa, criadoEm: negociacao.criadoEm, resposta: negociacao.primeiraRespostaEm })
     .from(negociacao)
     .innerJoin(cliente, eq(cliente.id, negociacao.clienteId))
-    .where(ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId));
+    .where(and(vivo(negociacao), ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId)));
 
   const tempo = (l: (typeof linhas)[number]) => (l.resposta ? l.resposta.getTime() - l.criadoEm.getTime() : null);
   const origens = ORIGENS.map((o): LinhaOrigem => {

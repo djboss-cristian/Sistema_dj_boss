@@ -382,6 +382,7 @@ async function montarPrevia(db: Db, tabelaBruta: string[][], mapa: MapaColunas):
     achado ??= existentes.find(
       (e) =>
         (!show.codigo || !e.systemOneId) &&
+        !e.apagadoEm &&
         e.data === show.data &&
         normalizar(e.cidade) === normalizar(show.cidade) &&
         nomeParecido(e.nome, show.nome),
@@ -389,6 +390,13 @@ async function montarPrevia(db: Db, tabelaBruta: string[][], mapa: MapaColunas):
 
     if (!achado) {
       return registrar({ ...base, situacao: 'novo', historico: show.data < CORTE_SYSTEM_ONE }, { tipo: 'novo', show });
+    }
+    // O código do System One é único: o show na lixeira trava a linha até ser restaurado ou apagado para sempre.
+    if (achado.apagadoEm) {
+      return registrar(
+        { ...base, eventoId: achado.id, motivo: 'Este show está na lixeira. Restaure ou apague para sempre antes de importar de novo.' },
+        { tipo: 'nada' },
+      );
     }
     if (usados.has(achado.id)) {
       return registrar({ ...base, eventoId: achado.id, motivo: 'Show repetido na planilha.' }, { tipo: 'nada' });

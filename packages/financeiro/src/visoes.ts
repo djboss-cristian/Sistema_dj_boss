@@ -33,11 +33,11 @@ const MOVIMENTOS = sql`
       else 0
     end as valor
   from lancamento
-  where status <> 'cancelado' and valor_centavos is not null and not antes_do_controle
+  where status <> 'cancelado' and valor_centavos is not null and not antes_do_controle and apagado_em is null
   union all
   select caixa_destino_id, status, data_pagamento, vencimento, valor_centavos
   from lancamento
-  where tipo = 'transferencia' and status <> 'cancelado' and not antes_do_controle
+  where tipo = 'transferencia' and status <> 'cancelado' and not antes_do_controle and apagado_em is null
 `;
 
 /** Saldo de abertura de cada conta, com o caixa dela (entra no saldo a partir da data). */
@@ -89,7 +89,7 @@ export async function custoMensal(db: Db, acesso: Acesso, mes: string, escopo?: 
           coalesce(sum(l.valor_centavos), 0) as total,
           count(*) filter (where l.valor_centavos is null) as pendentes
         from lancamento l join categoria c on c.id = l.categoria_id
-        where l.tipo = 'despesa' and l.status <> 'cancelado' and l.competencia = ${m} ${doEscopo(escopo, sql`l.caixa_id`)}
+        where l.tipo = 'despesa' and l.status <> 'cancelado' and l.apagado_em is null and l.competencia = ${m} ${doEscopo(escopo, sql`l.caixa_id`)}
         group by l.categoria_id, c.nome
         order by total desc, c.nome`,
   );
@@ -131,7 +131,7 @@ export async function custoNoPeriodo(
           coalesce(sum(l.valor_centavos), 0) as total,
           count(*) filter (where l.valor_centavos is null) as pendentes
         from lancamento l join categoria c on c.id = l.categoria_id
-        where l.tipo = 'despesa' and l.status <> 'cancelado' ${filtro} ${doEscopo(o.escopo, sql`l.caixa_id`)}
+        where l.tipo = 'despesa' and l.status <> 'cancelado' and l.apagado_em is null ${filtro} ${doEscopo(o.escopo, sql`l.caixa_id`)}
         group by l.categoria_id, c.nome
         order by total desc, c.nome`,
   );
@@ -141,7 +141,7 @@ export async function custoNoPeriodo(
     const [lim] = await linhas<{ min: string | null; max: string | null }>(
       db,
       sql`select min(l.competencia)::text as min, max(l.competencia)::text as max from lancamento l
-          where l.tipo = 'despesa' and l.status <> 'cancelado' ${doEscopo(o.escopo, sql`l.caixa_id`)}`,
+          where l.tipo = 'despesa' and l.status <> 'cancelado' and l.apagado_em is null ${doEscopo(o.escopo, sql`l.caixa_id`)}`,
     );
     de = de ?? lim?.min ?? null;
     ate = ate ?? lim?.max ?? null;
@@ -175,9 +175,9 @@ const FATURAS_ABERTAS = sql`
   select f.id, k.caixa_id, k.apelido, f.mes_referencia, f.vencimento, sum(l.valor_centavos) as total
   from fatura f
   join cartao k on k.id = f.cartao_id
-  join lancamento l on l.fatura_id = f.id and l.status <> 'cancelado'
+  join lancamento l on l.fatura_id = f.id and l.status <> 'cancelado' and l.apagado_em is null
   where not exists (
-    select 1 from lancamento p where p.fatura_paga_id = f.id and p.status <> 'cancelado'
+    select 1 from lancamento p where p.fatura_paga_id = f.id and p.status <> 'cancelado' and p.apagado_em is null
   )
   group by f.id, k.caixa_id, k.apelido, f.mes_referencia, f.vencimento
 `;
@@ -310,7 +310,7 @@ export async function alertasDeOrcamento(db: Db, acesso: Acesso, mes: string, es
     sql`select o.categoria_id, c.nome, o.limite_mensal_centavos as limite,
           coalesce((select sum(l.valor_centavos) from lancamento l
                     where l.categoria_id = o.categoria_id and l.tipo = 'despesa'
-                      and l.status <> 'cancelado' and l.competencia = ${m}), 0) as gasto
+                      and l.status <> 'cancelado' and l.apagado_em is null and l.competencia = ${m}), 0) as gasto
         from orcamento o join categoria c on c.id = o.categoria_id
         where c.ativo ${escopo ? sql`and c.escopo = ${escopo}` : sql``}`,
   );
@@ -360,7 +360,7 @@ export async function resumoDoPainel(db: Db, acesso: Acesso, hoje: string, escop
   const abertos = await linhas<{ id: string; tipo: string; descricao: string; vencimento: string; valor: string | number }>(
     db,
     sql`select id, tipo, descricao, vencimento::text, valor_centavos as valor from lancamento
-        where status = 'previsto' and valor_centavos is not null and cartao_id is null
+        where status = 'previsto' and valor_centavos is not null and cartao_id is null and apagado_em is null
           and tipo in ('receita', 'despesa') and vencimento <= ${limite} ${doEscopo(escopo, sql`caixa_id`)}`,
   );
   const faturas = await linhas<{ id: string; apelido: string; mes_referencia: string; vencimento: string; total: string | number }>(
@@ -371,7 +371,7 @@ export async function resumoDoPainel(db: Db, acesso: Acesso, hoje: string, escop
   const [semValor] = await linhas<{ n: string | number }>(
     db,
     sql`select count(*) as n from lancamento
-        where tipo = 'despesa' and status <> 'cancelado' and valor_centavos is null and competencia <= ${mesDe(hoje)}
+        where tipo = 'despesa' and status <> 'cancelado' and apagado_em is null and valor_centavos is null and competencia <= ${mesDe(hoje)}
         ${doEscopo(escopo, sql`caixa_id`)}`,
   );
 

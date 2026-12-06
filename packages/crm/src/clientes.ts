@@ -4,7 +4,7 @@
  */
 import { and, desc, eq, ilike, inArray, isNotNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { cliente, clienteContato, clienteEtiqueta, etiqueta, evento, transferenciaCarteira, usuario } from '@djboss/db/schema';
 import {
   AcessoNegado,
@@ -110,6 +110,7 @@ export const daCarteira = (a: Acesso, c: { carteiraVendedorId: string }) => ehAd
 export async function clienteDaCarteira(db: Db, a: Acesso, id: string): Promise<Cliente> {
   const [c] = await db.select().from(cliente).where(eq(cliente.id, id));
   if (!c || !daCarteira(a, c)) throw new AcessoNegado('Este cliente não está na sua carteira.');
+  if (c.apagadoEm) throw new Error('Este cliente está na lixeira.');
   return c;
 }
 
@@ -129,10 +130,12 @@ async function verificarDuplicado(db: Db, a: Acesso, d: { cnpj?: string | null; 
       .select({ c: cliente })
       .from(clienteContato)
       .innerJoin(cliente, eq(cliente.id, clienteContato.clienteId))
-      .where(and(eq(clienteContato.whatsapp, d.whatsapp), eq(clienteContato.removido, false), ignorar));
+      .where(and(eq(clienteContato.whatsapp, d.whatsapp), eq(clienteContato.removido, false), vivo(cliente), ignorar));
     if (r) achado = { c: r.c, por: 'WhatsApp' };
   }
   if (!achado) return;
+  // CNPJ é único no banco: o cliente na lixeira continua com ele até ser restaurado ou apagado para sempre.
+  if (achado.c.apagadoEm) throw new Error(`Já existe um cliente com este ${achado.por} na lixeira: ${achado.c.nome}. Restaure-o na Lixeira.`);
   if (daCarteira(a, achado.c)) throw new Error(`Já existe um cliente com este ${achado.por}: ${achado.c.nome}.`);
   throw new Error(`Já cadastrado na carteira de outro vendedor: ${achado.c.nome}. Só o administrador pode transferir.`);
 }
@@ -322,7 +325,7 @@ async function detalhesDe(db: Db, ids: string[]) {
 /** Lista da carteira (o administrador vê todas), com busca e filtros. */
 export async function listarClientes(db: Db, a: Acesso, f: FiltroClientes = {}): Promise<ClienteNaLista[]> {
   exigir(a, 'crm', 'ver');
-  const condicoes: (SQL | undefined)[] = [ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId)];
+  const condicoes: (SQL | undefined)[] = [vivo(cliente), ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId)];
   if (f.termo?.trim()) {
     const p = `%${f.termo.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     condicoes.push(or(ilike(cliente.nome, p), ilike(cliente.fantasia, p), ilike(cliente.razaoSocial, p)));
@@ -340,7 +343,7 @@ export async function listarClientes(db: Db, a: Acesso, f: FiltroClientes = {}):
     if (!Number.isInteger(f.semShowMeses) || f.semShowMeses < 1 || f.semShowMeses > 120) throw new Error('Tempo sem show: de 1 a 120 meses.');
     const desde = menosMeses(f.hoje ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date()), f.semShowMeses);
     condicoes.push(
-      sql`not exists (select 1 from ${evento} where ${evento.clienteId} = ${cliente.id} and ${evento.status} = 'verde' and ${evento.data} >= ${desde})`,
+      sql`not exists (select 1 from ${evento} where ${evento.clienteId} = ${cliente.id} and ${evento.status} = 'verde' and ${evento.apagadoEm} is null and ${evento.data} >= ${desde})`,
     );
   }
 
@@ -400,7 +403,7 @@ export async function obterFicha(db: Db, a: Acesso, id: string): Promise<FichaCl
   const shows = await db
     .select({ id: evento.id, nome: evento.nome, data: evento.data, cidade: evento.cidade, status: evento.status, cache: evento.cacheCentavos })
     .from(evento)
-    .where(eq(evento.clienteId, id))
+    .where(and(eq(evento.clienteId, id), vivo(evento)))
     .orderBy(desc(evento.data));
 
   let transferencias: FichaCliente['transferencias'] = [];
@@ -439,7 +442,7 @@ export async function opcoesDeCliente(db: Db, a: Acesso): Promise<{ id: string; 
   return db
     .select({ id: cliente.id, nome: cliente.nome, cidade: cliente.cidade })
     .from(cliente)
-    .where(ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId))
+    .where(and(vivo(cliente), ehAdministrador(a) ? undefined : eq(cliente.carteiraVendedorId, a.usuarioId)))
     .orderBy(cliente.nome)
     .limit(2000);
 }
@@ -451,11 +454,12 @@ export async function opcoesDeCliente(db: Db, a: Acesso): Promise<{ id: string; 
 export async function contratanteDoShow(db: Db, a: Acesso, clienteId: string | null): Promise<{ nome: string; podeAbrir: boolean } | null> {
   if (!clienteId) return null;
   const [c] = await db
-    .select({ nome: cliente.nome, carteira: cliente.carteiraVendedorId })
+    .select({ nome: cliente.nome, carteira: cliente.carteiraVendedorId, apagadoEm: cliente.apagadoEm })
     .from(cliente)
     .where(eq(cliente.id, clienteId));
   if (!c) return null;
-  const podeAbrir = tem(a, 'crm', 'ver') && (ehAdministrador(a) || c.carteira === a.usuarioId);
+  // Cliente na lixeira: o show continua mostrando o nome, sem link para a ficha.
+  const podeAbrir = !c.apagadoEm && tem(a, 'crm', 'ver') && (ehAdministrador(a) || c.carteira === a.usuarioId);
   return { nome: c.nome, podeAbrir };
 }
 

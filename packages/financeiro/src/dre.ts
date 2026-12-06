@@ -120,14 +120,14 @@ export async function dre(db: Db, acesso: Acesso, o: { escopo: Escopo; de: strin
                else 'despesa' end as grupo,
           l.categoria_id, c.nome, l.competencia::text as mes, sum(l.valor_centavos) as total
         from lancamento l join categoria c on c.id = l.categoria_id
-        where l.tipo in ('receita', 'despesa') and l.status <> 'cancelado' and l.valor_centavos is not null
+        where l.tipo in ('receita', 'despesa') and l.status <> 'cancelado' and l.apagado_em is null and l.valor_centavos is not null
           ${periodo} ${doEscopo(o.escopo, sql`l.caixa_id`)}
         group by 1, l.categoria_id, c.nome, l.competencia`,
   );
   const [sv] = await linhas<{ n: string | number }>(
     db,
     sql`select count(*) as n from lancamento l
-        where l.tipo = 'despesa' and l.status <> 'cancelado' and l.valor_centavos is null ${periodo} ${doEscopo(o.escopo, sql`l.caixa_id`)}`,
+        where l.tipo = 'despesa' and l.status <> 'cancelado' and l.apagado_em is null and l.valor_centavos is null ${periodo} ${doEscopo(o.escopo, sql`l.caixa_id`)}`,
   );
   return montarDre(
     o.escopo,

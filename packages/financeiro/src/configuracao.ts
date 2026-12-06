@@ -499,6 +499,8 @@ export async function salvarConfiguracao(
     const [modelo] = await db.select().from(despesaModelo).where(eq(despesaModelo.chaveConfiguracao, chave));
     if (!modelo) await garantirConfiguracaoInicial(db, acesso, opcoes);
     const [m] = await db.select().from(despesaModelo).where(eq(despesaModelo.chaveConfiguracao, chave));
+    // A chave é única: a despesa deste item na lixeira precisa voltar antes de mudar o valor.
+    if (m!.apagadoEm) throw new Error('A despesa deste item está na lixeira. Restaure-a antes de mudar o valor.');
     await atualizarValorRecorrente(db, acesso, m!.id, v.valorCentavos, { hoje: opcoes.hoje, dia: v.dia });
   } else if (d.tipo === 'marcador') {
     gravar = validar(esquemas.marcador, valor);

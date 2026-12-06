@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, gte, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '@djboss/db';
+import { vivo, type Db } from '@djboss/db';
 import { caixa, categoria, conta, despesaModelo, lancamento } from '@djboss/db/schema';
 import { escopoDoTipoCaixa } from './escopo';
 import { executarComo, exigir, type Acesso } from '@djboss/core';
@@ -134,7 +134,7 @@ export async function criarDespesaRecorrente(
 export async function sincronizarRecorrentes(db: Db, usuarioId: string, opcoes: { hoje?: string } = {}): Promise<number> {
   const ate = horizonte(opcoes.hoje ?? hojeEmSaoPaulo());
   return executarComo(db, usuarioId, async (tx) => {
-    const modelos = await tx.select().from(despesaModelo).where(eq(despesaModelo.ativo, true));
+    const modelos = await tx.select().from(despesaModelo).where(and(eq(despesaModelo.ativo, true), vivo(despesaModelo)));
     let total = 0;
     for (const m of modelos) total += await gerar(tx, m, ate);
     return total;
@@ -153,6 +153,7 @@ export async function listarDespesasRecorrentes(db: Db, acesso: Acesso): Promise
     .from(despesaModelo)
     .innerJoin(categoria, eq(categoria.id, despesaModelo.categoriaId))
     .innerJoin(caixa, eq(caixa.id, despesaModelo.caixaId))
+    .where(vivo(despesaModelo))
     .orderBy(asc(despesaModelo.descricao));
   return (linhas as { m: DespesaModelo; categoriaNome: string; caixaNome: string }[]).map((l) => ({
     ...l.m,
@@ -177,7 +178,7 @@ export async function atualizarValorRecorrente(
   const dia = opcoes.dia == null ? undefined : validar(z.number().int().min(1).max(31, 'Dia de vencimento: de 1 a 31.'), opcoes.dia);
   const hoje = opcoes.hoje ?? hojeEmSaoPaulo();
   await executarComo(db, acesso.usuarioId, async (tx) => {
-    const [m] = await tx.select().from(despesaModelo).where(eq(despesaModelo.id, modeloId));
+    const [m] = await tx.select().from(despesaModelo).where(and(eq(despesaModelo.id, modeloId), vivo(despesaModelo)));
     if (!m) throw new Error('Despesa recorrente não encontrada.');
     if (m.tipo === 'parcelada' && valor == null) throw new Error('Parcelada precisa de valor.');
     const [atualizado] = await tx
@@ -197,6 +198,7 @@ export async function atualizarValorRecorrente(
         and(
           eq(lancamento.despesaModeloId, modeloId),
           eq(lancamento.status, 'previsto'),
+          vivo(lancamento),
           or(isNull(lancamento.valorCentavos), gte(lancamento.vencimento, hoje)),
         ),
       );
@@ -221,7 +223,7 @@ export async function definirValorFinanciado(db: Db, acesso: Acesso, modeloId: s
   exigir(acesso, 'financeiro', 'editar');
   const valor = validar(z.number().int().positive('Informe um valor maior que zero.').nullable(), valorCentavos);
   await executarComo(db, acesso.usuarioId, async (tx) => {
-    const [m] = await tx.update(despesaModelo).set({ valorFinanciadoCentavos: valor }).where(eq(despesaModelo.id, modeloId)).returning({ id: despesaModelo.id });
+    const [m] = await tx.update(despesaModelo).set({ valorFinanciadoCentavos: valor }).where(and(eq(despesaModelo.id, modeloId), vivo(despesaModelo))).returning({ id: despesaModelo.id });
     if (!m) throw new Error('Dívida não encontrada.');
   });
 }
@@ -247,7 +249,7 @@ export async function lancarParcelasAtrasadas(
   if (ate < de) throw new Error('O último mês atrasado precisa ser igual ou depois do primeiro.');
   if (ate > mesDe(hoje)) throw new Error('Só entram parcelas vencidas: o último mês não pode ser futuro.');
   return executarComo(db, acesso.usuarioId, async (tx) => {
-    const [m] = await tx.select().from(despesaModelo).where(eq(despesaModelo.id, modeloId));
+    const [m] = await tx.select().from(despesaModelo).where(and(eq(despesaModelo.id, modeloId), vivo(despesaModelo)));
     if (!m) throw new Error('Despesa recorrente não encontrada.');
     if (m.tipo === 'parcelada') throw new Error('Parcelada já tem todas as parcelas lançadas.');
     // Mesmo calendário do modelo, a partir do primeiro mês atrasado e sem valor.
@@ -299,7 +301,7 @@ export async function definirCorrecaoBalao(
   exigir(acesso, 'financeiro', 'editar');
   const c = validar(esquemaCorrecao, correcao);
   await executarComo(db, acesso.usuarioId, async (tx) => {
-    const [m] = await tx.select().from(despesaModelo).where(eq(despesaModelo.id, modeloId));
+    const [m] = await tx.select().from(despesaModelo).where(and(eq(despesaModelo.id, modeloId), vivo(despesaModelo)));
     if (!m) throw new Error('Despesa recorrente não encontrada.');
     if (m.tipo !== 'balao_anual') throw new Error('Correção anual é só para balão anual.');
     await tx
@@ -337,7 +339,7 @@ export async function aplicarCorrecaoBalao(
   exigir(acesso, 'financeiro', 'editar');
   const hoje = opcoes.hoje ?? hojeEmSaoPaulo();
   return executarComo(db, acesso.usuarioId, async (tx) => {
-    const [m] = await tx.select().from(despesaModelo).where(eq(despesaModelo.id, modeloId));
+    const [m] = await tx.select().from(despesaModelo).where(and(eq(despesaModelo.id, modeloId), vivo(despesaModelo)));
     if (!m) throw new Error('Despesa recorrente não encontrada.');
     if (m.tipo !== 'balao_anual' || !m.mesVencimento) throw new Error('Correção anual é só para balão anual.');
     if (!m.correcaoForma || !m.correcaoValor) throw new Error('Cadastre a correção anual (percentual ou valor) antes de aplicar.');
@@ -347,7 +349,7 @@ export async function aplicarCorrecaoBalao(
     const lancs = await tx
       .select({ competencia: lancamento.competencia, status: lancamento.status })
       .from(lancamento)
-      .where(eq(lancamento.despesaModeloId, modeloId));
+      .where(and(eq(lancamento.despesaModeloId, modeloId), vivo(lancamento)));
     const n = m.numeroParcelas ?? 1;
     const temPaga = (ano: number) => {
       const fim = somarMeses(inicioDoCiclo(ano), n - 1);
@@ -374,6 +376,7 @@ export async function aplicarCorrecaoBalao(
         and(
           eq(lancamento.despesaModeloId, modeloId),
           eq(lancamento.status, 'previsto'),
+          vivo(lancamento),
           gte(lancamento.competencia, inicioDoCiclo(ciclo)),
         ),
       );
@@ -394,7 +397,7 @@ export async function encerrarDespesaRecorrente(db: Db, acesso: Acesso, modeloId
   exigir(acesso, 'financeiro', 'editar');
   const fim = mesDe(validar(data('Informe o último mês.'), ultimoMes));
   await executarComo(db, acesso.usuarioId, async (tx) => {
-    const [m] = await tx.select().from(despesaModelo).where(eq(despesaModelo.id, modeloId));
+    const [m] = await tx.select().from(despesaModelo).where(and(eq(despesaModelo.id, modeloId), vivo(despesaModelo)));
     if (!m) throw new Error('Despesa recorrente não encontrada.');
     await tx.update(despesaModelo).set({ ativo: false, termino: fim }).where(eq(despesaModelo.id, modeloId));
     await tx
@@ -410,6 +413,7 @@ export async function encerrarDespesaRecorrente(db: Db, acesso: Acesso, modeloId
           eq(lancamento.despesaModeloId, modeloId),
           ne(lancamento.status, 'cancelado'),
           ne(lancamento.status, 'pago'),
+          vivo(lancamento),
           gt(lancamento.competencia, fim),
         ),
       );
