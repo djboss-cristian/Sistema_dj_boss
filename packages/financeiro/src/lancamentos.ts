@@ -433,6 +433,58 @@ export async function editarLancamento(db: Db, acesso: Acesso, id: string, dados
   });
 }
 
+const esquemaDatas = z.object({
+  competencia: data('Data de competência inválida.').optional(),
+  vencimento: data('Data de vencimento inválida.').optional(),
+  dataPagamento: data('Data de pagamento inválida.').optional(),
+});
+
+/**
+ * Corrige as datas de um lançamento: o previsto muda competência e vencimento; o pago muda a data
+ * do pagamento (e a competência, para o DRE). Compra no cartão, pagamento de fatura, lançamento
+ * recebido antes do controle e vencimento de despesa fixa/cachê de show têm regras próprias.
+ */
+export async function editarDatas(
+  db: Db,
+  acesso: Acesso,
+  id: string,
+  dados: { competencia?: string; vencimento?: string; dataPagamento?: string },
+): Promise<void> {
+  exigir(acesso, 'financeiro', 'editar');
+  const d = validar(esquemaDatas, dados);
+  if (!d.competencia && !d.vencimento && !d.dataPagamento) throw new Error('Informe a data que quer mudar.');
+  await executarComo(db, acesso.usuarioId, async (tx) => {
+    const l = await carregar(tx, id);
+    if (l.status === 'cancelado') throw new Error('Lançamento cancelado não pode ser alterado.');
+    if (l.antesDoControle) throw new Error('Este valor foi recebido antes do início do controle. As datas dele não mudam.');
+    if (l.cartaoId) throw new Error('Compra no cartão: valor e datas não mudam. Cancele e lance de novo.');
+    if (l.faturaPagaId) throw new Error('Pagamento de fatura: cancele o pagamento e pague de novo na data certa.');
+    if (l.status === 'pago' && d.vencimento) throw new Error('Este lançamento já foi pago: só a data do pagamento muda.');
+    if (l.status !== 'pago' && d.dataPagamento) throw new Error('Este lançamento ainda não foi pago: ele só tem vencimento e competência.');
+    if (l.origemEvento && l.status !== 'pago' && (d.vencimento || d.competencia)) {
+      throw new Error('As datas vêm do show. Corrija a data (ou as parcelas) no show.');
+    }
+    if (l.despesaModeloId && d.competencia && mesDe(d.competencia) !== l.competencia) {
+      throw new Error('Despesa fixa: a competência segue o mês dela. Mude só o vencimento.');
+    }
+    try {
+      await tx
+        .update(lancamento)
+        .set({
+          ...(d.competencia && { competencia: mesDe(d.competencia) }),
+          ...(d.vencimento && { vencimento: d.vencimento }),
+          ...(d.dataPagamento && { dataPagamento: d.dataPagamento }),
+          atualizadoPor: acesso.usuarioId,
+          atualizadoEm: new Date(),
+        })
+        .where(eq(lancamento.id, id));
+    } catch (e) {
+      if (ehViolacaoUnica(e)) throw new Error('Já existe um lançamento deste mês para essa despesa fixa.');
+      throw e;
+    }
+  });
+}
+
 /** Cancela com motivo. Nada é apagado. Cancelar o pagamento de uma fatura a reabre. */
 export async function cancelarLancamento(db: Db, acesso: Acesso, id: string, motivo: string): Promise<void> {
   exigir(acesso, 'financeiro', 'editar');

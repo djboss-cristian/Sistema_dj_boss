@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { ehAdministrador, listarFuncoes, listarGrupos, listarPerfis, obterPessoa, tem } from '@djboss/core';
+import { BotaoApagar } from '@/components/apagar';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
 import { dataBR } from '@/lib/formatar';
@@ -70,6 +71,13 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ id: s
       <div className="max-w-2xl">
         <FichaPessoa pessoa={pessoa} grupos={grupos} funcoes={funcoes} administrador={admin} />
         {admin && !pessoa.temAcesso && <DarAcesso id={pessoa.id} faltando={pessoa.faltando} perfis={perfis} />}
+        {admin && !pessoa.temAcesso && (
+          <section className="painel mt-4">
+            <h2 className="text-lg font-bold">Apagar pessoa</h2>
+            <p className="ajuda mb-3 mt-1">Só o administrador apaga. Vai para a Lixeira e dá para desfazer. Quem tem acesso ao sistema não pode ser apagado.</p>
+            <BotaoApagar tipo="pessoa" id={pessoa.id} voltarPara="/pessoas" />
+          </section>
+        )}
       </div>
     </>
   );

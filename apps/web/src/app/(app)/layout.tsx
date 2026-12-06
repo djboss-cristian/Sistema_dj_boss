@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { itensDoMenu, lerMinhasPreferencias, nomesDoUsuario, tem } from '@djboss/core';
+import { AvisoDesfazer } from '@/components/aviso-desfazer';
 import { Menu } from '@/components/menu';
 import { ProvedorSaldos } from '@/components/saldos';
 import { AvisosNoNavegador } from '@/components/avisos';
@@ -47,6 +48,7 @@ export default async function LayoutApp({ children }: { children: React.ReactNod
           <BotaoSair />
         </div>
       </main>
+      <AvisoDesfazer />
       <BloqueioPorInatividade minutos={prefs.minutos_inatividade} />
       <AplicarTamanhoDoTexto grande={prefs.tamanho_texto === 'grande'} />
       {tem(acesso, 'financeiro', 'editar') && <SincronizarFila usuarioId={acesso.usuarioId} />}

@@ -13,6 +13,7 @@ import {
   definirOrcamento,
   desativarCartao,
   desativarConta,
+  editarDatas,
   editarLancamento,
   encerrarDespesaRecorrente,
   hojeEmSaoPaulo,
@@ -221,6 +222,20 @@ export async function editarAcao(_: Resultado, f: FormData): Promise<Resultado> 
     });
     revalidarFinanceiro();
     return 'Alterações salvas.';
+  });
+}
+
+/** Corrige competência, vencimento (previsto) ou data de pagamento (pago). Só manda o que veio no formulário. */
+export async function editarDatasAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const campo = (nome: string) => (f.has(nome) && texto(f, nome) ? texto(f, nome) : undefined);
+    await editarDatas(db(), await obterAcesso(), texto(f, 'id'), {
+      competencia: campo('competencia'),
+      vencimento: campo('vencimento'),
+      dataPagamento: campo('dataPagamento'),
+    });
+    revalidarFinanceiro();
+    return 'Datas salvas.';
   });
 }
 

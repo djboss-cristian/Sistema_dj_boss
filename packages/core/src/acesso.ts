@@ -14,6 +14,7 @@ export type ItemMenu =
   | 'producao'
   | 'pessoas'
   | 'configuracao'
+  | 'lixeira'
   | 'usuarios'
   | 'relatorios'
   | 'assistente';
@@ -138,6 +139,8 @@ export function itensDoMenu(acesso: Acesso): ItemMenu[] {
   if (ehAdministrador(acesso) || tem(acesso, 'producao', 'ver')) itens.push('pessoas');
   // Configuração da empresa: só o administrador.
   if (ehAdministrador(acesso)) itens.push('configuracao');
+  // Lixeira: quem edita ao menos um dos tipos apagáveis (mesma regra de podeEditarNaLixeira em lixeira.ts).
+  if (ehAdministrador(acesso) || tem(acesso, 'financeiro', 'editar') || tem(acesso, 'eventos', 'editar') || tem(acesso, 'crm', 'editar')) itens.push('lixeira');
   if (ehAdministrador(acesso)) itens.push('usuarios');
   if (tem(acesso, 'relatorios', 'ver') || podeVerRelatorioFinanceiro(acesso)) itens.push('relatorios');
   if (tem(acesso, 'assistente', 'ver')) itens.push('assistente');

@@ -8,6 +8,7 @@ import {
   adicionarEquipe,
   cancelarEvento,
   criarEvento,
+  definirParcelas,
   editarEvento,
   listarEventos,
   obterEvento,
@@ -90,6 +91,26 @@ describe('ligação com o financeiro', () => {
     expect(ls).toHaveLength(2);
     expect(ls.find((l) => l.origemEvento === 'cache')).toMatchObject({ valorCentavos: 1500000, vencimento: '2027-03-17' });
     expect(ls.find((l) => l.origemEvento === 'comissao')).toMatchObject({ valorCentavos: 300000, vencimento: '2027-03-17' });
+  });
+
+  it('corrigir só a data do show move a competência e a quarta do repasse; parcelas mantêm o próprio vencimento', async () => {
+    const id = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Troca a data', data: '2027-03-27' });
+    expect((await ativos(id)).map((l) => l.vencimento)).toEqual(['2027-03-31', '2027-03-31']);
+    await editarEvento(c.db, c.dono, id, { data: '2027-04-03' });
+    const ls = await ativos(id);
+    expect(ls).toHaveLength(2);
+    for (const l of ls) expect(l).toMatchObject({ competencia: '2027-04-01', vencimento: '2027-04-07', status: 'previsto' });
+
+    await definirParcelas(c.db, c.dono, id, [
+      { vencimento: '2027-04-10', valorCentavos: 500000 },
+      { vencimento: '2027-05-08', valorCentavos: 500000 },
+    ]);
+    await editarEvento(c.db, c.dono, id, { data: '2028-06-03' });
+    const comParcelas = await ativos(id);
+    expect(comParcelas).toHaveLength(4);
+    for (const l of comParcelas) expect(l.competencia).toBe('2028-06-01');
+    expect(comParcelas.filter((l) => l.parcelaNumero === 1).map((l) => l.vencimento)).toEqual(['2027-04-14', '2027-04-14']);
+    expect(comParcelas.filter((l) => l.parcelaNumero === 2).map((l) => l.vencimento)).toEqual(['2027-05-12', '2027-05-12']);
   });
 
   it('cancelar (cinza) exige motivo e cancela cachê e comissão', async () => {

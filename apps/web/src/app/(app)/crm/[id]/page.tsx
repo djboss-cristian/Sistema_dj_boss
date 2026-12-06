@@ -14,6 +14,7 @@ import {
   posVendasDoCliente,
   pessoasComCarteira,
 } from '@djboss/crm';
+import { BotaoApagar } from '@/components/apagar';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
@@ -473,6 +474,29 @@ export default async function PaginaCliente({ params }: { params: Promise<{ id: 
                   ))}
                 </ul>
               )}
+            </section>
+          )}
+
+          {editar && (
+            <section className="painel" aria-labelledby="t-apagar">
+              <h2 id="t-apagar" className="text-lg font-bold">
+                Apagar cliente
+              </h2>
+              <p className="ajuda mb-3 mt-1">Para o cadastro feito errado ou duplicado. Vai para a Lixeira e dá para desfazer.</p>
+              <BotaoApagar
+                tipo="cliente"
+                id={c.id}
+                voltarPara="/crm"
+                confirmar={{
+                  titulo: 'Apagar este cliente?',
+                  texto: (
+                    <p>
+                      <strong>{c.nome}</strong> vai para a Lixeira junto com as negociações dele
+                      {negociacoes.length > 0 && ` (${negociacoes.length})`}. Cliente com show na agenda não pode ser apagado.
+                    </p>
+                  ),
+                }}
+              />
             </section>
           )}
         </aside>

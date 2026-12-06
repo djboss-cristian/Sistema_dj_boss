@@ -393,6 +393,21 @@ export async function restaurar(db: Db, a: Acesso, lote: string): Promise<void> 
   }
 }
 
+/**
+ * Dias que faltam para o item sair da lixeira sozinho (0 = hoje é o último dia).
+ * Mesma conta do expurgo: vence quando apagado_em é anterior à meia-noite (São Paulo) de `hoje − dias`.
+ */
+export function diasRestantesNaLixeira(apagadoEm: Date, hoje: string, dias: number): number {
+  const diaApagado = apagadoEm.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  const dia = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 86_400_000;
+  return Math.max(0, dia(diaApagado) + dias - dia(hoje));
+}
+
+/** Quem pode abrir a Lixeira: quem edita ao menos um dos tipos. */
+export function podeVerLixeira(a: Acesso): boolean {
+  return TIPOS_LIXEIRA.some((t) => podeEditarNaLixeira(a, t));
+}
+
 export interface ItemLixeira {
   lote: string;
   tipo: TipoLixeira;

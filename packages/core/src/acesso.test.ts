@@ -101,7 +101,7 @@ describe('menu', () => {
     expect(menu).not.toContain('financeiro');
     expect(menu).not.toContain('configuracao');
     expect(menu).not.toContain('usuarios');
-    expect(menu).toEqual(['painel', 'eventos', 'crm', 'assistente']);
+    expect(menu).toEqual(['painel', 'eventos', 'crm', 'lixeira', 'assistente']);
   });
 
   it('dono vê todas as abas, inclusive Usuários', () => {
@@ -113,10 +113,19 @@ describe('menu', () => {
       'producao',
       'pessoas',
       'configuracao',
+      'lixeira',
       'usuarios',
       'relatorios',
       'assistente',
     ]);
+  });
+
+  it('Lixeira aparece para quem edita Financeiro, Eventos ou CRM, não para quem só edita a Produção', async () => {
+    const prod = await novo('producao', 'menu-prod-lixeira@exemplo.test');
+    expect(itensDoMenu(prod)).not.toContain('lixeira');
+    expect(itensDoMenu(dono)).toContain('lixeira');
+    const vend = await novo('vendedor', 'menu-vend-lixeira@exemplo.test');
+    expect(itensDoMenu(vend)).toContain('lixeira');
   });
 
   it('Pessoas aparece para quem vê a Produção e para o dono, não para o vendedor', async () => {
@@ -130,7 +139,7 @@ describe('menu', () => {
   it('Configuração aparece para quem edita o financeiro', async () => {
     const fin = await novo('financeiro', 'menu-fin@exemplo.test');
     // Quem tem Financeiro vê todos os shows (para conferir repasses), então vê a agenda.
-    expect(itensDoMenu(fin)).toEqual(['painel', 'financeiro', 'eventos', 'relatorios', 'assistente']);
+    expect(itensDoMenu(fin)).toEqual(['painel', 'financeiro', 'eventos', 'lixeira', 'relatorios', 'assistente']);
   });
 });
 

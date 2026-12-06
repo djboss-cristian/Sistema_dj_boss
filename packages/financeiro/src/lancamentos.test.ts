@@ -8,6 +8,7 @@ import {
   criarLancamento,
   criarTransferencia,
   custoMensal,
+  editarDatas,
   faturasDoCartao,
   informarValor,
   listarLancamentos,
@@ -316,5 +317,58 @@ describe('permissões', () => {
     await expect(listarLancamentos(c.db, c.vendedor, {})).rejects.toThrow(AcessoNegado);
     await expect(saldosPorCaixa(c.db, c.vendedor)).rejects.toThrow(AcessoNegado);
     expect(Array.isArray(await listarLancamentos(c.db, c.leitor, {}))).toBe(true);
+  });
+});
+
+describe('editar datas', () => {
+  it('previsto muda competência e vencimento; a auditoria guarda quem mudou', async () => {
+    const { ids } = await criarLancamento(c.db, c.financeiro, despesa({ descricao: 'Datas previsto (exemplo)' }));
+    await editarDatas(c.db, c.financeiro, ids[0]!, { competencia: '2026-11-15', vencimento: '2026-12-20' });
+    const l = await obterLancamento(c.db, c.financeiro, ids[0]!);
+    expect(l).toMatchObject({ competencia: '2026-11-01', vencimento: '2026-12-20', status: 'previsto', atualizadoPor: c.financeiro.usuarioId });
+  });
+
+  it('pago muda só a data do pagamento (e o saldo segue pago)', async () => {
+    const { ids } = await criarLancamento(c.db, c.financeiro, despesa({ descricao: 'Datas pago (exemplo)', vencimento: '2026-12-11' }));
+    await marcarComoPago(c.db, c.financeiro, ids[0]!, { dataPagamento: '2026-12-12' });
+    await editarDatas(c.db, c.financeiro, ids[0]!, { dataPagamento: '2026-12-09' });
+    const l = await obterLancamento(c.db, c.financeiro, ids[0]!);
+    expect(l).toMatchObject({ status: 'pago', dataPagamento: '2026-12-09', vencimento: '2026-12-11' });
+  });
+
+  it('recusa data de pagamento no previsto e vencimento no pago', async () => {
+    const { ids } = await criarLancamento(c.db, c.financeiro, despesa({ descricao: 'Datas recusa (exemplo)' }));
+    await expect(editarDatas(c.db, c.financeiro, ids[0]!, { dataPagamento: '2026-12-09' })).rejects.toThrow(/ainda não foi pago/i);
+    await marcarComoPago(c.db, c.financeiro, ids[0]!, { dataPagamento: '2026-12-10' });
+    await expect(editarDatas(c.db, c.financeiro, ids[0]!, { vencimento: '2026-12-20' })).rejects.toThrow(/já foi pago/i);
+  });
+
+  it('recusa data inválida, pedido vazio e lançamento cancelado', async () => {
+    const { ids } = await criarLancamento(c.db, c.financeiro, despesa({ descricao: 'Datas inválidas (exemplo)' }));
+    await expect(editarDatas(c.db, c.financeiro, ids[0]!, { vencimento: '10/12/2026' })).rejects.toThrow(/inválida/i);
+    await expect(editarDatas(c.db, c.financeiro, ids[0]!, {})).rejects.toThrow(/informe/i);
+    await cancelarLancamento(c.db, c.financeiro, ids[0]!, 'teste');
+    await expect(editarDatas(c.db, c.financeiro, ids[0]!, { vencimento: '2026-12-20' })).rejects.toThrow(/cancelado/i);
+  });
+
+  it('compra no cartão não muda de data aqui', async () => {
+    const { ids } = await criarLancamento(c.db, c.financeiro, {
+      ...despesa({ descricao: 'Compra datas (exemplo)', valorCentavos: 3000 }),
+      formaPagamento: 'cartao_credito',
+      cartaoId: c.cartaoPj,
+      dataCompra: '2027-08-05',
+    });
+    await expect(editarDatas(c.db, c.financeiro, ids[0]!, { vencimento: '2027-09-20' })).rejects.toThrow(/cartão/i);
+  });
+
+  it('recebido antes do controle fica protegido', async () => {
+    const { ids } = await criarLancamento(c.db, c.financeiro, despesa({ descricao: 'Antes do controle (exemplo)' }));
+    await c.db.update(lancamento).set({ status: 'pago', dataPagamento: '2026-12-10', antesDoControle: true }).where(eq(lancamento.id, ids[0]!));
+    await expect(editarDatas(c.db, c.financeiro, ids[0]!, { dataPagamento: '2026-12-01' })).rejects.toThrow(/antes do início do controle/i);
+  });
+
+  it('só quem edita o Financeiro muda datas', async () => {
+    const { ids } = await criarLancamento(c.db, c.financeiro, despesa({ descricao: 'Datas permissão (exemplo)' }));
+    await expect(editarDatas(c.db, c.leitor, ids[0]!, { vencimento: '2026-12-20' })).rejects.toThrow(AcessoNegado);
   });
 });

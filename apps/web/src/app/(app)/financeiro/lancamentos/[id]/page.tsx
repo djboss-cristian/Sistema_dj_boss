@@ -3,12 +3,13 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { tem } from '@djboss/core';
 import { formatarReais, hojeEmSaoPaulo, listarCategorias, NOMES_AJUSTE, NOMES_FORMA, obterLancamento, TIPOS_AJUSTE } from '@djboss/financeiro';
+import { BotaoApagar } from '@/components/apagar';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
 import { dataBR, mesPorExtenso, valorParaCampo } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
-import { cancelarAcao, editarAcao, informarValorAcao, marcarComoPagoAcao } from '../../acoes';
+import { cancelarAcao, editarAcao, editarDatasAcao, informarValorAcao, marcarComoPagoAcao } from '../../acoes';
 import { pagarComJurosAcao, registrarAjusteAcao } from '../../acoes-ajustes';
 import { NOMES_TIPO, NOMES_TIPO_DESPESA, SeloStatus, Valor } from '../../componentes';
 import { EnviarComprovante } from './enviar-comprovante';
@@ -32,6 +33,13 @@ export default async function PaginaLancamento({
   const podeEditar = tem(acesso, 'financeiro', 'editar');
   const aberto = l.status !== 'cancelado';
   const noCartao = l.cartaoId != null;
+  // Datas: compra no cartão, pagamento de fatura, recebido antes do controle e previsto de show seguem outras regras.
+  const podeMudarDatas =
+    (l.tipo === 'receita' || l.tipo === 'despesa') &&
+    !noCartao &&
+    !l.antesDoControle &&
+    (l.status === 'pago' || !l.origemEvento) &&
+    l.status !== 'cancelado';
   const categorias = podeEditar && aberto && (l.tipo === 'receita' || l.tipo === 'despesa') ? await listarCategorias(db(), acesso) : [];
   const doTipo = categorias.filter((c) => c.tipo === l.tipo);
 
@@ -215,6 +223,30 @@ export default async function PaginaLancamento({
               </details>
             )}
 
+            {podeMudarDatas && (
+              <details className="painel">
+                <summary className="cursor-pointer text-lg font-bold">Corrigir datas</summary>
+                <p className="ajuda mt-2">
+                  {l.status === 'pago'
+                    ? 'Muda o dia em que o pagamento aconteceu. O vencimento fica como estava.'
+                    : 'Muda o mês de competência e o dia de vencimento. O pagamento ainda não aconteceu.'}
+                </p>
+                <Formulario acao={editarDatasAcao} rotulo="Salvar datas" limparAoSalvar={false} className="mt-3 grid gap-4">
+                  <input type="hidden" name="id" value={l.id} />
+                  {l.status === 'pago' ? (
+                    <Campo rotulo="Data do pagamento" nome="dataPagamento" type="date" defaultValue={l.dataPagamento ?? ''} required />
+                  ) : (
+                    <>
+                      <Campo rotulo="Vencimento" nome="vencimento" type="date" defaultValue={l.vencimento} required />
+                      {!l.despesaModeloId && (
+                        <Campo rotulo="Competência (mês)" nome="competencia" type="date" defaultValue={l.competencia} required ajuda="Vale o mês; o dia é ignorado." />
+                      )}
+                    </>
+                  )}
+                </Formulario>
+              </details>
+            )}
+
             {(l.tipo === 'receita' || l.tipo === 'despesa') && !l.ajusteDeId && (
               <details className="painel">
                 <summary className="cursor-pointer text-lg font-bold">Corrigir dados</summary>
@@ -246,7 +278,6 @@ export default async function PaginaLancamento({
                         defaultValue={valorParaCampo(l.valorCentavos)}
                         ajuda={l.tipo === 'despesa' && l.status !== 'pago' ? 'Deixe vazio se ainda não sabe o valor.' : undefined}
                       />
-                      <Campo rotulo="Vencimento" nome="vencimento" type="date" defaultValue={l.vencimento} required />
                     </>
                   )}
                   <label className="block">
@@ -268,6 +299,17 @@ export default async function PaginaLancamento({
                 <Campo rotulo="Motivo" nome="motivo" required placeholder="Ex.: lançado em duplicidade" />
               </Formulario>
             </details>
+          </aside>
+        )}
+        {podeEditar && (
+          <aside className="grid content-start gap-4 lg:col-start-2">
+            <section className="painel">
+              <h2 className="text-lg font-bold">Apagar lançamento</h2>
+              <p className="ajuda mb-3 mt-1">
+                Para o que foi lançado errado. Vai para a Lixeira e dá para desfazer. Para manter no histórico com motivo, use Cancelar.
+              </p>
+              <BotaoApagar tipo="lancamento" id={l.id} voltarPara={`/financeiro/lancamentos?mes=${l.competencia.slice(0, 7)}`} />
+            </section>
           </aside>
         )}
       </div>

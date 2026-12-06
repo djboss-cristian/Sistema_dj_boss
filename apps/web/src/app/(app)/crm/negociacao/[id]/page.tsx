@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { ehAdministrador } from '@djboss/core';
 import { ETAPAS, ETAPAS_ABERTAS, obterNegociacao, ORIGENS } from '@djboss/crm';
 import { hojeEmSaoPaulo } from '@djboss/financeiro';
+import { BotaoApagar } from '@/components/apagar';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
@@ -266,6 +267,14 @@ export default async function PaginaNegociacao({ params }: { params: Promise<{ i
               </details>
             )}
           </section>
+
+          {editar && (
+            <section className="painel">
+              <h2 className="text-lg font-bold">Apagar negociação</h2>
+              <p className="ajuda mb-3 mt-1">Para a negociação lançada errada. Vai para a Lixeira e dá para desfazer.</p>
+              <BotaoApagar tipo="negociacao" id={n.id} voltarPara={`/crm/${d.cliente.id}`} />
+            </section>
+          )}
         </aside>
       </div>
     </>

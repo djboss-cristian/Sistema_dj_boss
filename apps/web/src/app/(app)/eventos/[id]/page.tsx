@@ -15,6 +15,7 @@ import {
 } from '@djboss/eventos';
 import { hojeEmSaoPaulo, statusExibido } from '@djboss/financeiro';
 import { podeVerFicha } from '@djboss/producao';
+import { BotaoApagar } from '@/components/apagar';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
@@ -369,6 +370,9 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
               <summary className="cursor-pointer text-lg font-bold">{aberto ? 'Corrigir dados' : 'Reativar show'}</summary>
               <Formulario acao={editarEventoAcao} rotulo="Salvar alterações" limparAoSalvar={false} className="mt-3 grid gap-4">
                 <input type="hidden" name="id" value={e.id} />
+                <p className="ajuda">
+                  Mudar a data do show move a competência e a quarta do repasse do cachê e da comissão que ainda não foram recebidos. Parcelas mantêm o próprio vencimento.
+                </p>
                 <CamposEvento e={e} mostrarCache={verCache} mostrarComissao={e.financeiro != null} vendedores={veTodosOsShows(acesso) ? pessoas : undefined} clientes={clientes} hoje={hoje} />
               </Formulario>
             </details>
@@ -385,6 +389,27 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                 </Formulario>
               </details>
             )}
+
+            <section className="painel">
+              <h2 className="text-lg font-bold">Apagar show</h2>
+              <p className="ajuda mb-3 mt-1">
+                Para o show lançado errado. Para um show que não vai mais acontecer, use Cancelar show: ele fica no histórico.
+              </p>
+              <BotaoApagar
+                tipo="evento"
+                id={e.id}
+                voltarPara="/eventos"
+                confirmar={{
+                  titulo: 'Apagar este show?',
+                  texto: (
+                    <p>
+                      <strong>{e.nome}</strong> ({dataBR(e.data)}) vai para a Lixeira junto com o cachê e a comissão previstos, as parcelas, a
+                      equipe, os deslocamentos e a ficha de produção.
+                    </p>
+                  ),
+                }}
+              />
+            </section>
           </aside>
         )}
       </div>

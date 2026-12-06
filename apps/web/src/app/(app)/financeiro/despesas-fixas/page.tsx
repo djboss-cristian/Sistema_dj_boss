@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { tem } from '@djboss/core';
 import { formatarReais, hojeEmSaoPaulo, listarCaixas, listarDespesasRecorrentes, NOMES_FORMA, tiposDoEscopo } from '@djboss/financeiro';
+import { BotaoApagar } from '@/components/apagar';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
@@ -148,6 +149,21 @@ export default async function PaginaDespesasFixas() {
                       )}
                     </details>
                   )}
+                  <div>
+                    <BotaoApagar
+                      tipo="despesa_modelo"
+                      id={m.id}
+                      rotulo="Apagar despesa fixa"
+                      confirmar={{
+                        titulo: 'Apagar esta despesa fixa?',
+                        texto: (
+                          <p>
+                            <strong>{m.descricao}</strong> vai para a Lixeira junto com os meses ainda previstos. Os meses já pagos continuam no histórico.
+                          </p>
+                        ),
+                      }}
+                    />
+                  </div>
                   <details>
                     <summary className="cursor-pointer text-sm font-semibold text-vermelho underline">Encerrar</summary>
                     <Formulario acao={encerrarRecorrenteAcao} rotulo="Encerrar despesa" variante="perigo" limparAoSalvar={false} className="mt-3 grid gap-3">

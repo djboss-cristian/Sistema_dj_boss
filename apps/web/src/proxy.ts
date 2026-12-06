@@ -5,8 +5,8 @@ import { NextResponse, type NextRequest } from 'next/server';
  * /ficha-grupo: link do PDF da versão do grupo (sem login; vale até 7 dias depois do show).
  * /lead: formulário público de pedido de orçamento (limite por origem e campo isca em @djboss/crm).
  */
-const PUBLICAS = ['/entrar', '/configuracao-pendente', '/offline', '/ficha-grupo', '/lead', '/api/avisos/enviar'];
-// /api/avisos/enviar: envio agendado das notificações; exige o segredo CRON_SECRET no cabeçalho.
+const PUBLICAS = ['/entrar', '/configuracao-pendente', '/offline', '/ficha-grupo', '/lead', '/api/avisos/enviar', '/api/lixeira/limpar'];
+// /api/avisos/enviar e /api/lixeira/limpar: rotinas agendadas; exigem o segredo CRON_SECRET no cabeçalho.
 
 /**
  * Renova a sessão do Supabase a cada requisição e manda quem não entrou para /entrar.

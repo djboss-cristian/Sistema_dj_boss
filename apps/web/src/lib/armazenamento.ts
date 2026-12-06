@@ -96,3 +96,25 @@ export async function baixarArquivoProducao(caminho: string): Promise<ArrayBuffe
   if (error || !data) throw new Error('Arquivo indisponível.');
   return data.arrayBuffer();
 }
+
+/**
+ * Remove arquivos do armazenamento (usado depois de apagar de vez um item da lixeira).
+ * Falha de armazenamento é registrada e não interrompe quem chamou: o banco já foi limpo.
+ */
+export async function removerArquivos(arquivos: { bucket: string; caminho: string }[]): Promise<{ removidos: number; falhas: number }> {
+  let removidos = 0;
+  let falhas = 0;
+  const porBucket = new Map<string, string[]>();
+  for (const a of arquivos) porBucket.set(a.bucket, [...(porBucket.get(a.bucket) ?? []), a.caminho]);
+  for (const [bucket, caminhos] of porBucket) {
+    try {
+      const { error } = await admin().storage.from(bucket).remove(caminhos);
+      if (error) throw error;
+      removidos += caminhos.length;
+    } catch (e) {
+      falhas += caminhos.length;
+      console.error(`Lixeira: não foi possível remover ${caminhos.length} arquivo(s) do armazenamento (${bucket}).`, e instanceof Error ? e.message : e);
+    }
+  }
+  return { removidos, falhas };
+}
