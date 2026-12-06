@@ -14,6 +14,7 @@ import {
   lancamentoDivisao,
   lancamentoEtiqueta,
   subcategoria,
+  transacaoBancaria,
 } from '@djboss/db/schema';
 import { executarComo, exigir, type Acesso } from '@djboss/core';
 import { escopoDoTipoCaixa, tiposDoEscopo, type Escopo } from './escopo';
@@ -433,6 +434,11 @@ export async function editarLancamento(db: Db, acesso: Acesso, id: string, dados
   });
 }
 
+async function conciliadoComExtrato(tx: Db, id: string): Promise<boolean> {
+  const [t] = await tx.select({ id: transacaoBancaria.id }).from(transacaoBancaria).where(eq(transacaoBancaria.lancamentoId, id));
+  return Boolean(t);
+}
+
 const esquemaDatas = z.object({
   competencia: data('Data de competência inválida.').optional(),
   vencimento: data('Data de vencimento inválida.').optional(),
@@ -440,8 +446,8 @@ const esquemaDatas = z.object({
 });
 
 /**
- * Corrige as datas de um lançamento: o previsto muda competência e vencimento; o pago muda a data
- * do pagamento (e a competência, para o DRE). Compra no cartão, pagamento de fatura, lançamento
+ * Corrige as datas de um lançamento: o previsto muda competência e vencimento; o pago muda só a data
+ * do pagamento. Recebimento de quarta, conciliação com o extrato, compra no cartão, pagamento de fatura, lançamento
  * recebido antes do controle e vencimento de despesa fixa/cachê de show têm regras próprias.
  */
 export async function editarDatas(
@@ -459,7 +465,11 @@ export async function editarDatas(
     if (l.antesDoControle) throw new Error('Este valor foi recebido antes do início do controle. As datas dele não mudam.');
     if (l.cartaoId) throw new Error('Compra no cartão: valor e datas não mudam. Cancele e lance de novo.');
     if (l.faturaPagaId) throw new Error('Pagamento de fatura: cancele o pagamento e pague de novo na data certa.');
-    if (l.status === 'pago' && d.vencimento) throw new Error('Este lançamento já foi pago: só a data do pagamento muda.');
+    if (l.status === 'pago' && (d.vencimento || d.competencia)) throw new Error('Este lançamento já foi pago: só a data do pagamento muda.');
+    if (d.dataPagamento && l.repasseId) throw new Error('Este lançamento está num recebimento de quarta. Cancele o recebimento antes de mudar a data.');
+    if (d.dataPagamento && (await conciliadoComExtrato(tx, id))) {
+      throw new Error('Este lançamento está conciliado com o extrato. Desfaça a conciliação antes de mudar a data.');
+    }
     if (l.status !== 'pago' && d.dataPagamento) throw new Error('Este lançamento ainda não foi pago: ele só tem vencimento e competência.');
     if (l.origemEvento && l.status !== 'pago' && (d.vencimento || d.competencia)) {
       throw new Error('As datas vêm do show. Corrija a data (ou as parcelas) no show.');
@@ -673,6 +683,8 @@ export interface LancamentoDetalhado extends LinhaLancamento {
   ajustes: Lancamento[];
   /** Valor base + ajustes. Null enquanto a parcela está sem valor. */
   totalPagoCentavos: number | null;
+  /** Está em recebimento de quarta ou conciliado com o extrato: a data de pagamento não muda aqui. */
+  datasTravadas: boolean;
 }
 
 export async function obterLancamento(db: Db, acesso: Acesso, id: string, hoje = hojeEmSaoPaulo()): Promise<LancamentoDetalhado> {
@@ -692,7 +704,8 @@ export async function obterLancamento(db: Db, acesso: Acesso, id: string, hoje =
     .where(and(eq(lancamento.ajusteDeId, id), ne(lancamento.status, 'cancelado'), vivo(lancamento)))
     .orderBy(asc(lancamento.tipoAjuste));
   const totalPagoCentavos = l.valorCentavos == null ? null : ajustes.reduce((s, a) => s + (a.valorCentavos ?? 0), l.valorCentavos);
-  return { ...l, ...nomes!, divisao, etiquetas: etiquetas.map((e) => e.nome), anexos, ajustes, totalPagoCentavos };
+  const datasTravadas = l.repasseId != null || (await conciliadoComExtrato(db, id));
+  return { ...l, ...nomes!, divisao, etiquetas: etiquetas.map((e) => e.nome), anexos, ajustes, totalPagoCentavos, datasTravadas };
 }
 
 /** Lançamentos com os nomes de categoria, caixa e cartão, e o status que a tela mostra. */

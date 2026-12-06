@@ -38,6 +38,7 @@ export default async function PaginaLancamento({
     (l.tipo === 'receita' || l.tipo === 'despesa') &&
     !noCartao &&
     !l.antesDoControle &&
+    !(l.status === 'pago' && l.datasTravadas) &&
     (l.status === 'pago' || !l.origemEvento) &&
     l.status !== 'cancelado';
   const categorias = podeEditar && aberto && (l.tipo === 'receita' || l.tipo === 'despesa') ? await listarCategorias(db(), acesso) : [];

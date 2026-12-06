@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { lancamento } from '@djboss/db/schema';
+import { conta as contaTabela, lancamento, transacaoBancaria } from '@djboss/db/schema';
 import { AcessoNegado } from '@djboss/core';
 import { montarCenario } from './teste-apoio';
 import {
@@ -349,6 +349,25 @@ describe('editar datas', () => {
     await expect(editarDatas(c.db, c.financeiro, ids[0]!, {})).rejects.toThrow(/informe/i);
     await cancelarLancamento(c.db, c.financeiro, ids[0]!, 'teste');
     await expect(editarDatas(c.db, c.financeiro, ids[0]!, { vencimento: '2026-12-20' })).rejects.toThrow(/cancelado/i);
+  });
+
+  it('pago não muda a competência, só a data do pagamento', async () => {
+    const { ids } = await criarLancamento(c.db, c.financeiro, despesa({ descricao: 'Datas competência pago (exemplo)' }));
+    await marcarComoPago(c.db, c.financeiro, ids[0]!, { dataPagamento: '2026-12-10' });
+    await expect(editarDatas(c.db, c.financeiro, ids[0]!, { competencia: '2026-11-01' })).rejects.toThrow(/já foi pago/i);
+  });
+
+  it('pago conciliado com o extrato não muda a data', async () => {
+    const { ids } = await criarLancamento(c.db, c.financeiro, despesa({ descricao: 'Datas conciliado (exemplo)' }));
+    await marcarComoPago(c.db, c.financeiro, ids[0]!, { dataPagamento: '2026-12-10' });
+    const [conta] = await c.db.select({ id: contaTabela.id }).from(contaTabela).limit(1);
+    const [t] = await c.db
+      .insert(transacaoBancaria)
+      .values({ contaId: conta!.id, data: '2026-12-10', valorCentavos: -15000, descricao: 'Extrato fictício', lancamentoId: ids[0]!, provedor: 'ofx', idExterno: 'fitid-datas-1', escopo: 'pj', importadoPor: c.financeiro.usuarioId })
+      .returning();
+    expect(t).toBeTruthy();
+    await expect(editarDatas(c.db, c.financeiro, ids[0]!, { dataPagamento: '2026-12-09' })).rejects.toThrow(/conciliado com o extrato/i);
+    expect((await obterLancamento(c.db, c.financeiro, ids[0]!)).datasTravadas).toBe(true);
   });
 
   it('compra no cartão não muda de data aqui', async () => {
