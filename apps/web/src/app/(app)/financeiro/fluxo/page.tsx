@@ -102,6 +102,7 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
                 <div className="text-right">
                   <dt className="text-texto-suave">Saldo</dt>
                   <dd className="font-bold"><Saldo centavos={m.saldoFinal} /></dd>
+                  {m.aberturaCentavos !== 0 && <dd className="text-xs text-texto-suave">com saldo de abertura</dd>}
                 </div>
               </dl>
             </li>
@@ -162,6 +163,7 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
                   </td>
                   <td className="px-4 py-3 text-right font-bold">
                     <Saldo centavos={m.saldoFinal} />
+                    {m.aberturaCentavos !== 0 && <span className="block text-xs font-normal text-texto-suave">com saldo de abertura</span>}
                   </td>
                 </tr>
               );

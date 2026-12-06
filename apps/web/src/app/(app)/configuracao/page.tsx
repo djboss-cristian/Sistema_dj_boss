@@ -129,7 +129,9 @@ export default async function PaginaConfiguracao({ searchParams }: { searchParam
           </ul>
           {atual.secao === 'financeiro' && (
             <p className="ajuda mt-4">
-              Contas, cartões, categorias e saldos de abertura ficam em <Link href="/financeiro" className="underline">Financeiro</Link>.
+              Saldos de abertura, parcelas já recebidas e a fatura anterior ficam em{' '}
+              <Link href="/configuracao/inicio" className="underline">Início do controle</Link>. Contas, cartões e categorias ficam em{' '}
+              <Link href="/financeiro" className="underline">Financeiro</Link>.
             </p>
           )}
         </div>
