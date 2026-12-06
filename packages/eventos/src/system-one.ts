@@ -7,13 +7,15 @@
  * - Repetido = mesmo código do System One; sem código, mesma data, mesma cidade e nome parecido.
  * - Repetidos anteriores ao corte não são alterados. Shows novos anteriores ao corte entram como
  *   histórico, sem cachê nem comissão no financeiro.
+ * - Sinal já pago (coluna opcional): no show novo confirmado, vira a parcela 1, marcada como recebida
+ *   antes do controle (fica no show, fora do caixa); o resto do cachê vira a parcela 2, no dia do show.
  * - Só o administrador importa.
  */
 import { asc, desc, sql } from 'drizzle-orm';
 import type { Db } from '@djboss/db';
 import { evento, importacaoSystemOne, lancamento } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, type Acesso } from '@djboss/core';
-import { formatarReais } from '@djboss/financeiro';
+import { formatarReais, hojeEmSaoPaulo } from '@djboss/financeiro';
 import { atualizarEventoImportado, inserirEventoImportado, type EdicaoEvento } from './eventos';
 import { NOMES_STATUS, type StatusEvento } from './regras';
 
@@ -33,6 +35,7 @@ export const CAMPOS_SYSTEM_ONE = [
   { campo: 'contratante', rotulo: 'Contratante (só o nome)', obrigatorio: false },
   { campo: 'status', rotulo: 'Status', obrigatorio: true },
   { campo: 'cache', rotulo: 'Cachê', obrigatorio: false },
+  { campo: 'sinal', rotulo: 'Sinal já pago', obrigatorio: false },
   { campo: 'inicio', rotulo: 'Horário de início', obrigatorio: false },
 ] as const;
 
@@ -79,6 +82,7 @@ const PADROES: Record<CampoSystemOne, RegExp> = {
   contratante: /^(contratante|cliente|empresa)\b/,
   status: /^(status|situacao)\b/,
   cache: /^(cache|valor|cachet)\b/,
+  sinal: /^(sinal|entrada|adiantamento)\b/,
   inicio: /^(inicio|horario|hora)\b/,
 };
 
@@ -203,6 +207,8 @@ export interface ShowLido {
   contratante: string | null;
   status: StatusEvento;
   cacheCentavos: number | null;
+  /** Sinal já pago (só show novo confirmado usa). */
+  sinalCentavos: number | null;
   inicio: string | null;
 }
 
@@ -251,6 +257,15 @@ function lerLinha(l: string[], mapa: MapaColunas): ShowLido {
   if (!cidade) throw new Error('Linha sem cidade.');
   const cacheCentavos = lerValor(v('cache'));
   if (status === 'verde' && cacheCentavos == null) throw new Error('Show confirmado precisa do cachê.');
+  let sinalCentavos: number | null;
+  try {
+    sinalCentavos = lerValor(v('sinal'));
+  } catch {
+    throw new Error(`Sinal inválido: "${v('sinal')}".`);
+  }
+  if (sinalCentavos != null && (cacheCentavos == null || sinalCentavos >= cacheCentavos)) {
+    throw new Error('O sinal precisa ser menor que o cachê.');
+  }
   let uf = v('uf').toUpperCase();
   let cidadeFinal = cidade;
   // Show fora do Brasil: o System One põe o país na coluna UF ("Paraguai"). O país vai junto da cidade.
@@ -269,6 +284,7 @@ function lerLinha(l: string[], mapa: MapaColunas): ShowLido {
     contratante: v('contratante') || null,
     status,
     cacheCentavos,
+    sinalCentavos,
     inicio: lerHora(v('inicio')),
   };
 }
@@ -416,9 +432,10 @@ export async function previaSystemOne(db: Db, a: Acesso, tabela: string[][], map
 export async function importarSystemOne(
   db: Db,
   a: Acesso,
-  o: { nomeArquivo: string; tabela: string[][]; mapa: MapaColunas },
+  o: { nomeArquivo: string; tabela: string[][]; mapa: MapaColunas; hoje?: string },
 ): Promise<{ criados: number; atualizados: number; ignorados: number }> {
   exigirAdministrador(a);
+  const hoje = o.hoje ?? hojeEmSaoPaulo();
   const nomeArquivo = o.nomeArquivo.trim().slice(0, 200) || 'arquivo';
   return executarComo(db, a.usuarioId, async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('importacao_system_one'))`);
@@ -444,7 +461,11 @@ export async function importarSystemOne(
             prazoReserva: s.status === 'amarelo' ? s.data : null,
             motivoCancelamento: s.status === 'cinza' ? 'Cancelado no System One.' : null,
           },
-          { systemOneId: s.codigo, semFinanceiro: s.data < CORTE_SYSTEM_ONE },
+          {
+            systemOneId: s.codigo,
+            semFinanceiro: s.data < CORTE_SYSTEM_ONE,
+            ...(s.sinalCentavos != null && s.status === 'verde' && { sinal: { valorCentavos: s.sinalCentavos, hoje } }),
+          },
         );
         criados++;
       } else if (acao.tipo === 'atualiza') {

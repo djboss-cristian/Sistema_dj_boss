@@ -290,6 +290,19 @@ export const conta = pgTable(
   (t) => [check('conta_ultimos_digitos', sql`${t.ultimosDigitos} ~ '^[0-9]{4}$'`)],
 );
 
+/**
+ * Saldo de cada conta na data de início do controle (pode ser negativo).
+ * Entra no saldo do caixa da conta a partir dessa data.
+ */
+export const saldoAbertura = pgTable('saldo_abertura', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  contaId: uuid('conta_id').notNull().unique().references(() => conta.id),
+  data: date('data', { mode: 'string' }).notNull(),
+  valorCentavos: centavos('valor_centavos').notNull(),
+  criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+  criadoEm: criadoEm(),
+});
+
 export const cartao = pgTable(
   'cartao',
   {
@@ -737,6 +750,8 @@ export const lancamento = pgTable(
     tipoAjuste: tipoAjusteEnum('tipo_ajuste'),
     parcelaNumero: integer('parcela_numero'),
     parcelaTotal: integer('parcela_total'),
+    /** Já pago antes da data de início do controle: fica no histórico (show, relatórios), fora do saldo e do fluxo. */
+    antesDoControle: boolean('antes_do_controle').notNull().default(false),
     /** Gerada no aparelho: o reenvio do mesmo lançamento offline não duplica. */
     chaveOffline: text('chave_offline').unique(),
     observacoes: text('observacoes'),
@@ -1297,6 +1312,8 @@ export const eventoParcela = pgTable(
     total: integer('total').notNull(),
     vencimento: date('vencimento', { mode: 'string' }).notNull(),
     valorCentavos: centavos('valor_centavos').notNull(),
+    /** Recebida antes do início do controle: o cachê e a comissão dela ficam pagos, fora do caixa. */
+    recebidaAntesDoControle: boolean('recebida_antes_do_controle').notNull().default(false),
     /** Parcelas substituídas ficam guardadas como inativas (nada é apagado). */
     ativo: boolean('ativo').notNull().default(true),
     criadoPor: uuid('criado_por').notNull().references(() => usuario.id),

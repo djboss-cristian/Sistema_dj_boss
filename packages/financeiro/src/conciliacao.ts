@@ -54,6 +54,8 @@ export async function conciliacao(db: Db, acesso: Acesso, o: { escopo: Escopo; d
       and(
         inArray(lancamento.caixaId, caixas),
         eq(lancamento.status, 'pago'),
+        // Pago antes do início do controle: não tem movimento no banco do período controlado.
+        eq(lancamento.antesDoControle, false),
         inArray(lancamento.tipo, ['receita', 'despesa']),
         isNull(lancamento.cartaoId),
         isNull(lancamento.repasseId),

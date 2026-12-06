@@ -161,17 +161,22 @@ const reais = (centavos: number) => (centavos / 100).toLocaleString('pt-BR', { s
  * Verde com cachê: cria ou atualiza. Amarelo ou cinza: cancela com motivo.
  * Com parcelas, cada parcela tem o seu cachê e a sua comissão (proporcional), no recebimento
  * da quarta seguinte ao vencimento dela. O que já foi recebido não muda.
+ * Parcela recebida antes do início do controle: cachê e comissão dela ficam pagos (no vencimento),
+ * marcados `antesDoControle` (fora do saldo e do fluxo). Desmarcar volta o mesmo lançamento a previsto.
+ * Roda dentro da transação de quem chama; a permissão é conferida lá.
  */
-async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Promise<void> {
+export async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Promise<void> {
   // Histórico importado (antes do corte): não gera cachê nem comissão.
   if (e.semFinanceiro) return;
   const atuais = await tx
     .select()
     .from(lancamento)
     .where(and(eq(lancamento.eventoId, e.id), isNotNull(lancamento.origemEvento), ne(lancamento.status, 'cancelado')));
+  // Recebido de verdade (repasse ou baixa): trava. O recebido antes do controle pode ser refeito.
+  const travado = (l: (typeof atuais)[number]) => l.status === 'pago' && !l.antesDoControle;
 
   if (e.status !== 'verde' || e.cacheCentavos == null) {
-    if (atuais.some((l) => l.status === 'pago')) throw new Error(JA_REPASSADO);
+    if (atuais.some(travado)) throw new Error(JA_REPASSADO);
     const motivo =
       e.status === 'cinza' ? `Show cancelado: ${e.motivoCancelamento}` : 'O show voltou a ser reserva (amarelo).';
     for (const l of atuais) {
@@ -196,13 +201,19 @@ async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Promise<v
   const ref = await referenciasFinanceiras(tx);
   const competencia = mesDe(e.data);
   const fatias = parcelas.length
-    ? parcelas.map((p) => ({ numero: p.numero as number | null, total: p.total as number | null, valor: p.valorCentavos, venc: p.vencimento }))
-    : [{ numero: null, total: null, valor: e.cacheCentavos, venc: e.data }];
+    ? parcelas.map((p) => ({
+        numero: p.numero as number | null,
+        total: p.total as number | null,
+        valor: p.valorCentavos,
+        venc: p.vencimento,
+        recebida: p.recebidaAntesDoControle,
+      }))
+    : [{ numero: null, total: null, valor: e.cacheCentavos, venc: e.data, recebida: false }];
   const comissoes = comissaoPorParcela(e.cacheCentavos, e.comissaoBp, fatias.map((f) => f.valor));
   const desejados = fatias
     .flatMap((f, i) => {
       const sufixo = f.numero ? ` (parcela ${f.numero}/${f.total})` : '';
-      const comum = { parcelaNumero: f.numero, parcelaTotal: f.total, vencimento: quartaDoRepasse(f.venc) };
+      const comum = { parcelaNumero: f.numero, parcelaTotal: f.total, vencimento: quartaDoRepasse(f.venc), recebida: f.recebida };
       return [
         {
           ...comum,
@@ -231,7 +242,7 @@ async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Promise<v
   const chavesDesejadas = new Set(desejados.map((d) => chave(d.origem, d.parcelaNumero)));
   for (const l of atuais) {
     if (chavesDesejadas.has(chave(l.origemEvento, l.parcelaNumero))) continue;
-    if (l.status === 'pago') throw new Error(JA_REPASSADO);
+    if (travado(l)) throw new Error(JA_REPASSADO);
     await tx
       .update(lancamento)
       .set({
@@ -256,6 +267,9 @@ async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Promise<v
         valorCentavos: d.valor,
         competencia,
         vencimento,
+        status: d.recebida ? 'pago' : 'previsto',
+        dataPagamento: d.recebida ? vencimento : null,
+        antesDoControle: d.recebida,
         caixaId: ref.caixaId,
         formaPagamento: 'transferencia_bancaria',
         clienteId: d.tipo === 'receita' ? e.clienteId : null,
@@ -268,16 +282,25 @@ async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Promise<v
       continue;
     }
     const mudouValorOuData = l.valorCentavos !== d.valor || l.vencimento !== vencimento || l.competencia !== competencia;
-    if (l.status === 'pago' && mudouValorOuData) throw new Error(JA_REPASSADO);
+    if (travado(l) && mudouValorOuData) throw new Error(JA_REPASSADO);
+    // Marcar ou desmarcar a parcela recebida antes do controle muda o mesmo lançamento.
+    const mudouRecebida = !travado(l) && d.recebida !== l.antesDoControle;
     const clienteId = d.tipo === 'receita' ? e.clienteId : null;
-    if (mudouValorOuData || l.descricao !== d.descricao || l.clienteId !== clienteId || l.parcelaTotal !== d.parcelaTotal) {
+    if (mudouValorOuData || mudouRecebida || l.descricao !== d.descricao || l.clienteId !== clienteId || l.parcelaTotal !== d.parcelaTotal) {
       await tx
         .update(lancamento)
         .set({
           descricao: d.descricao,
           clienteId,
           parcelaTotal: d.parcelaTotal,
-          ...(l.status !== 'pago' && { valorCentavos: d.valor, competencia, vencimento }),
+          ...(!travado(l) && {
+            valorCentavos: d.valor,
+            competencia,
+            vencimento,
+            status: d.recebida ? ('pago' as const) : ('previsto' as const),
+            dataPagamento: d.recebida ? vencimento : null,
+            antesDoControle: d.recebida,
+          }),
           atualizadoPor: ator.usuarioId,
           atualizadoEm: new Date(),
         })
@@ -375,7 +398,12 @@ export async function inserirEventoImportado(
   tx: Db,
   ator: Acesso,
   dados: NovoEvento,
-  extra: { systemOneId: string | null; semFinanceiro: boolean },
+  extra: {
+    systemOneId: string | null;
+    semFinanceiro: boolean;
+    /** Sinal já pago: vira a parcela 1, marcada como recebida antes do controle (vencimento em `hoje`). */
+    sinal?: { valorCentavos: number; hoje: string };
+  },
 ): Promise<string> {
   const d = validar(esquemaEvento, dados);
   conferir(d);
@@ -394,6 +422,19 @@ export async function inserirEventoImportado(
       criadoPor: ator.usuarioId,
     })
     .returning();
+  const { sinal } = extra;
+  if (sinal && !extra.semFinanceiro && e!.status === 'verde' && e!.cacheCentavos != null) {
+    if (sinal.valorCentavos <= 0 || sinal.valorCentavos >= e!.cacheCentavos) throw new Error('O sinal precisa ser menor que o cachê.');
+    const venc = sinal.hoje < e!.data ? sinal.hoje : e!.data;
+    await gravarParcelas(tx, ator, e!, [
+      { vencimento: venc, valorCentavos: sinal.valorCentavos },
+      { vencimento: e!.data, valorCentavos: e!.cacheCentavos - sinal.valorCentavos },
+    ]);
+    await tx
+      .update(eventoParcela)
+      .set({ recebidaAntesDoControle: true })
+      .where(and(eq(eventoParcela.eventoId, e!.id), eq(eventoParcela.ativo, true), eq(eventoParcela.numero, 1)));
+  }
   await sincronizarFinanceiro(tx, ator, e!);
   return e!.id;
 }

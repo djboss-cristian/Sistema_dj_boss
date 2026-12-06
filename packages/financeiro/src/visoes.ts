@@ -22,6 +22,7 @@ export const doEscopo = (escopo: Escopo | undefined, coluna: SQL) =>
 /**
  * Efeito de cada lançamento no caixa. Regra da fatura: compra no cartão não mexe no caixa;
  * quem tira o dinheiro é o pagamento da fatura. Pendente de valor e cancelado não contam.
+ * O que foi pago antes da data de início do controle também não: já está no saldo de abertura.
  */
 const MOVIMENTOS = sql`
   select caixa_id, status, data_pagamento, vencimento,
@@ -32,11 +33,17 @@ const MOVIMENTOS = sql`
       else 0
     end as valor
   from lancamento
-  where status <> 'cancelado' and valor_centavos is not null
+  where status <> 'cancelado' and valor_centavos is not null and not antes_do_controle
   union all
   select caixa_destino_id, status, data_pagamento, vencimento, valor_centavos
   from lancamento
-  where tipo = 'transferencia' and status <> 'cancelado'
+  where tipo = 'transferencia' and status <> 'cancelado' and not antes_do_controle
+`;
+
+/** Saldo de abertura de cada conta, com o caixa dela (entra no saldo a partir da data). */
+const ABERTURAS = sql`
+  select ct.caixa_id, sa.data, sa.valor_centavos as valor
+  from saldo_abertura sa join conta ct on ct.id = sa.conta_id
 `;
 
 export interface SaldoCaixa {
@@ -46,12 +53,14 @@ export interface SaldoCaixa {
   saldoCentavos: number;
 }
 
-/** Saldo realizado de cada caixa: só o que foi pago ou recebido. */
+/** Saldo realizado de cada caixa: saldo de abertura das contas mais o que foi pago ou recebido. */
 export async function saldosPorCaixa(db: Db, acesso: Acesso, escopo?: Escopo): Promise<SaldoCaixa[]> {
   exigir(acesso, 'financeiro', 'ver');
   const r = await linhas<{ id: string; nome: string; tipo: SaldoCaixa['tipo']; saldo: string | number }>(
     db,
-    sql`select c.id, c.nome, c.tipo, coalesce(sum(m.valor) filter (where m.status = 'pago'), 0) as saldo
+    sql`select c.id, c.nome, c.tipo,
+          coalesce(sum(m.valor) filter (where m.status = 'pago'), 0)
+            + coalesce((select sum(a.valor) from (${ABERTURAS}) a where a.caixa_id = c.id), 0) as saldo
         from caixa c left join (${MOVIMENTOS}) m on m.caixa_id = c.id
         where c.ativo ${doEscopo(escopo, sql`c.id`)}
         group by c.id, c.nome, c.tipo, c.criado_em
@@ -179,6 +188,8 @@ export interface MesFluxo {
   saidasRealizadas: number;
   entradasPrevistas: number;
   saidasPrevistas: number;
+  /** Saldo de abertura das contas que começa neste mês (não é entrada nem saída). */
+  aberturaCentavos: number;
   saldoFinal: number;
 }
 
@@ -191,6 +202,7 @@ export interface FluxoDeCaixa {
 /**
  * Fluxo de caixa mês a mês: realizado (pela data de pagamento) e projetado (pelo vencimento).
  * O que está atrasado entra na projeção do mês atual. Pendente de valor não entra.
+ * O saldo de abertura das contas entra no mês da data dele.
  */
 export async function fluxoDeCaixa(
   db: Db,
@@ -207,6 +219,12 @@ export async function fluxoDeCaixa(
     sql`select status, data_pagamento::text, vencimento::text, valor from (${MOVIMENTOS}) m
         where m.caixa_id = ${opcoes.caixaId} and m.valor <> 0`,
   );
+  const aberturas = (
+    await linhas<{ data: string; valor: string | number }>(
+      db,
+      sql`select data::text, valor from (${ABERTURAS}) a where a.caixa_id = ${opcoes.caixaId}`,
+    )
+  ).map((a) => ({ mes: mesDe(a.data), valor: Number(a.valor) }));
   const faturas = await linhas<{ vencimento: string; total: string | number }>(
     db,
     sql`select vencimento::text, total from (${FATURAS_ABERTAS}) f where f.caixa_id = ${opcoes.caixaId}`,
@@ -226,7 +244,8 @@ export async function fluxoDeCaixa(
 
   const saldoInicialCentavos =
     realizados.filter((x) => x.mes < de).reduce((s, x) => s + x.valor, 0) +
-    previstos.filter((x) => x.mes < de).reduce((s, x) => s + x.valor, 0);
+    previstos.filter((x) => x.mes < de).reduce((s, x) => s + x.valor, 0) +
+    aberturas.filter((x) => x.mes < de).reduce((s, x) => s + x.valor, 0);
 
   const meses: MesFluxo[] = [];
   let saldo = saldoInicialCentavos;
@@ -238,8 +257,10 @@ export async function fluxoDeCaixa(
       saidasRealizadas: soma(realizados, noMes, -1),
       entradasPrevistas: soma(previstos, noMes, 1),
       saidasPrevistas: soma(previstos, noMes, -1),
+      aberturaCentavos: aberturas.filter((x) => noMes(x.mes)).reduce((s, x) => s + x.valor, 0),
     };
-    saldo += linha.entradasRealizadas - linha.saidasRealizadas + linha.entradasPrevistas - linha.saidasPrevistas;
+    saldo +=
+      linha.aberturaCentavos + linha.entradasRealizadas - linha.saidasRealizadas + linha.entradasPrevistas - linha.saidasPrevistas;
     meses.push({ ...linha, saldoFinal: saldo });
   }
   return { caixaId: opcoes.caixaId, saldoInicialCentavos, meses };
