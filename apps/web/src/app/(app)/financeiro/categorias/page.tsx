@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { tem } from '@djboss/core';
-import { contarLancamentosPorCategoria, listarCategorias, listarCategoriasRemovidas, nomeDoEscopo } from '@djboss/financeiro';
+import { categoriaDoSistema, contarLancamentosPorCategoria, listarCategorias, listarCategoriasRemovidas, nomeDoEscopo } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
@@ -53,7 +53,7 @@ export default async function PaginaCategorias() {
                       {podeEditar && <EditarCategoria
                           id={c.id}
                           nome={c.nome}
-                          destinos={lista.filter((o) => o.id !== c.id).map((o) => ({ id: o.id, nome: o.nome }))}
+                          destinos={categoriaDoSistema(c.nome) ? [] : lista.filter((o) => o.id !== c.id).map((o) => ({ id: o.id, nome: o.nome }))}
                           lancamentos={contagem[c.id] ?? 0}
                         />}
                     </li>

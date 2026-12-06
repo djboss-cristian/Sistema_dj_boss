@@ -9,6 +9,8 @@ import {
   atualizarCategoriasPadrao,
   CATEGORIA_AJUDA_DE_CUSTO,
   CATEGORIA_EQUIPE_DO_SHOW,
+  acharCategoriaPadrao,
+  categoriaDoSistema,
   criarCategoria,
   criarDespesaRecorrente,
   criarLancamento,
@@ -160,5 +162,33 @@ describe('juntarCategorias', () => {
     expect(await mensagemDeErro(juntarCategorias(c.db, c.vendedor, a, b))).toMatch(/permiss/i);
     const [o] = await c.db.select().from(categoria).where(eq(categoria.id, a));
     expect(o!.ativo).toBe(true);
+  });
+
+  it('recusa juntar categorias do sistema como origem, mas aceita como destino', async () => {
+    const shows = c.cat('Shows');
+    const comissao = c.cat('Comissão do escritório');
+    const outra = await criarCategoria(c.db, c.dono, { nome: 'Outra receita E', tipo: 'receita' });
+    const outraDesp = await criarCategoria(c.db, c.dono, { nome: 'Outra despesa E', tipo: 'despesa' });
+    const msg = 'Esta categoria é usada pelos shows e pelo sistema e não pode ser juntada a outra. Junte as outras nela.';
+    expect(await mensagemDeErro(juntarCategorias(c.db, c.dono, shows, outra))).toBe(msg);
+    expect(await mensagemDeErro(juntarCategorias(c.db, c.dono, comissao, outraDesp))).toBe(msg);
+    expect(categoriaDoSistema('Shows')).toBe(true);
+    await juntarCategorias(c.db, c.dono, outra, shows);
+    const [s] = await c.db.select().from(categoria).where(eq(categoria.id, shows));
+    expect(s!.ativo).toBe(true);
+  });
+
+  it('acharCategoriaPadrao ignora categoria ou subcategoria arquivada', async () => {
+    const { db, dono, fechar } = await montarCenario();
+    try {
+      expect(await acharCategoriaPadrao(db, CATEGORIA_AJUDA_DE_CUSTO)).not.toBeNull();
+      await db.update(subcategoria).set({ ativo: false }).where(eq(subcategoria.nome, 'Ajuda de custo'));
+      expect(await acharCategoriaPadrao(db, CATEGORIA_AJUDA_DE_CUSTO)).toBeNull();
+      await db.update(subcategoria).set({ ativo: true }).where(eq(subcategoria.nome, 'Ajuda de custo'));
+      await removerCategoria(db, dono, (await listarCategorias(db, dono, 'pj')).find((x) => x.nome === 'Equipe')!.id);
+      expect(await acharCategoriaPadrao(db, CATEGORIA_EQUIPE_DO_SHOW)).toBeNull();
+    } finally {
+      await fechar();
+    }
   });
 });

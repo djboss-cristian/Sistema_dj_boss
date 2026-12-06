@@ -60,6 +60,21 @@ export const CATEGORIA_AJUDA_DE_CUSTO = { categoria: 'Shows', subcategoria: 'Aju
 /** Equipe do show (despesa): usada no custo de equipe por show. Caixa PJ. */
 export const CATEGORIA_EQUIPE_DO_SHOW = { categoria: 'Equipe', subcategoria: 'Equipe do show', tipo: 'despesa' as Tipo, escopo: 'pj' as Escopo };
 
+/**
+ * Categorias que o código procura pelo nome (eventos, ajustes, configuração, painel inicial...).
+ * Não podem ser a origem de "juntar": o sistema continuaria gravando nelas. Como destino, podem.
+ * Quem criar outra busca por nome deve acrescentar o nome aqui.
+ */
+export const CATEGORIAS_DO_SISTEMA: readonly string[] = [
+  'Shows',
+  'Comissão do escritório',
+  'Equipe',
+  'Pró-labore',
+  'Ajustes e juros',
+  'Anterior ao controle',
+];
+export const categoriaDoSistema = (nome: string) => CATEGORIAS_DO_SISTEMA.includes(nome);
+
 /** Acha a categoria e a subcategoria de uma dessas constantes (null se alguém as removeu ou renomeou). */
 export async function acharCategoriaPadrao(
   db: Db,
@@ -70,7 +85,14 @@ export async function acharCategoriaPadrao(
     .from(categoria)
     .innerJoin(subcategoria, eq(subcategoria.categoriaId, categoria.id))
     .where(
-      and(eq(categoria.nome, ref.categoria), eq(categoria.tipo, ref.tipo), eq(categoria.escopo, ref.escopo), eq(subcategoria.nome, ref.subcategoria)),
+      and(
+        eq(categoria.nome, ref.categoria),
+        eq(categoria.tipo, ref.tipo),
+        eq(categoria.escopo, ref.escopo),
+        eq(subcategoria.nome, ref.subcategoria),
+        eq(categoria.ativo, true),
+        eq(subcategoria.ativo, true),
+      ),
     );
   return r ?? null;
 }
@@ -312,6 +334,9 @@ export async function juntarCategorias(db: Db, acesso: Acesso, origemId: string,
   if (origemId === destinoId) throw new Error('Escolha duas categorias diferentes.');
   const origem = await obter(db, origemId);
   const destino = await obter(db, destinoId);
+  if (categoriaDoSistema(origem.nome)) {
+    throw new Error('Esta categoria é usada pelos shows e pelo sistema e não pode ser juntada a outra. Junte as outras nela.');
+  }
   if (origem.tipo !== destino.tipo) {
     throw new Error('Só dá para juntar categorias do mesmo tipo (receita com receita, despesa com despesa).');
   }
