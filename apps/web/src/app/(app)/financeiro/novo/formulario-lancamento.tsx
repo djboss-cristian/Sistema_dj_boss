@@ -1,8 +1,8 @@
 'use client';
 import Link from 'next/link';
-import { useMemo, useRef, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { ListaComCriacao } from '@/components/lista-com-criacao';
-import { criarCategoriaRapida, salvarLancamento } from '../acoes';
+import { criarCategoriaRapida, salvarLancamento, sugerirCategoriaAcao } from '../acoes';
 import { ehFalhaDeRede, guardarNaFila } from './fila';
 import { podeGuardarOffline, type Modo, type PayloadLancamento, type Repeticao } from './tipos';
 
@@ -12,6 +12,8 @@ export interface DadosFormulario {
   hoje: string;
   repeticaoInicial: Repeticao;
   modoInicial: Modo;
+  /** Abre a despesa já como compra no cartão. */
+  cartaoInicial?: boolean;
   caixas: { id: string; nome: string }[];
   /** Transferência pode ir para um caixa do outro lado (ex.: pró-labore do PJ para o PF). */
   caixasDestino?: { id: string; nome: string }[];
@@ -43,9 +45,16 @@ export function FormularioLancamento(d: DadosFormulario) {
   const [repeticao, setRepeticao] = useState<Repeticao>(d.repeticaoInicial);
   const [caixaId, setCaixaId] = useState(d.caixas[0]?.id ?? '');
   const [categoriaId, setCategoriaId] = useState('');
+  const [subcategoriaId, setSubcategoriaId] = useState('');
+  /** De onde veio a categoria preenchida sozinha (some quando a pessoa escolhe outra). */
+  const [sugerida, setSugerida] = useState<'historico' | 'palavra' | null>(null);
+  /** A pessoa já escolheu a categoria: a sugestão não mexe mais. */
+  const escolheuCategoria = useRef(false);
+  const pedidoSugestao = useRef(0);
+  const espera = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Categorias criadas pelo campo "+" nesta tela, para valerem na troca de Despesa/Receita. */
   const [criadas, setCriadas] = useState<{ id: string; nome: string; tipo: 'receita' | 'despesa' }[]>([]);
-  const [forma, setForma] = useState(d.repeticaoInicial === 'unica' ? 'pix' : 'boleto');
+  const [forma, setForma] = useState(d.cartaoInicial && d.modoInicial === 'despesa' ? 'cartao_credito' : d.repeticaoInicial === 'unica' ? 'pix' : 'boleto');
   const [jaPago, setJaPago] = useState(false);
   const [divisao, setDivisao] = useState<Linha[]>([]);
   const [chave, setChave] = useState(novaChave);
@@ -64,9 +73,38 @@ export function FormularioLancamento(d: DadosFormulario) {
     [modo, recorrente, d.formas],
   );
 
+  useEffect(() => () => {
+    if (espera.current) clearTimeout(espera.current);
+  }, []);
+
+  function zerarCategoria() {
+    pedidoSugestao.current++;
+    escolheuCategoria.current = false;
+    setCategoriaId('');
+    setSubcategoriaId('');
+    setSugerida(null);
+  }
+
+  /** Espera a pessoa parar de digitar e pede a categoria ao servidor. */
+  function aoDigitarDescricao(texto: string) {
+    if (espera.current) clearTimeout(espera.current);
+    const pedido = ++pedidoSugestao.current;
+    if (modo === 'transferencia' || escolheuCategoria.current || texto.trim().length < 3) return;
+    espera.current = setTimeout(async () => {
+      const r = await sugerirCategoriaAcao(texto, modo);
+      if (!r || pedido !== pedidoSugestao.current || escolheuCategoria.current) return;
+      const tipo = modo === 'receita' ? 'receita' : 'despesa';
+      const cat = d.categorias.find((c) => c.id === r.categoriaId && c.tipo === tipo);
+      if (!cat) return;
+      setCategoriaId(cat.id);
+      setSubcategoriaId(cat.subcategorias.some((s) => s.id === r.subcategoriaId) ? (r.subcategoriaId ?? '') : '');
+      setSugerida(r.motivo);
+    }, 400);
+  }
+
   function trocarModo(m: Modo) {
     setModo(m);
-    setCategoriaId('');
+    zerarCategoria();
     setResultado({});
     if (m !== 'despesa' && forma === 'cartao_credito') setForma('pix');
   }
@@ -79,7 +117,7 @@ export function FormularioLancamento(d: DadosFormulario) {
       descricao: t('descricao'),
       valor: t('valor'),
       categoriaId: modo === 'transferencia' ? '' : categoriaId,
-      subcategoriaId: t('subcategoriaId'),
+      subcategoriaId,
       caixaId,
       contaId: t('contaId'),
       caixaDestinoId: t('caixaDestinoId'),
@@ -102,7 +140,7 @@ export function FormularioLancamento(d: DadosFormulario) {
 
   function limpar() {
     ref.current?.reset();
-    setCategoriaId('');
+    zerarCategoria();
     setJaPago(false);
     setDivisao([]);
     setChave(novaChave());
@@ -139,30 +177,55 @@ export function FormularioLancamento(d: DadosFormulario) {
   return (
     <form ref={ref} onSubmit={aoEnviar} className="grid gap-5" noValidate={false}>
       <fieldset>
-        <legend className="rotulo">O que você quer lançar?</legend>
-        <div className="grid grid-cols-3 gap-2" role="radiogroup">
+        <legend className="rotulo">Lançar rápido</legend>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {(
             [
-              ['despesa', 'Despesa'],
-              ['receita', 'Receita'],
-              ['transferencia', 'Transferência'],
-            ] as [Modo, string][]
-          ).map(([m, texto]) => (
-            <label
-              key={m}
-              className="botao-secundario cursor-pointer px-2 has-[:checked]:border-couro has-[:checked]:bg-couro has-[:checked]:text-sobre-couro has-[:focus-visible]:outline-2"
+              ['receita', 'Receita', modo === 'receita', () => trocarModo('receita')],
+              ['despesa', 'Despesa', modo === 'despesa' && !cartao, () => {
+                trocarModo('despesa');
+                setForma('pix');
+              }],
+              ['cartao', 'Compra no cartão', cartao, () => {
+                if (modo !== 'despesa') trocarModo('despesa');
+                setRepeticao('unica');
+                setForma('cartao_credito');
+              }],
+              ['transferencia', 'Transferência', modo === 'transferencia', () => trocarModo('transferencia')],
+            ] as [string, string, boolean, () => void][]
+          ).map(([chave, texto, ativo, aoClicar]) => (
+            <button
+              key={chave}
+              type="button"
+              aria-pressed={ativo}
+              onClick={aoClicar}
+              className={`botao-secundario min-h-14 px-2 text-base font-semibold ${ativo ? 'border-couro bg-couro text-sobre-couro' : ''}`}
             >
-              <input type="radio" name="modo" value={m} checked={modo === m} onChange={() => trocarModo(m)} className="sr-only" />
               {texto}
-            </label>
+            </button>
           ))}
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            className="botao-secundario col-span-2 min-h-14 flex-col gap-0 px-2 text-base opacity-60 sm:col-span-1"
+          >
+            <span className="font-semibold">Foto do comprovante</span>
+            <span className="text-xs font-normal">chega no próximo bloco</span>
+          </button>
         </div>
       </fieldset>
 
       {modo !== 'transferencia' && (
         <label className="block">
           <span className="rotulo">Descrição</span>
-          <input name="descricao" required className="campo" placeholder={modo === 'receita' ? 'Ex.: Cachê show Fazenda Boa Vista' : 'Ex.: Combustível ida ao show'} />
+          <input
+            name="descricao"
+            required
+            className="campo"
+            placeholder={modo === 'receita' ? 'Ex.: Cachê show Fazenda Boa Vista' : 'Ex.: Combustível ida ao show'}
+            onChange={(e) => aoDigitarDescricao(e.target.value)}
+          />
         </label>
       )}
 
@@ -196,7 +259,14 @@ export function FormularioLancamento(d: DadosFormulario) {
             itens={[...categorias, ...criadas.filter((c) => c.tipo === (modo === 'receita' ? 'receita' : 'despesa'))].map((c) => ({ id: c.id, nome: c.nome }))}
             valor={categoriaId}
             obrigatorio
-            onChange={setCategoriaId}
+            ajuda={sugerida ? (sugerida === 'historico' ? 'Sugerido pelo histórico' : 'Sugerido pela descrição') : undefined}
+            onChange={(id) => {
+              escolheuCategoria.current = true;
+              pedidoSugestao.current++;
+              setSugerida(null);
+              setSubcategoriaId('');
+              setCategoriaId(id);
+            }}
             criar={async (nome) => {
               const tipo = modo === 'receita' ? 'receita' : 'despesa';
               const r = await criarCategoriaRapida(nome, tipo);
@@ -208,7 +278,7 @@ export function FormularioLancamento(d: DadosFormulario) {
           {subcategorias.length > 0 && (
             <label className="block">
               <span className="rotulo">Subcategoria</span>
-              <select name="subcategoriaId" defaultValue="" className="campo" key={categoriaId}>
+              <select name="subcategoriaId" value={subcategoriaId} onChange={(e) => setSubcategoriaId(e.target.value)} className="campo">
                 <option value="">Nenhuma</option>
                 {subcategorias.map((s) => (
                   <option key={s.id} value={s.id}>

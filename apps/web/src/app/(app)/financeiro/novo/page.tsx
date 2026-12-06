@@ -27,6 +27,8 @@ export default async function PaginaNovo({ searchParams }: { searchParams: Promi
   const acesso = await exigirModulo('financeiro', 'editar');
   const sp = await searchParams;
   const pedida = String(sp.repeticao ?? '') as Repeticao;
+  // ?tipo=cartao abre a despesa já como compra no cartão.
+  const cartaoInicial = sp.tipo === 'cartao';
   const modo = (['despesa', 'receita', 'transferencia'] as Modo[]).includes(sp.tipo as Modo) ? (sp.tipo as Modo) : 'despesa';
   const hoje = hojeEmSaoPaulo();
   const escopo = await escopoAtual();
@@ -56,6 +58,7 @@ export default async function PaginaNovo({ searchParams }: { searchParams: Promi
             usuarioId={acesso.usuarioId}
             hoje={hoje}
             modoInicial={modo}
+            cartaoInicial={cartaoInicial}
             repeticaoInicial={REPETICOES.includes(pedida) ? pedida : 'unica'}
             caixas={caixas.map((c) => ({ id: c.id, nome: c.nome }))}
             caixasDestino={todosCaixas.map((c) => ({ id: c.id, nome: c.nome }))}

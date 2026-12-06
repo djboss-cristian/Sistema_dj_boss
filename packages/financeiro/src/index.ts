@@ -21,3 +21,4 @@ export * from './sincronizacao';
 export * from './csv-extrato';
 export * from './conciliacao';
 export * from './inicio';
+export * from './sugestao';
