@@ -250,6 +250,7 @@ export const pessoa = pgTable(
     usuarioId: uuid('usuario_id').unique().references(() => usuario.id),
     apagadoEm: timestamp('apagado_em', { withTimezone: true }),
     apagadoPor: uuid('apagado_por').references(() => usuario.id),
+    loteLixeira: uuid('lote_lixeira'),
     criadoPor: uuid('criado_por').references(() => usuario.id),
     criadoEm: criadoEm(),
   },
@@ -258,6 +259,7 @@ export const pessoa = pgTable(
     check('pessoa_whatsapp', sql`${t.whatsapp} is null or ${t.whatsapp} ~ '^55[1-9][0-9]{9,10}$'`),
     index('pessoa_grupo').on(t.grupoId),
     index('pessoa_funcao').on(t.funcaoId),
+    index('pessoa_lote_lixeira').on(t.loteLixeira).where(sql`${t.loteLixeira} is not null`),
   ],
 );
 
@@ -363,8 +365,13 @@ export const cliente = pgTable(
     parceria: boolean('parceria').notNull().default(false),
     atualizadoPor: uuid('atualizado_por').references(() => usuario.id),
     atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
+    /** Lixeira: marca de apagado e o lote que volta junto ao restaurar. */
+    apagadoEm: timestamp('apagado_em', { withTimezone: true }),
+    apagadoPor: uuid('apagado_por').references(() => usuario.id),
+    loteLixeira: uuid('lote_lixeira'),
   },
   (t) => [
+    index('cliente_lote_lixeira').on(t.loteLixeira).where(sql`${t.loteLixeira} is not null`),
     uniqueIndex('cliente_cnpj').on(t.cnpj).where(sql`${t.cnpj} is not null`),
     check('cliente_cnpj_digitos', sql`${t.cnpj} is null or ${t.cnpj} ~ '^[0-9]{14}$'`),
     check('cliente_tipo_pessoa', sql`${t.tipoPessoa} is null or ${t.tipoPessoa} in ('pf', 'pj')`),
@@ -439,8 +446,13 @@ export const negociacao = pgTable(
     criadoEm: criadoEm(),
     atualizadoPor: uuid('atualizado_por').references(() => usuario.id),
     atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
+    /** Lixeira: marca de apagado e o lote que volta junto ao restaurar. */
+    apagadoEm: timestamp('apagado_em', { withTimezone: true }),
+    apagadoPor: uuid('apagado_por').references(() => usuario.id),
+    loteLixeira: uuid('lote_lixeira'),
   },
   (t) => [
+    index('negociacao_lote_lixeira').on(t.loteLixeira).where(sql`${t.loteLixeira} is not null`),
     index('negociacao_cliente').on(t.clienteId),
     index('negociacao_etapa').on(t.etapa),
     check('negociacao_titulo', sql`length(trim(${t.titulo})) > 0`),
@@ -676,8 +688,13 @@ export const despesaModelo = pgTable(
     ativo: boolean('ativo').notNull().default(true),
     criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
     criadoEm: criadoEm(),
+    /** Lixeira: marca de apagado e o lote que volta junto ao restaurar. */
+    apagadoEm: timestamp('apagado_em', { withTimezone: true }),
+    apagadoPor: uuid('apagado_por').references(() => usuario.id),
+    loteLixeira: uuid('lote_lixeira'),
   },
   (t) => [
+    index('despesa_modelo_lote_lixeira').on(t.loteLixeira).where(sql`${t.loteLixeira} is not null`),
     check('despesa_modelo_valor', sql`${t.valorCentavos} is null or ${t.valorCentavos} > 0`),
     check('despesa_modelo_financiado', sql`${t.valorFinanciadoCentavos} is null or ${t.valorFinanciadoCentavos} > 0`),
     check('despesa_modelo_dia', sql`${t.diaVencimento} between 1 and 31`),
@@ -762,8 +779,13 @@ export const lancamento = pgTable(
     criadoEm: criadoEm(),
     atualizadoPor: uuid('atualizado_por').references(() => usuario.id),
     atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
+    /** Lixeira: marca de apagado e o lote que volta junto ao restaurar. */
+    apagadoEm: timestamp('apagado_em', { withTimezone: true }),
+    apagadoPor: uuid('apagado_por').references(() => usuario.id),
+    loteLixeira: uuid('lote_lixeira'),
   },
   (t) => [
+    index('lancamento_lote_lixeira').on(t.loteLixeira).where(sql`${t.loteLixeira} is not null`),
     check(
       'lancamento_valor_positivo',
       sql`${t.valorCentavos} is null or ${t.valorCentavos} > 0 or (${t.tipoAjuste} = 'desconto' and ${t.valorCentavos} < 0)`,
@@ -772,7 +794,7 @@ export const lancamento = pgTable(
     /** Um ajuste ativo de cada tipo por parcela: lançar de novo atualiza em vez de duplicar. */
     uniqueIndex('lancamento_ajuste_tipo')
       .on(t.ajusteDeId, t.tipoAjuste)
-      .where(sql`${t.ajusteDeId} is not null and ${t.status} <> 'cancelado'`),
+      .where(sql`${t.ajusteDeId} is not null and ${t.status} <> 'cancelado' and ${t.apagadoEm} is null`),
     check(
       'lancamento_pendente_so_despesa',
       sql`${t.valorCentavos} is not null or (${t.tipo} = 'despesa' and ${t.cartaoId} is null)`,
@@ -802,7 +824,7 @@ export const lancamento = pgTable(
     /** Regra da fatura: no máximo um pagamento ativo por fatura. */
     uniqueIndex('lancamento_um_pagamento_por_fatura')
       .on(t.faturaPagaId)
-      .where(sql`${t.faturaPagaId} is not null and ${t.status} <> 'cancelado'`),
+      .where(sql`${t.faturaPagaId} is not null and ${t.status} <> 'cancelado' and ${t.apagadoEm} is null`),
     /** O modelo nunca gera duas vezes o mesmo mês. */
     uniqueIndex('lancamento_modelo_competencia')
       .on(t.despesaModeloId, t.competencia)
@@ -938,8 +960,13 @@ export const evento = pgTable(
     criadoEm: criadoEm(),
     atualizadoPor: uuid('atualizado_por').references(() => usuario.id),
     atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
+    /** Lixeira: marca de apagado e o lote que volta junto ao restaurar. */
+    apagadoEm: timestamp('apagado_em', { withTimezone: true }),
+    apagadoPor: uuid('apagado_por').references(() => usuario.id),
+    loteLixeira: uuid('lote_lixeira'),
   },
   (t) => [
+    index('evento_lote_lixeira').on(t.loteLixeira).where(sql`${t.loteLixeira} is not null`),
     check('evento_cache_positivo', sql`${t.cacheCentavos} is null or ${t.cacheCentavos} > 0`),
     check('evento_verde_com_cache', sql`${t.status} <> 'verde' or ${t.cacheCentavos} is not null`),
     check('evento_amarelo_com_prazo', sql`${t.status} <> 'amarelo' or ${t.prazoReserva} is not null`),
