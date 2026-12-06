@@ -116,7 +116,7 @@ export const MESES_SOBRA = 6;
 
 /**
  * Sobra média real do caixa PJ: resultado realizado (recebido − pago, compra no cartão na data da compra)
- * dos últimos 6 meses fechados, antes do mês de `hoje`.
+ * dos últimos 6 meses fechados, antes do mês de `hoje`. O que foi pago antes do início do controle não entra.
  */
 export async function sobraMediaDoPj(db: Db, a: Acesso, hoje: string): Promise<{ meses: { mes: string; resultadoCentavos: number }[]; mediaCentavos: number }> {
   exigirRelatorioFinanceiro(a);
@@ -128,6 +128,7 @@ export async function sobraMediaDoPj(db: Db, a: Acesso, hoje: string): Promise<{
                sum(case when l.tipo = 'receita' then l.valor_centavos else -l.valor_centavos end) as resultado
         from lancamento l
         where l.tipo in ('receita', 'despesa') and l.status <> 'cancelado' and l.valor_centavos is not null
+          and not l.antes_do_controle
           and (l.status = 'pago' or l.cartao_id is not null)
           and (case when l.cartao_id is not null then coalesce(l.data_compra, l.vencimento) else l.data_pagamento end) between ${meses[0]!} and ${ultimoDiaDoMes(ultimo)}
           ${doEscopo('pj', sql`l.caixa_id`)}

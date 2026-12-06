@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AcessoNegado } from '@djboss/core';
 import { criarLancamento } from '@djboss/financeiro';
+import { criarEvento, definirParcelas, marcarParcelaRecebida } from '@djboss/eventos';
+import { eventoParcela } from '@djboss/db/schema';
+import { and, eq } from 'drizzle-orm';
 import { montarCenario } from '../../financeiro/src/teste-apoio';
 import { previsaoDeCaixa } from './previsao';
 
@@ -83,5 +86,22 @@ describe('previsão de caixa', () => {
     expect(pf.meses[1]!.provavel).toEqual({ entradasCentavos: 0, saidasCentavos: 0 });
     await expect(previsaoDeCaixa(c.db, c.financeiro, pedido)).resolves.toBeDefined();
     await expect(previsaoDeCaixa(c.db, c.vendedor, pedido)).rejects.toBeInstanceOf(AcessoNegado);
+  });
+});
+
+describe('parcela recebida antes do início do controle', () => {
+  it('não entra no histórico nem no saldo da previsão', async () => {
+    const antes = await previsaoDeCaixa(c.db, c.dono, pedido);
+    // Parcela 1 venceu em janeiro (mês fechado); a parcela 2 fica fora da janela de 6 meses.
+    const show = await criarEvento(c.db, c.dono, {
+      nome: 'Show fictício', data: '2032-10-01', cidade: 'Cidade Fictícia', status: 'verde', cacheCentavos: 400_000,
+    });
+    await definirParcelas(c.db, c.dono, show, [
+      { vencimento: '2032-01-05', valorCentavos: 200_000 },
+      { vencimento: '2032-10-01', valorCentavos: 200_000 },
+    ]);
+    const [p1] = await c.db.select().from(eventoParcela).where(and(eq(eventoParcela.eventoId, show), eq(eventoParcela.numero, 1), eq(eventoParcela.ativo, true)));
+    await marcarParcelaRecebida(c.db, c.dono, p1!.id, true);
+    expect(await previsaoDeCaixa(c.db, c.dono, pedido)).toEqual(antes);
   });
 });

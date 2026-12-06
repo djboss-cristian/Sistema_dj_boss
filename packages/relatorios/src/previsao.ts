@@ -68,7 +68,7 @@ export async function previsaoDeCaixa(db: Db, a: Acesso, o: { escopo: Escopo; ho
             from lancamento l
             join caixa co on co.id = l.caixa_id
             left join caixa cd on cd.id = l.caixa_destino_id
-           where l.status <> 'cancelado' and l.valor_centavos is not null
+           where l.status <> 'cancelado' and l.valor_centavos is not null and not l.antes_do_controle
         )
         select status::text as status, to_char(data, 'YYYY-MM-01') as mes,
                sum(case when tipo = 'receita' and origem_no then v

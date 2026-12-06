@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AcessoNegado } from '@djboss/core';
 import { criarLancamento } from '@djboss/financeiro';
+import { criarEvento, definirParcelas, marcarParcelaRecebida } from '@djboss/eventos';
+import { eventoParcela } from '@djboss/db/schema';
+import { and, eq } from 'drizzle-orm';
 import { montarCenario } from '../../financeiro/src/teste-apoio';
 import {
   encaixeNoCaixa,
@@ -89,6 +92,20 @@ describe('sobra real do PJ e simulações salvas', () => {
     expect(r.meses.map((m) => m.mes)).toEqual(['2026-12-01', '2027-01-01', '2027-02-01', '2027-03-01', '2027-04-01', '2027-05-01']);
     expect(r.meses.map((m) => m.resultadoCentavos)).toEqual([0, 0, -30_000, 0, -120_000, 600_000]);
     expect(r.mediaCentavos).toBe(75_000);
+  });
+
+  it('parcela recebida antes do início do controle não muda a sobra média', async () => {
+    const antes = await sobraMediaDoPj(c.db, c.dono, HOJE);
+    const show = await criarEvento(c.db, c.dono, {
+      nome: 'Show fictício', data: '2027-09-04', cidade: 'Cidade Fictícia', status: 'verde', cacheCentavos: 400_000,
+    });
+    await definirParcelas(c.db, c.dono, show, [
+      { vencimento: '2027-03-02', valorCentavos: 200_000 },
+      { vencimento: '2027-09-04', valorCentavos: 200_000 },
+    ]);
+    const [p1] = await c.db.select().from(eventoParcela).where(and(eq(eventoParcela.eventoId, show), eq(eventoParcela.numero, 1), eq(eventoParcela.ativo, true)));
+    await marcarParcelaRecebida(c.db, c.dono, p1!.id, true);
+    expect(await sobraMediaDoPj(c.db, c.dono, HOJE)).toEqual(antes);
   });
 
   it('salva, lista e remove; vendedor e quem não tem Relatórios não acessam', async () => {

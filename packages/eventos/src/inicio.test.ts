@@ -4,7 +4,7 @@ import { mensagemDeErro } from '@djboss/db/teste';
 import { evento, eventoParcela, lancamento } from '@djboss/db/schema';
 import { AcessoNegado } from '@djboss/core';
 import { definirInicio, definirSaldoAbertura, fluxoDeCaixa, saldosPorCaixa } from '@djboss/financeiro';
-import { criarEvento, definirParcelas, obterEvento } from './eventos';
+import { criarEvento, definirParcelas, editarEvento, obterEvento } from './eventos';
 import { marcarParcelaRecebida, marcarSemFinanceiro, parcelasParaMarcar, showsAntesDoInicio } from './inicio';
 import { registrarRepasse } from './repasses';
 import { importarSystemOne, sugerirColunas, reduzirTabela } from './system-one';
@@ -100,6 +100,54 @@ describe('parcelas recebidas antes do controle', () => {
     const todos = await c.db.select().from(lancamento).where(and(eq(lancamento.eventoId, show), eq(lancamento.parcelaNumero, 1)));
     expect(todos).toHaveLength(2);
     expect((await parcelasParaMarcar(c.db, c.dono))[0]!.parcelas[0]!.recebida).toBe(true);
+  });
+
+  it('mudar só a parcela 2 (o financeiro, sem ser administrador) mantém a parcela 1 marcada e paga', async () => {
+    const [cacheAntes] = (await ativos()).filter((l) => l.parcelaNumero === 1 && l.origemEvento === 'cache');
+    await definirParcelas(c.db, c.financeiro, show, [
+      { vencimento: '2027-02-10', valorCentavos: 300000 },
+      { vencimento: '2027-03-13', valorCentavos: 300000 },
+    ]);
+    expect((await parcela(1)).recebidaAntesDoControle).toBe(true);
+    const ls = await ativos();
+    const p1 = ls.filter((l) => l.parcelaNumero === 1);
+    expect(p1.map((l) => [l.origemEvento, l.status, l.antesDoControle])).toEqual([
+      ['cache', 'pago', true],
+      ['comissao', 'pago', true],
+    ]);
+    expect(p1.find((l) => l.origemEvento === 'cache')!.id).toBe(cacheAntes!.id);
+    expect(ls.find((l) => l.parcelaNumero === 2 && l.origemEvento === 'cache')!.vencimento).toBe('2027-03-17');
+    // Volta a data original da parcela 2 (o resto do teste conta com ela).
+    await definirParcelas(c.db, c.financeiro, show, [
+      { vencimento: '2027-02-10', valorCentavos: 300000 },
+      { vencimento: '2027-03-06', valorCentavos: 300000 },
+    ]);
+    expect((await parcela(1)).recebidaAntesDoControle).toBe(true);
+  });
+
+  it('mudar a parcela marcada, voltar para à vista ou mudar o cachê é recusado', async () => {
+    const msg = /desmarque a parcela recebida antes do controle/i;
+    expect(
+      await mensagemDeErro(
+        definirParcelas(c.db, c.financeiro, show, [
+          { vencimento: '2027-02-12', valorCentavos: 300000 },
+          { vencimento: '2027-03-06', valorCentavos: 300000 },
+        ]),
+      ),
+    ).toMatch(msg);
+    expect(
+      await mensagemDeErro(
+        definirParcelas(c.db, c.financeiro, show, [
+          { vencimento: '2027-02-10', valorCentavos: 250000 },
+          { vencimento: '2027-03-06', valorCentavos: 350000 },
+        ]),
+      ),
+    ).toMatch(msg);
+    expect(await mensagemDeErro(definirParcelas(c.db, c.financeiro, show, []))).toMatch(msg);
+    // Cachê novo: a soma das parcelas não bate (é preciso mudar as parcelas junto, o que a marca impede).
+    expect(await mensagemDeErro(editarEvento(c.db, c.dono, show, { cacheCentavos: 700000 }))).toMatch(/soma das parcelas/i);
+    expect((await parcela(1)).recebidaAntesDoControle).toBe(true);
+    expect((await ativos()).filter((l) => l.parcelaNumero === 1).every((l) => l.status === 'pago' && l.antesDoControle)).toBe(true);
   });
 
   it('mudar a data de início depois de marcar não muda o saldo', async () => {

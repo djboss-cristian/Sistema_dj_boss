@@ -503,6 +503,15 @@ async function gravarParcelas(tx: Db, ator: Acesso, e: Evento, lista: ParcelaDoS
     atuais.length === novas.length &&
     atuais.every((p, i) => p.vencimento === novas[i]!.vencimento && p.valorCentavos === novas[i]!.valorCentavos && p.total === novas.length);
   if (!iguais) {
+    // Parcela marcada como recebida antes do controle: igual ao que foi recebido de verdade,
+    // ela só continua se ficar como está (mesmo número, vencimento e valor), com a marca dela.
+    for (const p of atuais.filter((x) => x.recebidaAntesDoControle)) {
+      const nova = novas[p.numero - 1];
+      if (!nova || nova.vencimento !== p.vencimento || nova.valorCentavos !== p.valorCentavos) {
+        throw new Error('Desmarque a parcela recebida antes do controle para mudar as parcelas.');
+      }
+    }
+    const marcadas = new Set(atuais.filter((x) => x.recebidaAntesDoControle).map((x) => x.numero));
     if (atuais.length) {
       await tx.update(eventoParcela).set({ ativo: false }).where(and(eq(eventoParcela.eventoId, e.id), eq(eventoParcela.ativo, true)));
     }
@@ -514,6 +523,7 @@ async function gravarParcelas(tx: Db, ator: Acesso, e: Evento, lista: ParcelaDoS
           total: novas.length,
           vencimento: p.vencimento,
           valorCentavos: p.valorCentavos,
+          recebidaAntesDoControle: marcadas.has(i + 1),
           criadoPor: ator.usuarioId,
         })),
       );
