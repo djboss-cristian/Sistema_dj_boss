@@ -4,12 +4,14 @@ import { criarBancoDeTeste, mensagemDeErro } from '@djboss/db/teste';
 import {
   auditoria,
   caixa,
+  cartao,
   categoria,
   cliente,
   despesaModelo,
   evento,
   eventoEquipe,
   eventoParcela,
+  fatura,
   lancamento,
   negociacao,
   negociacaoHistorico,
@@ -22,6 +24,7 @@ import {
   apagar,
   carregarAcesso,
   criarUsuario,
+  definirPermissao,
   expurgar,
   expurgarVencidos,
   listarLixeira,
@@ -279,5 +282,152 @@ describe('lixeira: expurgo', () => {
     expect((await listarLixeira(db, dono)).map((i) => i.lote)).not.toContain(velho.lote);
     const deletes = await db.select().from(auditoria).where(and(eq(auditoria.registroId, cl!.id), eq(auditoria.acao, 'DELETE')));
     expect(deletes).toHaveLength(1);
+  });
+});
+
+describe('lixeira: travas de fatura (iguais às do cancelamento)', () => {
+  async function faturaPaga() {
+    const [k] = await db
+      .insert(cartao)
+      .values({ caixaId: caixaPj, apelido: 'Cartão exemplo', bandeira: 'Exemplo', ultimosDigitos: '1111', diaFechamento: 3, diaVencimento: 10 })
+      .returning();
+    const [f] = await db.insert(fatura).values({ cartaoId: k!.id, mesReferencia: '2027-03-01', fechamento: '2027-03-03', vencimento: '2027-03-10' }).returning();
+    const compra = await novoLancamento({ descricao: 'Compra exemplo', formaPagamento: 'cartao_credito', cartaoId: k!.id, faturaId: f!.id, dataCompra: '2027-03-01', status: 'pago', dataPagamento: '2027-03-10' });
+    const pagamento = await novoLancamento({ tipo: 'pagamento_fatura', categoriaId: null, descricao: 'Fatura exemplo', faturaPagaId: f!.id, status: 'pago', dataPagamento: '2027-03-10' });
+    return { cartaoId: k!.id, faturaId: f!.id, compra: compra.id, pagamento: pagamento.id };
+  }
+
+  it('compra de fatura já paga não vai para a lixeira', async () => {
+    const f = await faturaPaga();
+    expect(await mensagemDeErro(apagar(db, financeiro, 'lancamento', f.compra))).toBe('Esta compra está numa fatura já paga. Cancele o pagamento da fatura antes.');
+    const [l] = await db.select().from(lancamento).where(eq(lancamento.id, f.compra));
+    expect(l!.apagadoEm).toBeNull();
+  });
+
+  it('o pagamento da fatura se cancela, não se apaga', async () => {
+    const f = await faturaPaga();
+    expect(await mensagemDeErro(apagar(db, financeiro, 'lancamento', f.pagamento))).toBe('Cancele o pagamento da fatura em vez de apagá-lo.');
+  });
+
+  it('lote do show ou da despesa recorrente com compra de fatura paga: recusa o lote inteiro', async () => {
+    const f = await faturaPaga();
+    const show = await novoShow('Show com compra no cartão');
+    // Compra prevista numa fatura paga (por exemplo, lançada à mão depois do pagamento).
+    const compraDoShow = await novoLancamento({ descricao: 'Som exemplo', formaPagamento: 'cartao_credito', cartaoId: f.cartaoId, faturaId: f.faturaId, dataCompra: '2027-03-01', eventoId: show });
+    expect(await mensagemDeErro(apagar(db, dono, 'evento', show))).toBe(
+      'A compra "Som exemplo", que iria junto, está numa fatura já paga. Cancele o pagamento da fatura antes.',
+    );
+    const [e] = await db.select().from(evento).where(eq(evento.id, show));
+    expect(e!.apagadoEm).toBeNull();
+    const [m] = await db
+      .insert(despesaModelo)
+      .values({ tipo: 'fixa_mensal', descricao: 'Assinatura exemplo', categoriaId: catDespesa, caixaId: caixaPj, formaPagamento: 'cartao_credito', cartaoId: f.cartaoId, valorCentavos: 5000, diaVencimento: 10, inicio: '2027-01-01', criadoPor: dono.usuarioId })
+      .returning();
+    await novoLancamento({ descricao: 'Assinatura (março)', formaPagamento: 'cartao_credito', cartaoId: f.cartaoId, faturaId: f.faturaId, dataCompra: '2027-03-01', despesaModeloId: m!.id });
+    expect(await mensagemDeErro(apagar(db, financeiro, 'despesa_modelo', m!.id))).toBe(
+      'A compra "Assinatura (março)", que iria junto, está numa fatura já paga. Cancele o pagamento da fatura antes.',
+    );
+    const [l] = await db.select().from(lancamento).where(eq(lancamento.id, compraDoShow.id));
+    expect(l!.apagadoEm).toBeNull();
+  });
+
+  it('compra apagada não volta se a fatura foi paga enquanto estava na lixeira', async () => {
+    const [k] = await db
+      .insert(cartao)
+      .values({ caixaId: caixaPj, apelido: 'Cartão dois', bandeira: 'Exemplo', ultimosDigitos: '2222', diaFechamento: 3, diaVencimento: 10 })
+      .returning();
+    const [f] = await db.insert(fatura).values({ cartaoId: k!.id, mesReferencia: '2027-04-01', fechamento: '2027-04-03', vencimento: '2027-04-10' }).returning();
+    const compra = await novoLancamento({ descricao: 'Compra depois', formaPagamento: 'cartao_credito', cartaoId: k!.id, faturaId: f!.id, dataCompra: '2027-03-01' });
+    const { lote } = await apagar(db, financeiro, 'lancamento', compra.id);
+    await novoLancamento({ tipo: 'pagamento_fatura', categoriaId: null, descricao: 'Fatura abril', faturaPagaId: f!.id, status: 'pago', dataPagamento: '2027-04-10' });
+    expect(await mensagemDeErro(restaurar(db, financeiro, lote))).toBe(
+      'A fatura da compra "Compra depois" foi paga depois que ela foi apagada. Cancele o pagamento da fatura antes de restaurar.',
+    );
+  });
+});
+
+describe('lixeira: restaurar exige os pais fora da lixeira', () => {
+  it('show apagado, depois o cliente dele: o show só volta depois do cliente; o expurgo não mexe em show vivo', async () => {
+    const [cl] = await db.insert(cliente).values({ nome: 'Casa Pai', carteiraVendedorId: dono.usuarioId, cadastradoPor: dono.usuarioId }).returning();
+    const [e] = await db
+      .insert(evento)
+      .values({ nome: 'Show do cliente', data: '2027-05-01', cidade: 'Cidade Exemplo', status: 'verde', cacheCentavos: 1000000, clienteId: cl!.id, criadoPor: dono.usuarioId })
+      .returning();
+    const s = await apagar(db, dono, 'evento', e!.id);
+    const c = await apagar(db, dono, 'cliente', cl!.id);
+    expect(await mensagemDeErro(restaurar(db, dono, s.lote))).toBe('Restaure antes o cliente Casa Pai.');
+    const [ainda] = await db.select().from(evento).where(eq(evento.id, e!.id));
+    expect(ainda!.apagadoEm).not.toBeNull();
+
+    // Com o cliente expurgado, o show (ainda na lixeira) perde o vínculo e guarda o nome como contratante.
+    await expurgar(db, dono, c.lote);
+    const [depois] = await db.select().from(evento).where(eq(evento.id, e!.id));
+    expect(depois).toMatchObject({ clienteId: null, contratante: 'Casa Pai' });
+    expect(depois!.apagadoEm).not.toBeNull();
+    await restaurar(db, dono, s.lote);
+  });
+
+  it('show apagado, depois o cliente: restaurando o cliente, o show volta', async () => {
+    const [cl] = await db.insert(cliente).values({ nome: 'Casa Volta', carteiraVendedorId: dono.usuarioId, cadastradoPor: dono.usuarioId }).returning();
+    const [e] = await db
+      .insert(evento)
+      .values({ nome: 'Show volta', data: '2027-05-02', cidade: 'Cidade Exemplo', status: 'verde', cacheCentavos: 1000000, clienteId: cl!.id, criadoPor: dono.usuarioId })
+      .returning();
+    const s = await apagar(db, dono, 'evento', e!.id);
+    const c = await apagar(db, dono, 'cliente', cl!.id);
+    await restaurar(db, dono, c.lote);
+    await restaurar(db, dono, s.lote);
+    const [x] = await db.select().from(evento).where(eq(evento.id, e!.id));
+    expect(x).toMatchObject({ apagadoEm: null, clienteId: cl!.id });
+  });
+
+  it('lançamento de despesa recorrente: só volta depois da despesa recorrente', async () => {
+    const [m] = await db
+      .insert(despesaModelo)
+      .values({ tipo: 'fixa_mensal', descricao: 'Internet exemplo', categoriaId: catDespesa, caixaId: caixaPj, formaPagamento: 'boleto', valorCentavos: 10000, diaVencimento: 10, inicio: '2027-01-01', criadoPor: dono.usuarioId })
+      .returning();
+    const l = await novoLancamento({ despesaModeloId: m!.id, descricao: 'Internet (março)' });
+    const doLanc = await apagar(db, financeiro, 'lancamento', l.id);
+    const doModelo = await apagar(db, financeiro, 'despesa_modelo', m!.id);
+    expect(await mensagemDeErro(restaurar(db, financeiro, doLanc.lote))).toBe('Restaure antes a despesa recorrente Internet exemplo.');
+    await restaurar(db, financeiro, doModelo.lote);
+    await restaurar(db, financeiro, doLanc.lote);
+  });
+
+  it('lançamento do cliente e ajuste da parcela também conferem o pai', async () => {
+    const [cl] = await db.insert(cliente).values({ nome: 'Casa Lanc', carteiraVendedorId: dono.usuarioId, cadastradoPor: dono.usuarioId }).returning();
+    const l = await novoLancamento({ clienteId: cl!.id, descricao: 'Lançamento do cliente' });
+    const a = await apagar(db, financeiro, 'lancamento', l.id);
+    const c = await apagar(db, dono, 'cliente', cl!.id);
+    expect(await mensagemDeErro(restaurar(db, financeiro, a.lote))).toBe('Restaure antes o cliente Casa Lanc.');
+    await restaurar(db, dono, c.lote);
+    await restaurar(db, financeiro, a.lote);
+
+    const parcela = await novoLancamento({ descricao: 'Parcela exemplo' });
+    const juros = await novoLancamento({ descricao: 'Juros exemplo', ajusteDeId: parcela.id, tipoAjuste: 'juros' });
+    const j = await apagar(db, financeiro, 'lancamento', juros.id);
+    const p = await apagar(db, financeiro, 'lancamento', parcela.id);
+    expect(await mensagemDeErro(restaurar(db, financeiro, j.lote))).toBe('Restaure antes o lançamento Parcela exemplo.');
+    await restaurar(db, financeiro, p.lote);
+    await restaurar(db, financeiro, j.lote);
+  });
+});
+
+describe('lixeira: pessoa é só do administrador', () => {
+  it('Produção (editar) não apaga, não restaura e não vê pessoas na lixeira', async () => {
+    const prod = await carregarAcesso(db, await criarUsuario(db, dono, { nome: 'Prod Exemplo', email: 'prod-lixeira@exemplo.test', papel: 'producao' }));
+    await definirPermissao(db, dono, prod.usuarioId, 'producao', 'editar');
+    const prodEditar = await carregarAcesso(db, prod.usuarioId);
+    const [p] = await db.insert(pessoa).values({ nomeCompleto: 'Pessoa Restrita', criadoPor: dono.usuarioId }).returning();
+    await expect(apagar(db, prodEditar, 'pessoa', p!.id)).rejects.toBeInstanceOf(AcessoNegado);
+    const { lote } = await apagar(db, dono, 'pessoa', p!.id);
+    await expect(restaurar(db, prodEditar, lote)).rejects.toBeInstanceOf(AcessoNegado);
+    const lista = await listarLixeira(db, prodEditar).catch((e) => {
+      if (e instanceof AcessoNegado) return [];
+      throw e;
+    });
+    expect(lista.some((i) => i.tipo === 'pessoa')).toBe(false);
+    expect((await listarLixeira(db, dono)).some((i) => i.lote === lote)).toBe(true);
+    await restaurar(db, dono, lote);
   });
 });
