@@ -149,7 +149,7 @@ export function ImportacaoSystemOne({ campos }: { campos: Campos }) {
                         <>
                           {STATUS[l.show.status]}
                           <span className="block text-texto-suave">{l.show.cacheCentavos == null ? 'sem cachê' : reais(l.show.cacheCentavos)}</span>
-                          {l.show.ajudaCustoCentavos > 0 && <span className="block text-texto-suave">ajuda {reais(l.show.ajudaCustoCentavos)}</span>}
+                          {(l.show.ajudaCustoCentavos ?? 0) > 0 && <span className="block text-texto-suave">ajuda {reais(l.show.ajudaCustoCentavos ?? 0)}</span>}
                         </>
                       ) : (
                         '—'

@@ -9,8 +9,9 @@
  *   histórico, sem cachê nem comissão no financeiro.
  * - Sinal já pago (coluna opcional): no show novo confirmado, vira a parcela 1, marcada como recebida
  *   antes do controle (fica no show, fora do caixa); o resto do cachê vira a parcela 2, no dia do show.
- * - Ajuda de custo (coluna opcional): o valor total do show é cachê + ajuda. Com as colunas "Valor total"
- *   e "Cachê", a ajuda é o total menos o cachê.
+ * - Ajuda de custo (coluna opcional): "Cachê" é sempre o valor total e a ajuda fica dentro dele. A exceção
+ *   é com a coluna "Valor total": aí "Cachê" é o artístico e a ajuda é o total menos o cachê.
+ *   Célula de ajuda em branco não mexe na ajuda do show.
  * - Só o administrador importa.
  */
 import { asc, desc, sql } from 'drizzle-orm';
@@ -225,7 +226,8 @@ export interface ShowLido {
   status: StatusEvento;
   /** Valor total da data (cachê artístico + ajuda de custo). */
   cacheCentavos: number | null;
-  ajudaCustoCentavos: number;
+  /** Ajuda de custo lida. null: célula em branco ou sem coluna (não mexe na ajuda do show existente). */
+  ajudaCustoCentavos: number | null;
   /** Sinal já pago (só show novo confirmado usa). */
   sinalCentavos: number | null;
   inicio: string | null;
@@ -283,23 +285,22 @@ function lerLinha(l: string[], mapa: MapaColunas): ShowLido {
   }
   const ajudaLida = v('ajuda') ? lerValorOuZero(v('ajuda')) : null;
   let cacheCentavos: number | null;
-  let ajudaCustoCentavos: number;
+  let ajudaCustoCentavos: number | null;
   if (total != null && cache != null) {
-    // Total e cachê: a ajuda é a diferença.
+    // Com "Valor total", o cachê é o artístico: a ajuda é a diferença (e a coluna de ajuda, se vier, precisa bater).
     if (cache > total) throw new Error('O cachê é maior que o valor total.');
     ajudaCustoCentavos = total - cache;
     if (ajudaLida != null && ajudaLida !== ajudaCustoCentavos) throw new Error('A ajuda de custo não bate com o valor total menos o cachê.');
     cacheCentavos = total;
-  } else if (total != null) {
-    ajudaCustoCentavos = ajudaLida ?? 0;
-    cacheCentavos = total;
   } else {
-    ajudaCustoCentavos = ajudaLida ?? 0;
-    cacheCentavos = cache == null ? null : cache + ajudaCustoCentavos;
+    // Sem "Valor total", o cachê já é o valor total; a ajuda fica dentro dele.
+    cacheCentavos = total ?? cache;
+    ajudaCustoCentavos = ajudaLida;
   }
   if (status === 'verde' && cacheCentavos == null) throw new Error('Show confirmado precisa do cachê.');
-  if (ajudaCustoCentavos > 0 && cacheCentavos == null) throw new Error('Informe o cachê junto com a ajuda de custo.');
-  if (ajudaCustoCentavos > 0 && ajudaCustoCentavos >= cacheCentavos!) throw new Error('A ajuda de custo precisa ser menor que o valor total.');
+  const ajuda = ajudaCustoCentavos ?? 0;
+  if (ajuda > 0 && cacheCentavos == null) throw new Error('Informe o cachê junto com a ajuda de custo.');
+  if (ajuda > 0 && ajuda >= cacheCentavos!) throw new Error('A ajuda de custo precisa ser menor que o valor total.');
   let sinalCentavos: number | null;
   try {
     sinalCentavos = lerValor(v('sinal'));
@@ -310,7 +311,7 @@ function lerLinha(l: string[], mapa: MapaColunas): ShowLido {
     throw new Error('O sinal precisa ser menor que o cachê.');
   }
   // Com sinal, a ajuda vai na parcela 2 (o resto): o resto precisa ser maior que a ajuda.
-  if (sinalCentavos != null && ajudaCustoCentavos > 0 && cacheCentavos! - sinalCentavos <= ajudaCustoCentavos) {
+  if (sinalCentavos != null && ajuda > 0 && cacheCentavos! - sinalCentavos <= ajuda) {
     throw new Error('O valor depois do sinal precisa ser maior que a ajuda de custo.');
   }
   let uf = v('uf').toUpperCase();
@@ -378,8 +379,8 @@ function diferencas(e: Existente, s: ShowLido, mapa: MapaColunas, porCodigo: boo
     const de = e.cacheCentavos == null ? '—' : formatarReais(e.cacheCentavos);
     mudar(comAjuda ? 'Valor total' : 'Cachê', 'cacheCentavos', de, formatarReais(s.cacheCentavos), s.cacheCentavos);
   }
-  // A ajuda só muda com a coluna dela (ou total + cachê) e com o valor do show lido.
-  if (comAjuda && s.cacheCentavos != null && e.ajudaCustoCentavos !== s.ajudaCustoCentavos) {
+  // A ajuda só muda com valor lido (célula em branco não mexe) e com o valor do show lido.
+  if (comAjuda && s.cacheCentavos != null && s.ajudaCustoCentavos != null && e.ajudaCustoCentavos !== s.ajudaCustoCentavos) {
     mudar('Ajuda de custo', 'ajudaCustoCentavos', formatarReais(e.ajudaCustoCentavos), formatarReais(s.ajudaCustoCentavos), s.ajudaCustoCentavos);
   }
   if (e.status !== s.status) {
@@ -465,6 +466,15 @@ async function montarPrevia(db: Db, tabelaBruta: string[][], mapa: MapaColunas):
     }
     const { dados: d, mudancas } = diferencas(achado, show, mapa, peloCodigo);
     if (!mudancas.length) return registrar({ ...base, situacao: 'igual', eventoId: achado.id }, { tipo: 'nada' });
+    // A ajuda que fica no show precisa caber no valor total que fica (senão a gravação falharia).
+    const totalFinal = d.cacheCentavos !== undefined ? d.cacheCentavos : achado.cacheCentavos;
+    const ajudaFinal = d.ajudaCustoCentavos ?? achado.ajudaCustoCentavos;
+    if (ajudaFinal > 0 && (totalFinal == null || ajudaFinal >= totalFinal)) {
+      return registrar(
+        { ...base, eventoId: achado.id, mudancas, motivo: 'A ajuda de custo do show ficaria maior que o valor total. Corrija no arquivo ou no show.' },
+        { tipo: 'nada' },
+      );
+    }
     if (
       achado.temRecebimento &&
       (d.cacheCentavos !== undefined || d.ajudaCustoCentavos !== undefined || d.data !== undefined || d.status !== undefined)
@@ -523,7 +533,7 @@ export async function importarSystemOne(
             local: s.local,
             contratante: s.contratante,
             cacheCentavos: s.cacheCentavos,
-            ajudaCustoCentavos: s.ajudaCustoCentavos,
+            ajudaCustoCentavos: s.ajudaCustoCentavos ?? 0,
             status: s.status,
             prazoReserva: s.status === 'amarelo' ? s.data : null,
             motivoCancelamento: s.status === 'cinza' ? 'Cancelado no System One.' : null,
