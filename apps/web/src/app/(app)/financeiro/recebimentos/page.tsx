@@ -135,7 +135,8 @@ export default async function PaginaRecebimentos() {
                               <input type="checkbox" name="eventoIds" value={s.eventoId} defaultChecked aria-label={s.rotulo} className="size-5 accent-couro" />
                               <span className="flex-1 font-semibold">{s.rotulo}</span>
                               <span className="text-sm text-texto-suave">
-                                {formatarReais(s.cacheCentavos)} − {formatarReais(s.comissaoCentavos)} ={' '}
+                                {formatarReais(s.cacheCentavos)}
+                                {s.ajudaCentavos > 0 && ` (com ${formatarReais(s.ajudaCentavos)} de ajuda)`} − {formatarReais(s.comissaoCentavos)} ={' '}
                                 <span className="font-semibold text-texto">{formatarReais(s.esperadoCentavos)}</span>
                               </span>
                             </label>

@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { tem } from '@djboss/core';
 import { opcoesDeCliente } from '@djboss/crm';
-import { pessoasDoSistema, veFinanceiroDoShow, veTodosOsShows } from '@djboss/eventos';
-import { hojeEmSaoPaulo } from '@djboss/financeiro';
+import { COMISSAO_PADRAO_BP, pessoasDoSistema, veFinanceiroDoShow, veTodosOsShows } from '@djboss/eventos';
+import { hojeEmSaoPaulo, lerConfiguracao } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
@@ -18,6 +18,9 @@ export default async function PaginaNovoShow() {
   const todos = veTodosOsShows(acesso);
   const pessoas = todos ? await pessoasDoSistema(db(), acesso) : undefined;
   const clientes = tem(acesso, 'crm', 'ver') ? await opcoesDeCliente(db(), acesso) : undefined;
+  const verComissao = veFinanceiroDoShow(acesso);
+  const padrao = verComissao ? await lerConfiguracao(db(), 'comissao_padrao_bp') : null;
+  const comissaoPadraoBp = typeof padrao === 'number' ? padrao : COMISSAO_PADRAO_BP;
   return (
     <>
       <p className="mb-2">
@@ -27,11 +30,18 @@ export default async function PaginaNovoShow() {
       </p>
       <CabecalhoPagina
         titulo="Novo show"
-        ajuda="Confirmado (verde) com cachê já entra no financeiro: o cachê e a comissão do escritório (padrão 20%), com vencimento na quarta do recebimento."
+        ajuda="Confirmado (verde) com valor já entra no financeiro: o cachê artístico, a ajuda de custo e a comissão da agência, com vencimento na quarta do recebimento."
       />
       <div className="painel max-w-2xl">
         <Formulario acao={criarEventoAcao} rotulo="Salvar show" rotuloEnviando="Salvando…" limparAoSalvar={false}>
-          <CamposEvento mostrarCache mostrarComissao={veFinanceiroDoShow(acesso)} vendedores={pessoas} clientes={clientes} hoje={hojeEmSaoPaulo()} />
+          <CamposEvento
+            mostrarCache
+            mostrarComissao={verComissao}
+            comissaoPadraoBp={comissaoPadraoBp}
+            vendedores={pessoas}
+            clientes={clientes}
+            hoje={hojeEmSaoPaulo()}
+          />
         </Formulario>
         {!todos && <p className="ajuda mt-2">Você fica como vendedor deste show.</p>}
       </div>

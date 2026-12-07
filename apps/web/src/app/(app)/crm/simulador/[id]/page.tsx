@@ -114,8 +114,14 @@ export default async function PaginaSimulacao({ params }: { params: Promise<{ id
               <dl className="mt-3 grid gap-1 border-t border-borda pt-2 text-sm">
                 {(
                   [
-                    ['Cachê', e.cacheCentavos, undefined],
-                    [`Comissão (${porcentagem(e.comissaoBp)})`, a.comissaoCentavos, '-'],
+                    ...(e.ajudaCustoCentavos > 0
+                      ? [
+                          ['Valor total', e.cacheCentavos, undefined],
+                          ['Ajuda de custo', e.ajudaCustoCentavos, undefined],
+                          ['Cachê artístico', e.cacheCentavos - e.ajudaCustoCentavos, undefined],
+                        ]
+                      : [['Cachê', e.cacheCentavos, undefined]]),
+                    [`Comissão (${porcentagem(e.comissaoBp)}${e.ajudaCustoCentavos > 0 ? ' do cachê artístico' : ''})`, a.comissaoCentavos, '-'],
                     ['Custos do show', a.custosCentavos, '-'],
                     ...(a.aliquotaImpostoBp != null ? [[`Imposto estimado (${porcentagem(a.aliquotaImpostoBp)})`, a.impostoCentavos, '-']] : []),
                     [`Rateio do custo fixo (${a.showsConsiderados} ${a.showsConsiderados === 1 ? 'show' : 'shows'} no mês, com este)`, a.rateioCentavos ?? 0, '-'],

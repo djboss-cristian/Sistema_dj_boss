@@ -7,6 +7,7 @@ export function CamposEvento({
   e,
   mostrarCache,
   mostrarComissao = false,
+  comissaoPadraoBp = COMISSAO_PADRAO_BP,
   vendedores,
   clientes,
   hoje,
@@ -15,6 +16,8 @@ export function CamposEvento({
   mostrarCache: boolean;
   /** Só para quem tem Financeiro (ver). */
   mostrarComissao?: boolean;
+  /** Comissão padrão da Configuração, para o show novo. */
+  comissaoPadraoBp?: number;
   /** Só para quem vê todos os shows (escolhe quem fechou). */
   vendedores?: { id: string; nome: string }[];
   /** Clientes da carteira (só para quem tem CRM). Sem a lista, o contratante fica só como texto. */
@@ -65,23 +68,31 @@ export function CamposEvento({
         <Campo rotulo="Prazo da reserva" nome="prazoReserva" type="date" defaultValue={e?.prazoReserva ?? ''} ajuda="Obrigatório para reserva." />
       </div>
       {mostrarCache && (
-        <div className={mostrarComissao ? 'grid gap-4 sm:grid-cols-[1fr_9rem]' : undefined}>
+        <div className="grid gap-4 sm:grid-cols-2">
           <Campo
-            rotulo="Cachê (R$)"
+            rotulo="Valor total (R$)"
             nome="cache"
             inputMode="decimal"
             placeholder="0,00"
             defaultValue={valorParaCampo(e?.cacheCentavos)}
-            ajuda="Obrigatório para show confirmado. A comissão do escritório é calculada sozinha."
+            ajuda="Cachê artístico mais a ajuda de custo. Obrigatório para show confirmado."
+          />
+          <Campo
+            rotulo="Ajuda de custo (R$)"
+            nome="ajuda"
+            inputMode="decimal"
+            placeholder="0,00"
+            defaultValue={e?.ajudaCustoCentavos ? valorParaCampo(e.ajudaCustoCentavos) : ''}
+            ajuda="Parte do valor para a viagem. Entra na última parcela, sem comissão."
           />
           {mostrarComissao && (
             <Campo
-              rotulo="Comissão (%)"
+              rotulo="Comissão da agência (%)"
               nome="comissao"
               inputMode="decimal"
-              defaultValue={percentualDeBp(e?.comissaoBp ?? COMISSAO_PADRAO_BP)}
+              defaultValue={percentualDeBp(e?.comissaoBp ?? comissaoPadraoBp)}
               required
-              ajuda="Padrão 20%."
+              ajuda={`Vale só sobre o cachê artístico. Padrão: ${percentualDeBp(comissaoPadraoBp)}%.`}
             />
           )}
         </div>

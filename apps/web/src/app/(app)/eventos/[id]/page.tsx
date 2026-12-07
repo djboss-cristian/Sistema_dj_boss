@@ -4,6 +4,8 @@ import { notFound } from 'next/navigation';
 import { tem } from '@djboss/core';
 import { contratanteDoShow, opcoesDeCliente } from '@djboss/crm';
 import {
+  ajudaVersusViagem,
+  ehGastoDeViagem,
   gastosDoShow,
   listarParcelas,
   margemDoEvento,
@@ -61,6 +63,7 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
   const margem = e.financeiro && aberto ? await margemDoEvento(db(), acesso, id) : null;
   const gastos = e.financeiro ? await gastosDoShow(db(), acesso, id) : [];
   const totalGastos = gastos.reduce((s, g) => s + (g.valorCentavos ?? 0), 0);
+  const viagem = e.financeiro && (e.ajudaCustoCentavos ?? 0) > 0 ? await ajudaVersusViagem(db(), acesso, id) : null;
   const pessoas = editar || veTodosOsShows(acesso) ? await pessoasDoSistema(db(), acesso) : [];
   const vendedor = pessoas.find((p) => p.id === e.vendedorId)?.nome;
   const verCache = e.cacheCentavos != null || veTodosOsShows(acesso) || e.vendedorId === acesso.usuarioId;
@@ -91,7 +94,8 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
       ),
     ]);
   } else if (e.contratante) dados.push(['Contratante', e.contratante]);
-  if (e.cacheCentavos != null) dados.push(['Cachê', <Valor key="c" centavos={e.cacheCentavos} />]);
+  if (e.cacheCentavos != null) dados.push(['Valor total', <Valor key="c" centavos={e.cacheCentavos} />]);
+  if (e.cacheCentavos != null && e.ajudaCustoCentavos) dados.push(['Ajuda de custo', <Valor key="a" centavos={e.ajudaCustoCentavos} />]);
   if (parcelas.length) dados.push(['Pagamento', `Parcelado em ${parcelas.length} vezes`]);
   if (e.origem === 'crm') dados.push(['Origem', 'Venda fechada no CRM']);
   if (e.origem === 'importacao') {
@@ -240,17 +244,31 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
               ) : (
                 <dl className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">
                   <div>
-                    <dt className="text-sm text-texto-suave">Cachê</dt>
+                    <dt className="text-sm text-texto-suave">Valor total</dt>
                     <dd className="font-semibold"><Valor centavos={e.cacheCentavos} /></dd>
                   </div>
                   <div>
-                    <dt className="text-sm text-texto-suave">Comissão do escritório ({porcentagem(e.comissaoBp)})</dt>
-                    <dd className="font-semibold"><Valor centavos={e.financeiro.comissaoCentavos} sinal="-" /></dd>
+                    <dt className="text-sm text-texto-suave">Ajuda de custo</dt>
+                    <dd className="font-semibold"><Valor centavos={e.ajudaCustoCentavos ?? 0} /></dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-texto-suave">Cachê artístico</dt>
+                    <dd className="font-semibold"><Valor centavos={e.financeiro.cacheArtisticoCentavos} /></dd>
+                  </div>
+                  <div>
+                    <dt className="text-sm text-texto-suave">Comissão</dt>
+                    <dd className="font-semibold">
+                      <Valor centavos={e.financeiro.comissaoCentavos} sinal="-" />{' '}
+                      <span className="text-sm font-normal text-texto-suave">({porcentagem(e.comissaoBp)} do cachê artístico)</span>
+                    </dd>
                   </div>
                   {!e.semFinanceiro && (
                     <div>
-                      <dt className="text-sm text-texto-suave">{parcelas.length ? 'Esperado (todas as parcelas)' : 'Esperado no recebimento'}</dt>
-                      <dd className="font-semibold"><Valor centavos={e.financeiro.esperadoCentavos} /></dd>
+                      <dt className="text-sm text-texto-suave">Repasse esperado</dt>
+                      <dd className="font-semibold">
+                        <Valor centavos={e.financeiro.esperadoCentavos} />
+                        {parcelas.length > 0 && <span className="text-sm font-normal text-texto-suave"> (todas as parcelas)</span>}
+                      </dd>
                     </div>
                   )}
                   {!parcelas.length && !e.semFinanceiro && (
@@ -264,7 +282,10 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
               {parcelas.length > 0 && (
                 <>
                   <h3 className="mt-5 text-base font-bold">Parcelas do cachê</h3>
-                  <p className="ajuda">Cada parcela entra no recebimento da quarta seguinte ao vencimento, com a comissão proporcional.</p>
+                  <p className="ajuda">
+                    Cada parcela entra no recebimento da quarta seguinte ao vencimento, com a comissão proporcional.
+                    {e.ajudaCustoCentavos ? ' A ajuda de custo vem inteira na última parcela.' : ''}
+                  </p>
                   <ol className="mt-2 divide-y divide-borda">
                     {parcelas.map((p) => (
                       <li key={p.numero} className="flex flex-wrap justify-between gap-2 py-2">
@@ -280,7 +301,10 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
               {tem(acesso, 'financeiro', 'editar') && aberto && e.cacheCentavos != null && !e.semFinanceiro && (
                 <details className="mt-3">
                   <summary className="cursor-pointer font-semibold">Forma de pagamento do cachê</summary>
-                  <p className="ajuda mt-2">Para mudar o valor do cachê de um show parcelado, volte para à vista, corrija o cachê e divida de novo. Parcela já recebida não muda.</p>
+                  <p className="ajuda mt-2">
+                    Para mudar o valor de um show parcelado, volte para à vista, corrija o valor e divida de novo. Parcela já recebida não muda.
+                    {e.ajudaCustoCentavos ? ' A última parcela precisa ser maior que a ajuda de custo.' : ''}
+                  </p>
                   <Formulario acao={definirParcelasAcao} rotulo="Salvar forma de pagamento" limparAoSalvar={false} className="mt-3 grid gap-4">
                     <input type="hidden" name="eventoId" value={e.id} />
                     <CamposPagamento
@@ -305,7 +329,7 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                   <dl className="mt-3 grid gap-1 text-sm">
                     {(
                       [
-                        ['Cachê', margem.cacheCentavos, undefined],
+                        ['Valor total', margem.cacheCentavos, undefined],
                         ['Comissão', margem.comissaoCentavos, '-'],
                         ['Custos do show', margem.custosCentavos, '-'],
                         ...(margem.aliquotaImpostoBp != null
@@ -338,6 +362,28 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                 </div>
               )}
 
+              {viagem && (
+                <div className="mt-5 rounded-xl border border-borda p-4" aria-label="Ajuda recebida × gasto de viagem">
+                  <h3 className="text-base font-bold">Ajuda recebida × gasto de viagem</h3>
+                  <dl className="mt-2 grid gap-1 text-sm">
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-texto-suave">Ajuda de custo {viagem.ajudaRecebida ? '(recebida)' : '(a receber)'}</dt>
+                      <dd><Valor centavos={viagem.ajudaCentavos} /></dd>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-texto-suave">Gasto de viagem</dt>
+                      <dd><Valor centavos={viagem.gastoViagemCentavos} sinal="-" /></dd>
+                    </div>
+                    <div className="flex justify-between gap-3 border-t border-borda pt-1 font-bold">
+                      <dt>{viagem.sobraCentavos >= 0 ? 'Sobra da ajuda' : 'Viagem acima da ajuda'}</dt>
+                      <dd className={viagem.sobraCentavos < 0 ? 'text-vermelho' : undefined}><Valor centavos={Math.abs(viagem.sobraCentavos)} /></dd>
+                    </div>
+                  </dl>
+                  <p className="ajuda mt-2">Conta combustível, alimentação, hospedagem, pedágio e estacionamento do show, com a parte dele nos gastos divididos.</p>
+                  {viagem.semValor > 0 && <p className="mt-1 text-sm font-semibold text-amarelo">Há gasto de viagem sem valor: o total está menor do que o real.</p>}
+                </div>
+              )}
+
               <h3 className="mt-5 text-base font-bold">Gastos do show</h3>
               {gastos.length === 0 ? (
                 <p className="ajuda mt-1">Nenhum gasto neste show ainda.</p>
@@ -351,7 +397,8 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                           <span className="min-w-0">
                             <span className="block">{g.descricao}</span>
                             <span className="block text-sm text-texto-suave">
-                              {g.categoria ? `${g.categoria} · ` : ''}
+                              {g.categoria ? `${g.categoria}${g.subcategoria ? ` › ${g.subcategoria}` : ''} · ` : ''}
+                              {e.ajudaCustoCentavos && ehGastoDeViagem(g) ? 'Viagem · ' : ''}
                               {g.origem === 'rateio' ? 'Parte do gasto dividido' : 'Direto no show'}
                             </span>
                           </span>
@@ -407,7 +454,7 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
               <Formulario acao={editarEventoAcao} rotulo="Salvar alterações" limparAoSalvar={false} className="mt-3 grid gap-4">
                 <input type="hidden" name="id" value={e.id} />
                 <p className="ajuda">
-                  Mudar a data do show move a competência e a quarta do repasse do cachê e da comissão que ainda não foram recebidos. Parcelas mantêm o próprio vencimento.
+                  Mudar a data do show move a competência e a quarta do repasse do cachê, da ajuda de custo e da comissão que ainda não foram recebidos. Parcelas mantêm o próprio vencimento.
                 </p>
                 <CamposEvento e={e} mostrarCache={verCache} mostrarComissao={e.financeiro != null} vendedores={veTodosOsShows(acesso) ? pessoas : undefined} clientes={clientes} hoje={hoje} />
               </Formulario>

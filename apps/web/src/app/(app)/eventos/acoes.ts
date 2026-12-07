@@ -6,7 +6,6 @@ import {
   adicionarEquipe,
   bpDePercentual,
   cancelarEvento,
-  COMISSAO_PADRAO_BP,
   criarEvento,
   definirParcelas,
   editarEvento,
@@ -33,9 +32,14 @@ export async function definirParcelasAcao(_: Resultado, f: FormData): Promise<Re
   });
 }
 
-/** Campos do formulário do show. Cachê e vendedor só vão quando o campo existe na tela. */
+/** Valor opcional: vazio ou zero ("0", "0,00") vira 0. */
+const valorOuZero = (t: string) => (/^(R\$)?[\s0.,]*$/i.test(t) ? 0 : paraCentavos(t));
+
+/** Campos do formulário do show. Cachê, ajuda, comissão e vendedor só vão quando o campo existe na tela. */
 function dadosDoEvento(f: FormData): EdicaoEvento {
   const cache = texto(f, 'cache');
+  const ajuda = texto(f, 'ajuda');
+  const comissao = f.has('comissao') ? bpDePercentual(texto(f, 'comissao')) : null;
   return {
     nome: texto(f, 'nome'),
     data: texto(f, 'data'),
@@ -49,9 +53,11 @@ function dadosDoEvento(f: FormData): EdicaoEvento {
     prazoReserva: texto(f, 'prazoReserva'),
     observacoes: texto(f, 'observacoes'),
     ...(f.has('cache') && { cacheCentavos: cache ? paraCentavos(cache) : null }),
+    ...(f.has('ajuda') && { ajudaCustoCentavos: valorOuZero(ajuda) }),
     ...(f.has('vendedorId') && { vendedorId: texto(f, 'vendedorId') }),
     ...(f.has('clienteId') && { clienteId: texto(f, 'clienteId') }),
-    ...(f.has('comissao') && { comissaoBp: bpDePercentual(texto(f, 'comissao')) ?? COMISSAO_PADRAO_BP }),
+    // Comissão em branco: o show novo fica com a padrão da Configuração; na edição, não muda.
+    ...(comissao != null && { comissaoBp: comissao }),
   };
 }
 
@@ -77,7 +83,7 @@ export async function cancelarEventoAcao(_: Resultado, f: FormData): Promise<Res
   return rodar(async () => {
     await cancelarEvento(db(), await obterAcesso(), texto(f, 'id'), texto(f, 'motivo'));
     revalidar();
-    return 'Show cancelado. Cachê e comissão previstos foram cancelados no financeiro.';
+    return 'Show cancelado. Cachê, ajuda de custo e comissão previstos foram cancelados no financeiro.';
   });
 }
 

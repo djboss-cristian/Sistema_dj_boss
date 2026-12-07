@@ -24,6 +24,7 @@ export interface ValoresSimulador {
   alimentacaoCoberta?: boolean;
   outros?: { nome: string; valorCentavos: number; pessoas: number | null; observacao: string | null }[];
   cacheCentavos?: number | null;
+  ajudaCustoCentavos?: number | null;
   comissaoBp?: number;
   data?: string;
   incluso?: string;
@@ -144,11 +145,23 @@ export function CamposSimulador({
 
       <Secao titulo="Cachê e proposta">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Campo rotulo="Cachê (R$)" nome="cache" inputMode="decimal" defaultValue={reaisCampo(v.cacheCentavos)} required />
+          <Campo rotulo="Cachê (R$)" nome="cache" inputMode="decimal" defaultValue={reaisCampo(v.cacheCentavos)} required ajuda="Valor total da data, com a ajuda de custo." />
           {veAnalise ? (
             <Campo rotulo="Comissão (%)" nome="comissao" inputMode="decimal" defaultValue={String((v.comissaoBp ?? 2000) / 100).replace('.', ',')} />
           ) : (
             <input type="hidden" name="comissao" value={String((v.comissaoBp ?? 2000) / 100)} />
+          )}
+          {veAnalise ? (
+            <Campo
+              rotulo="Ajuda de custo (R$)"
+              nome="ajuda"
+              inputMode="decimal"
+              placeholder="0,00"
+              defaultValue={reaisCampo(v.ajudaCustoCentavos || undefined)}
+              ajuda="Parte do cachê para a viagem. A comissão não incide sobre ela."
+            />
+          ) : (
+            <input type="hidden" name="ajuda" value={reaisCampo(v.ajudaCustoCentavos || undefined)} />
           )}
         </div>
         <label className="block">

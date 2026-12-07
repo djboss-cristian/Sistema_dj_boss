@@ -77,6 +77,7 @@ function entradaDoFormulario(f: FormData) {
     alimentacaoCoberta: texto(f, 'alimentacaoCoberta') === '1',
     outros: outrosDoFormulario(f),
     cacheCentavos: dinheiro(f, 'cache') ?? undefined,
+    ajudaCustoCentavos: /^(R\$)?[\s0.,]*$/i.test(texto(f, 'ajuda')) ? 0 : paraCentavos(texto(f, 'ajuda')),
     comissaoBp: comissaoBp(f),
     data: texto(f, 'data'),
     incluso: texto(f, 'incluso'),
