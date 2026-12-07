@@ -27,6 +27,8 @@ beforeAll(async () => {
 afterAll(() => c.fechar());
 
 const hoje = () => hojeEmSaoPaulo();
+// Datas do novo show sempre no futuro (relativas a hoje), para o teste não envelhecer.
+const distante = () => somarDias(hoje(), 60);
 
 describe('duplicar show', () => {
   it('a cópia mantém os dados, vira reserva com prazo em 7 dias e não traz lançamentos', async () => {
@@ -46,12 +48,12 @@ describe('duplicar show', () => {
     await adicionarEquipe(c.db, c.dono, origem, { nome: 'Roadie Livre', funcao: 'Roadie' });
     expect((await lancamentosDo(origem)).length).toBeGreaterThan(0);
 
-    const id = await duplicarEvento(c.db, c.dono, origem, '2027-09-11');
+    const id = await duplicarEvento(c.db, c.dono, origem, distante());
     const novo = await linhaEvento(id);
     expect(id).not.toBe(origem);
     expect(novo).toMatchObject({
       nome: 'Show de origem',
-      data: '2027-09-11',
+      data: distante(),
       local: 'Casa Exemplo',
       cidade: 'Cidade Exemplo',
       uf: 'SP',
@@ -95,7 +97,7 @@ describe('duplicar show', () => {
     });
     await adicionarEquipe(c.db, c.dono, origem, { pessoaId: luz, funcao: 'Iluminador', valorCentavos: 40000 });
 
-    const id = await duplicarEvento(c.db, vendedor, origem, '2027-10-09');
+    const id = await duplicarEvento(c.db, vendedor, origem, distante());
     const novo = await linhaEvento(id);
     expect(novo).toMatchObject({ vendedorId: vendedor.usuarioId, cacheCentavos: 1000000, comissaoBp: 2000, status: 'amarelo' });
     const equipe = await equipeCrua(id);
@@ -106,14 +108,14 @@ describe('duplicar show', () => {
 
   it('o vendedor não duplica show fora da carteira dele', async () => {
     const alheio = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Show alheio', data: '2027-05-01', vendedorId: c.vendedor2.usuarioId });
-    await expect(duplicarEvento(c.db, vendedor, alheio, '2027-11-06')).rejects.toThrow(/não encontrado/i);
+    await expect(duplicarEvento(c.db, vendedor, alheio, distante())).rejects.toThrow(/não encontrado/i);
     const antes = await c.db.select().from(evento).where(and(eq(evento.nome, 'Show alheio')));
     expect(antes).toHaveLength(1);
   });
 
   it('exige permissão para criar show', async () => {
     const origem = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Show só leitura', data: '2027-05-08' });
-    await expect(duplicarEvento(c.db, c.leitor, origem, '2027-11-06')).rejects.toThrow(AcessoNegado);
+    await expect(duplicarEvento(c.db, c.leitor, origem, distante())).rejects.toThrow(AcessoNegado);
   });
 
   it('a nova data é obrigatória e vem como AAAA-MM-DD', async () => {
@@ -142,7 +144,7 @@ describe('duplicar show', () => {
     await c.db.update(pessoa).set({ apagadoEm: new Date() }).where(eq(pessoa.id, som));
     await c.db.update(usuario).set({ ativo: false }).where(eq(usuario.id, outro));
 
-    const id = await duplicarEvento(c.db, c.dono, origem, '2027-12-04');
+    const id = await duplicarEvento(c.db, c.dono, origem, distante());
     expect((await equipeCrua(id)).map((m) => m.pessoaId)).toEqual([luz]);
   });
 });
