@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { CABECALHO_ENTRADA, ehEntradaNoInicio } from './lib/tela-inicial';
 
 /**
  * /ficha-grupo: link do PDF da versão do grupo (sem login; vale até 7 dias depois do show).
@@ -22,13 +23,22 @@ export async function proxy(request: NextRequest) {
     return publica ? NextResponse.next() : NextResponse.redirect(new URL('/configuracao-pendente', request.url));
   }
 
-  let resposta = NextResponse.next({ request });
+  // Abertura de "/" pelo navegador: o layout do app leva à "Tela inicial" da pessoa (Minhas configurações).
+  // O cabeçalho vindo de fora é descartado; só o proxy o põe.
+  const entrada = ehEntradaNoInicio(request.method, caminho, request.headers);
+  const cabecalhos = () => {
+    const h = new Headers(request.headers);
+    h.delete(CABECALHO_ENTRADA);
+    if (entrada) h.set(CABECALHO_ENTRADA, '1');
+    return h;
+  };
+  let resposta = NextResponse.next({ request: { headers: cabecalhos() } });
   const supabase = createServerClient(url, chave, {
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(lista) {
         for (const { name, value } of lista) request.cookies.set(name, value);
-        resposta = NextResponse.next({ request });
+        resposta = NextResponse.next({ request: { headers: cabecalhos() } });
         for (const { name, value, options } of lista) resposta.cookies.set(name, value, options);
       },
     },

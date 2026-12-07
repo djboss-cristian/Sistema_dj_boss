@@ -10,6 +10,7 @@ import {
 import { rodar, texto, type Resultado } from '@/lib/acao';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
+import { COOKIE_ESCOPO } from '@/lib/escopo';
 import { limitesDeSessao } from '@/lib/limites-sessao';
 import { obterAcesso } from '@/lib/sessao';
 import { supabaseServidor } from '@/lib/supabase/servidor';
@@ -26,6 +27,8 @@ export async function salvarUsoAcao(_: Resultado, f: FormData): Promise<Resultad
     await salvarMinhaPreferencia(db(), a, 'agenda_vista', texto(f, 'agenda_vista'), cfg);
     await salvarMinhaPreferencia(db(), a, 'tamanho_texto', texto(f, 'tamanho_texto'), cfg);
     await salvarMinhaPreferencia(db(), a, 'densidade', texto(f, 'densidade'), cfg);
+    // O "Caixa inicial" novo vale já: esquece o caixa escolhido nesta sessão.
+    (await cookies()).delete(COOKIE_ESCOPO);
     revalidatePath('/', 'layout');
     return 'Preferências salvas.';
   });

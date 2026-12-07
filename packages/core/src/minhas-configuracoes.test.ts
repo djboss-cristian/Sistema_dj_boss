@@ -10,6 +10,7 @@ import {
   carregarAcesso,
   criarUsuario,
   desconectarOutrosAparelhos,
+  destinoDaTelaInicial,
   emSilencio,
   lerMinhasPreferencias,
   limiteDeInatividade,
@@ -114,6 +115,19 @@ describe('preferências da pessoa', () => {
 
   it('pessoa desligada não salva', async () => {
     await expect(salvarMinhaPreferencia(db, { ...ana, ativo: false }, 'densidade', 'compacta')).rejects.toBeInstanceOf(AcessoNegado);
+  });
+});
+
+describe('tela inicial', () => {
+  it('Painel não redireciona; Agenda e Financeiro levam à tela escolhida', () => {
+    expect(destinoDaTelaInicial(dono, 'painel')).toBeNull();
+    expect(destinoDaTelaInicial(dono, 'eventos')).toBe('/eventos');
+    expect(destinoDaTelaInicial(dono, 'financeiro')).toBe('/financeiro');
+  });
+  it('tela sem permissão fica no Painel (nunca leva a uma tela bloqueada)', () => {
+    expect(destinoDaTelaInicial(ana, 'financeiro')).toBeNull();
+    const semAgenda = { ...ana, niveis: { ...ana.niveis, eventos: 'nenhum' as const, financeiro: 'nenhum' as const } };
+    expect(destinoDaTelaInicial(semAgenda, 'eventos')).toBeNull();
   });
 });
 

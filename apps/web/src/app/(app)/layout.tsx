@@ -1,6 +1,7 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import Link from 'next/link';
-import { itensDoMenu, lerMinhasPreferencias, nomesDoUsuario, tem } from '@djboss/core';
+import { redirect } from 'next/navigation';
+import { destinoDaTelaInicial, itensDoMenu, lerMinhasPreferencias, nomesDoUsuario, tem } from '@djboss/core';
 import { AvisoDesfazer } from '@/components/aviso-desfazer';
 import { Menu } from '@/components/menu';
 import { ProvedorSaldos } from '@/components/saldos';
@@ -12,12 +13,19 @@ import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { limitesDeSessao } from '@/lib/limites-sessao';
 import { obterAcesso } from '@/lib/sessao';
+import { CABECALHO_ENTRADA } from '@/lib/tela-inicial';
 import { SincronizarFila } from './financeiro/novo/sincronizar-fila';
 
 export default async function LayoutApp({ children }: { children: React.ReactNode }) {
   const acesso = await obterAcesso();
   const prefs = await lerMinhasPreferencias(db(), acesso, { cfg: await limitesDeSessao(), minutosPadrao: env.minutosInatividade });
   const tema = (await cookies()).get('tema')?.value === 'escuro' ? 'escuro' : 'claro';
+  // "Tela inicial": quem abre "/" pelo navegador vai para a tela escolhida (se puder vê-la).
+  // Clicar em "Painel do dia" no menu não passa por aqui (o proxy só marca a abertura pelo navegador).
+  if ((await headers()).get(CABECALHO_ENTRADA)) {
+    const destino = destinoDaTelaInicial(acesso, prefs.tela_inicial);
+    if (destino) redirect(destino);
+  }
 
   return (
     <div className={`fundo-brilho min-h-dvh lg:grid lg:grid-cols-[15rem_1fr] ${prefs.densidade === 'compacta' ? 'densidade-compacta' : ''}`}>

@@ -55,6 +55,7 @@ export default async function PaginaMinhaConta() {
                 { valor: 'eventos', texto: 'Eventos e agenda' },
                 { valor: 'financeiro', texto: 'Financeiro' },
               ]}
+              ajuda="Ao abrir o app. O Painel do dia continua no menu."
             />
             <Escolha
               rotulo="Caixa que abre primeiro"
@@ -64,6 +65,7 @@ export default async function PaginaMinhaConta() {
                 { valor: 'pj', texto: 'Empresa (PJ)' },
                 { valor: 'pf', texto: 'Pessoal (PF)' },
               ]}
+              ajuda="No Financeiro, a cada vez que você abre o app."
             />
             <Escolha
               rotulo="Agenda"

@@ -36,12 +36,13 @@ const escopoDe = (f: FormData): Escopo => (texto(f, 'escopo') === 'pf' ? 'pf' : 
 
 export async function trocarEscopoAcao(f: FormData): Promise<void> {
   await obterAcesso();
+  // Vale enquanto o navegador estiver aberto: ao abrir de novo, o Financeiro volta ao "Caixa inicial"
+  // de Minhas configurações (lib/escopo.ts).
   (await cookies()).set(COOKIE_ESCOPO, escopoDe(f), {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
-    maxAge: 60 * 60 * 24 * 365,
   });
   revalidar();
 }

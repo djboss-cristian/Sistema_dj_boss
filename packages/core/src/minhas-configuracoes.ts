@@ -2,7 +2,7 @@ import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '@djboss/db';
 import { dispositivo, preferencia } from '@djboss/db/schema';
-import { AcessoNegado, ehAdministrador, executarComo, type Acesso } from './acesso';
+import { AcessoNegado, ehAdministrador, executarComo, itensDoMenu, type Acesso } from './acesso';
 import { FUSO } from './formatos';
 
 /** Minutos sem uso até o bloqueio automático que a pessoa pode escolher. */
@@ -64,6 +64,15 @@ export const PREFERENCIAS = {
 } as const;
 
 export type ChavePreferencia = keyof typeof PREFERENCIAS;
+
+/**
+ * Para onde a "Tela inicial" leva quem abre "/". Painel (ou tela que a pessoa não pode ver): null, fica no Painel.
+ * O destino nunca é "/", então não há volta em círculo.
+ */
+export function destinoDaTelaInicial(a: Acesso, tela: z.infer<(typeof PREFERENCIAS)['tela_inicial']>): '/eventos' | '/financeiro' | null {
+  if (tela === 'painel') return null;
+  return itensDoMenu(a).includes(tela) ? (`/${tela}` as const) : null;
+}
 export type MinhasPreferencias = { [K in ChavePreferencia]: z.infer<(typeof PREFERENCIAS)[K]> };
 export type PreferenciaDeAvisos = MinhasPreferencias['avisos'];
 
