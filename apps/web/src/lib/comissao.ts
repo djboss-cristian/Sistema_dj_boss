@@ -1,4 +1,4 @@
-import type { PeriodoMeta, RegraComissao, TipoMeta } from '@djboss/crm';
+import type { BaseComissao, PeriodoMeta, RegraComissao, TipoMeta } from '@djboss/crm';
 import { mesPorExtenso } from './formatar';
 import { formatarReais, paraCentavos } from '@djboss/financeiro';
 
@@ -38,6 +38,18 @@ export const quantiaDaMeta = (tipo: TipoMeta, n: number) =>
 export const nomeDaMeta = (m: { tipo: TipoMeta; periodo: PeriodoMeta; referencia: string }) =>
   `${NOME_TIPO_META[m.tipo]} · ${m.periodo === 'anual' ? `Ano de ${m.referencia.slice(0, 4)}` : mesPorExtenso(m.referencia)}`;
 
-/** "10% do valor vendido" ou "R$ 500,00 por show". */
-export const textoDaRegra = (r: RegraComissao) =>
-  r.forma === 'percentual' ? `${valorDaRegraNoCampo(r)}% do valor vendido` : `${formatarReais(r.valor)} por show`;
+export const NOME_BASE: Record<BaseComissao, string> = {
+  artistico: 'Cachê artístico',
+  total: 'Valor total',
+};
+
+/** Lê a base da comissão de um formulário (campo "base"). */
+export function baseDoFormulario(f: FormData): BaseComissao {
+  const base = String(f.get('base') ?? '');
+  if (base === 'artistico' || base === 'total') return base;
+  throw new Error('Escolha a base da comissão: cachê artístico ou valor total.');
+}
+
+/** "10% do cachê artístico", "10% do valor total" ou "R$ 500,00 por show". */
+export const textoDaRegra = (r: RegraComissao, base: BaseComissao = 'artistico') =>
+  r.forma === 'percentual' ? `${valorDaRegraNoCampo(r)}% do ${NOME_BASE[base].toLowerCase()}` : `${formatarReais(r.valor)} por show`;

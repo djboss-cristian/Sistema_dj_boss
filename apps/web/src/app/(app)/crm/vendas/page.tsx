@@ -4,7 +4,7 @@ import { minhasVendas, type MinhaVenda, type PeriodoVendas, type Totais } from '
 import { hojeEmSaoPaulo } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
-import { textoDaRegra, valorDaRegraNoCampo } from '@/lib/comissao';
+import { NOME_BASE, textoDaRegra, valorDaRegraNoCampo } from '@/lib/comissao';
 import { diaMes, mesPorExtenso } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
 import { Valor } from '../../financeiro/componentes';
@@ -65,7 +65,7 @@ function LinhaVenda({ v }: { v: MinhaVenda }) {
         </span>
       </div>
       <p className="mt-1 text-sm text-texto-suave">
-        {textoDaRegra(v.regra)}
+        Base: {NOME_BASE[v.base]} (<Valor centavos={v.baseCentavos} />) · {textoDaRegra(v.regra, v.base)}
         {v.ajustada && ' (ajustada nesta venda)'}
         {v.parcelas &&
           (v.parcelas.total === 0
@@ -75,7 +75,14 @@ function LinhaVenda({ v }: { v: MinhaVenda }) {
       <details className="mt-2">
         <summary className="cursor-pointer text-sm font-semibold underline">Ajustar comissão desta venda</summary>
         <div className="mt-2 max-w-lg">
-          <AjusteComissao eventoId={v.eventoId} valorVendidoCentavos={v.valorCentavos} forma={v.regra.forma} valor={valorDaRegraNoCampo(v.regra)} />
+          <AjusteComissao
+            eventoId={v.eventoId}
+            totalCentavos={v.valorCentavos}
+            ajudaCentavos={v.ajudaCentavos}
+            base={v.base}
+            forma={v.regra.forma}
+            valor={valorDaRegraNoCampo(v.regra)}
+          />
         </div>
       </details>
     </li>
@@ -113,7 +120,7 @@ export default async function PaginaMinhasVendas({ searchParams }: { searchParam
             <h2 id="t-vendas" className="text-xl font-bold">
               Shows vendidos
             </h2>
-            <p className="ajuda">Sua comissão padrão: {textoDaRegra(r.padrao)}. Definida pelo dono; você pode ajustar uma venda específica.</p>
+            <p className="ajuda">Sua comissão padrão: {textoDaRegra(r.padrao)}. O dono define. Você pode ajustar uma venda e mudar a base dela para o valor total.</p>
           </div>
           <nav aria-label="Período" className="flex flex-wrap gap-2">
             {PERIODOS.map((p) => (

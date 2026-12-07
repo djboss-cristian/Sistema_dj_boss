@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
-import { lancamento, permissaoModulo } from '@djboss/db/schema';
+import { auditoria, lancamento, permissaoModulo } from '@djboss/db/schema';
 import { AcessoNegado, carregarAcesso, definirPermissao, tem } from '@djboss/core';
 import { criarEvento, margemDoEvento } from '@djboss/eventos';
 import {
@@ -20,7 +20,7 @@ import {
 import { mesAMes, previsaoDeCaixa, relatorioDoPeriodo } from '../../relatorios/src';
 import { montarCenario } from '../../eventos/src/teste-apoio';
 import { criarCliente } from './clientes';
-import { ajustarComissaoDaVenda, calcularComissao, definirComissaoPadrao, minhasVendas } from './comissoes';
+import { ajustarComissaoDaVenda, baseDaComissao, calcularComissao, definirComissaoPadrao, minhasVendas } from './comissoes';
 import { criarMetaVendedor, marcarMetaComemorada, minhasMetas } from './metas-vendedor';
 
 let c: Awaited<ReturnType<typeof montarCenario>>;
@@ -153,5 +153,73 @@ describe('vendedor nunca acessa o Financeiro do dono', () => {
 
   it('o banco também recusa transformar em vendedor quem tem Financeiro', async () => {
     await expect(c.db.execute(sql`update usuario set papel = 'vendedor' where id = ${c.financeiro.usuarioId}`)).rejects.toThrow();
+  });
+});
+
+describe('base da comissão do vendedor: cachê artístico ou valor total', () => {
+  let showComAjuda: string;
+
+  it('baseDaComissao: artístico = total − ajuda; total = o valor inteiro', () => {
+    expect(baseDaComissao(900_000, 180_000, 'artistico')).toBe(720_000);
+    expect(baseDaComissao(900_000, 180_000, 'total')).toBe(900_000);
+    expect(baseDaComissao(900_000, 0, 'artistico')).toBe(900_000);
+  });
+
+  it('por padrão a comissão é sobre o cachê artístico (10% de 900.000 com ajuda 180.000 = 72.000)', async () => {
+    await definirComissaoPadrao(c.db, c.dono, c.vendedor2.usuarioId, { forma: 'percentual', valor: 1000 });
+    const casa = await criarCliente(c.db, c.vendedor2, { nome: 'Casa Base Exemplo', cidade: 'Blumenau', uf: 'SC' });
+    showComAjuda = await criarEvento(c.db, c.dono, {
+      nome: 'Show com Ajuda Exemplo',
+      data: '2027-05-08',
+      cidade: 'Blumenau',
+      clienteId: casa,
+      cacheCentavos: 900_000,
+      ajudaCustoCentavos: 180_000,
+      status: 'verde',
+    });
+    const r = await minhasVendas(c.db, c.vendedor2, { periodo: 'tudo', hoje: HOJE });
+    const v = r.vendas.find((x) => x.eventoId === showComAjuda)!;
+    expect(v).toMatchObject({ valorCentavos: 900_000, base: 'artistico', baseCentavos: 720_000, comissaoCentavos: 72_000, ajustada: false });
+  });
+
+  it('show sem ajuda: a comissão fica igual à de antes', async () => {
+    const r = await minhasVendas(c.db, c.vendedor2, { periodo: 'tudo', hoje: HOJE });
+    const v = r.vendas.find((x) => x.eventoId === showOutro)!;
+    expect(v).toMatchObject({ valorCentavos: 2_000_000, base: 'artistico', baseCentavos: 2_000_000, comissaoCentavos: 200_000 });
+  });
+
+  it('a venda pode mudar para o valor total (90.000) e a mudança vai para a auditoria', async () => {
+    await ajustarComissaoDaVenda(c.db, c.vendedor2, showComAjuda, { forma: 'percentual', valor: 1000, base: 'total' });
+    const r = await minhasVendas(c.db, c.vendedor2, { periodo: 'tudo', hoje: HOJE });
+    const v = r.vendas.find((x) => x.eventoId === showComAjuda)!;
+    expect(v).toMatchObject({ base: 'total', baseCentavos: 900_000, comissaoCentavos: 90_000, ajustada: true });
+
+    const log = await c.db
+      .select()
+      .from(auditoria)
+      .where(and(eq(auditoria.tabela, 'comissao_venda'), sql`${auditoria.depois} ->> 'evento_id' = ${showComAjuda}`));
+    expect(log.some((l) => (l.depois as { base?: string } | null)?.base === 'total' && l.usuarioId === c.vendedor2.usuarioId)).toBe(true);
+
+    // Um ajuste que não fala da base mantém a base gravada.
+    await ajustarComissaoDaVenda(c.db, c.vendedor2, showComAjuda, { forma: 'percentual', valor: 500 });
+    const depois = await minhasVendas(c.db, c.vendedor2, { periodo: 'tudo', hoje: HOJE });
+    expect(depois.vendas.find((x) => x.eventoId === showComAjuda)).toMatchObject({ base: 'total', comissaoCentavos: 45_000 });
+  });
+
+  it('a meta de comissão também usa a base da venda', async () => {
+    const meta = await criarMetaVendedor(c.db, c.dono, { vendedorId: c.vendedor2.usuarioId, tipo: 'comissao', alvo: 10_000_000, periodo: 'mensal', referencia: '2027-05' });
+    const m = await minhasMetas(c.db, c.vendedor2, HOJE);
+    expect(m.ativas.find((x) => x.id === meta)!.progresso).toBe(45_000);
+  });
+
+  it('quem não pode ajustar a comissão também não muda a base', async () => {
+    const soVer = { ...c.vendedor2, niveis: { ...c.vendedor2.niveis, crm: 'ver' as const } };
+    await expect(ajustarComissaoDaVenda(c.db, soVer, showComAjuda, { forma: 'percentual', valor: 1000, base: 'artistico' })).rejects.toBeInstanceOf(AcessoNegado);
+    await expect(ajustarComissaoDaVenda(c.db, c.vendedor, showComAjuda, { forma: 'percentual', valor: 1000, base: 'artistico' })).rejects.toBeInstanceOf(AcessoNegado);
+    await expect(
+      ajustarComissaoDaVenda(c.db, c.vendedor2, showComAjuda, { forma: 'percentual', valor: 1000, base: 'bruto' as never }),
+    ).rejects.toThrow(/base/i);
+    const r = await minhasVendas(c.db, c.vendedor2, { periodo: 'tudo', hoje: HOJE });
+    expect(r.vendas.find((x) => x.eventoId === showComAjuda)!.base).toBe('total');
   });
 });

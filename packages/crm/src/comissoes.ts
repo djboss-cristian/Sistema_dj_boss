@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { vivo, type Db } from '@djboss/db';
 import { cliente, comissaoVenda, comissaoVendedor, evento, lancamento } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, exigir, type Acesso } from '@djboss/core';
+import { cacheArtistico } from '@djboss/eventos';
 import { menosMeses } from './localizacao';
 
 export type FormaComissao = 'percentual' | 'fixo';
@@ -15,6 +16,18 @@ export type FormaComissao = 'percentual' | 'fixo';
 export interface RegraComissao {
   forma: FormaComissao;
   valor: number;
+}
+
+/** Sobre o que a comissão incide: cachê artístico (padrão) ou valor total do show. */
+export type BaseComissao = 'artistico' | 'total';
+export const BASE_PADRAO: BaseComissao = 'artistico';
+
+/**
+ * Valor sobre o qual a comissão do vendedor incide. 'artistico' = valor total − ajuda de custo;
+ * 'total' = o valor total da data. Toda comissão de vendedor passa por aqui.
+ */
+export function baseDaComissao(totalCentavos: number, ajudaCentavos: number, base: BaseComissao): number {
+  return base === 'total' ? totalCentavos : cacheArtistico(totalCentavos, ajudaCentavos);
 }
 
 /** Comissão de uma venda: valor × % (arredondado ao centavo) ou o valor fixo por show. */
@@ -80,8 +93,18 @@ export async function comissoesPadrao(db: Db, a: Acesso): Promise<Record<string,
 const daMinhaCarteira = (usuarioId: string) =>
   or(eq(cliente.carteiraVendedorId, usuarioId), and(isNull(evento.clienteId), eq(evento.vendedorId, usuarioId)));
 
-/** Ajusta forma e valor da comissão de uma venda. Vale para o dono da carteira do show (ou o dono). */
-export async function ajustarComissaoDaVenda(db: Db, a: Acesso, eventoId: string, dados: RegraComissao): Promise<void> {
+const esquemaBase = z.enum(['artistico', 'total'], 'Escolha a base da comissão: cachê artístico ou valor total.').optional();
+
+/**
+ * Ajusta forma, valor e (opcional) a base da comissão de uma venda. Vale para o dono da carteira do
+ * show (ou o dono). Sem `base`, a base gravada não muda (numa venda sem ajuste, fica o cachê artístico).
+ */
+export async function ajustarComissaoDaVenda(
+  db: Db,
+  a: Acesso,
+  eventoId: string,
+  dados: RegraComissao & { base?: BaseComissao },
+): Promise<void> {
   exigir(a, 'crm', 'editar');
   const [r] = await db
     .select({ id: evento.id, status: evento.status })
@@ -91,11 +114,14 @@ export async function ajustarComissaoDaVenda(db: Db, a: Acesso, eventoId: string
   if (!r) throw new AcessoNegado('Esta venda não está na sua carteira.');
   if (r.status !== 'verde') throw new Error('Só shows confirmados têm comissão.');
   const regra = validarRegra(dados);
+  const b = esquemaBase.safeParse(dados.base);
+  if (!b.success) throw new Error(b.error.issues.map((i) => i.message).join(' '));
+  const base = b.data ? { base: b.data } : {};
   await executarComo(db, a.usuarioId, (tx) =>
     tx
       .insert(comissaoVenda)
-      .values({ eventoId, ...regra, definidoPor: a.usuarioId })
-      .onConflictDoUpdate({ target: comissaoVenda.eventoId, set: { ...regra, definidoPor: a.usuarioId, definidoEm: sql`now()` } }),
+      .values({ eventoId, ...regra, ...base, definidoPor: a.usuarioId })
+      .onConflictDoUpdate({ target: comissaoVenda.eventoId, set: { ...regra, ...base, definidoPor: a.usuarioId, definidoEm: sql`now()` } }),
   );
 }
 
@@ -106,7 +132,14 @@ export interface MinhaVenda {
   data: string;
   nome: string;
   cidade: string;
+  /** Valor total da data (o cachê do show, com a ajuda de custo). */
   valorCentavos: number;
+  /** Ajuda de custo dentro do valor total (o vendedor já vê, é parte da venda). */
+  ajudaCentavos: number;
+  /** Sobre o que a comissão incide nesta venda. */
+  base: BaseComissao;
+  /** Valor sobre o qual a comissão foi calculada (artístico ou total). */
+  baseCentavos: number;
   regra: RegraComissao;
   /** A regra veio de um ajuste nesta venda (e não do padrão). */
   ajustada: boolean;
@@ -179,15 +212,21 @@ export async function vendasDaCarteira(db: Db, a: Acesso, desde: string | null):
   const vendas = linhas.map(({ e, ajuste }) => {
     const regra: RegraComissao = ajuste ? { forma: ajuste.forma, valor: ajuste.valor } : { forma: padrao.forma, valor: padrao.valor };
     const valorCentavos = e.cacheCentavos ?? 0;
+    const base = ajuste?.base ?? BASE_PADRAO;
+    const ajudaCentavos = e.cacheCentavos == null ? 0 : e.ajudaCustoCentavos;
+    const baseCentavos = baseDaComissao(valorCentavos, ajudaCentavos, base);
     return {
       eventoId: e.id,
       data: e.data,
       nome: e.nome,
       cidade: e.cidade,
       valorCentavos,
+      ajudaCentavos,
+      base,
+      baseCentavos,
       regra,
       ajustada: !!ajuste,
-      comissaoCentavos: calcularComissao(regra, valorCentavos),
+      comissaoCentavos: calcularComissao(regra, baseCentavos),
       parcelas: padrao.verPagamentos ? (pagamentos.get(e.id) ?? { pagas: 0, total: 0 }) : null,
     };
   });

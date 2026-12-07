@@ -1436,6 +1436,8 @@ export const eventoParcela = pgTable(
 export const formaComissaoEnum = pgEnum('forma_comissao', ['percentual', 'fixo']);
 export const tipoMetaVendedorEnum = pgEnum('tipo_meta_vendedor', ['valor_vendido', 'comissao', 'shows']);
 export const periodoMetaEnum = pgEnum('periodo_meta', ['mensal', 'anual']);
+/** Sobre o que a comissão do vendedor incide: cachê artístico (total − ajuda de custo, o padrão) ou valor total. */
+export const baseComissaoVendedorEnum = pgEnum('base_comissao_vendedor', ['artistico', 'total']);
 
 /** Comissão padrão de cada vendedor e o que ele pode ver. Quem define é o dono, em Usuários. */
 export const comissaoVendedor = pgTable(
@@ -1459,6 +1461,8 @@ export const comissaoVenda = pgTable(
     eventoId: uuid('evento_id').primaryKey().references(() => evento.id),
     forma: formaComissaoEnum('forma').notNull(),
     valor: bigint('valor', { mode: 'number' }).notNull(),
+    /** Base da comissão nesta venda. Sem linha aqui, vale o cachê artístico. */
+    base: baseComissaoVendedorEnum('base').notNull().default('artistico'),
     definidoPor: uuid('definido_por').notNull().references(() => usuario.id),
     definidoEm: criadoEm('definido_em'),
   },

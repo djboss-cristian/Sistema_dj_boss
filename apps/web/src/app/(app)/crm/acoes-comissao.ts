@@ -2,13 +2,13 @@
 import { revalidatePath } from 'next/cache';
 import { ajustarComissaoDaVenda, marcarMetaComemorada } from '@djboss/crm';
 import { db } from '@/lib/db';
-import { regraDoFormulario } from '@/lib/comissao';
+import { baseDoFormulario, regraDoFormulario } from '@/lib/comissao';
 import { rodar, texto, type Resultado } from '@/lib/acao';
 import { obterAcesso } from '@/lib/sessao';
 
 export async function ajustarComissaoAcao(_: Resultado, f: FormData): Promise<Resultado> {
   return rodar(async () => {
-    await ajustarComissaoDaVenda(db(), await obterAcesso(), texto(f, 'eventoId'), regraDoFormulario(f));
+    await ajustarComissaoDaVenda(db(), await obterAcesso(), texto(f, 'eventoId'), { ...regraDoFormulario(f), base: baseDoFormulario(f) });
     revalidatePath('/crm/vendas');
     revalidatePath('/crm/metas');
     return 'Comissão desta venda ajustada.';

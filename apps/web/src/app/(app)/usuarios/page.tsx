@@ -174,7 +174,7 @@ function VendasDoVendedor({ usuarioId, padrao, metas }: { usuarioId: string; pad
             nome="forma"
             defaultValue={padrao.forma}
             opcoes={[
-              { valor: 'percentual', texto: 'Percentual do valor vendido' },
+              { valor: 'percentual', texto: 'Percentual do cachê artístico' },
               { valor: 'fixo', texto: 'Valor fixo por show' },
             ]}
           />

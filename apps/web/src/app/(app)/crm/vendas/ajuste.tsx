@@ -5,6 +5,11 @@ import { ajustarComissaoAcao } from '../acoes-comissao';
 
 const reais = (centavos: number) => (centavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
+type Base = 'artistico' | 'total';
+
+/** Mesma conta do servidor (baseDaComissao): artístico = total − ajuda. */
+const valorDaBase = (base: Base, totalCentavos: number, ajudaCentavos: number) => (base === 'total' ? totalCentavos : totalCentavos - ajudaCentavos);
+
 /** Mesma conta do servidor (calcularComissao): percentual em pontos-base ou valor fixo em centavos. */
 function previa(forma: string, texto: string, valorVendidoCentavos: number): number | null {
   const limpo = texto.replace('%', '').replace(/R\$|\s/g, '');
@@ -21,27 +26,46 @@ function previa(forma: string, texto: string, valorVendidoCentavos: number): num
 /** Ajuste da comissão de uma venda, com a comissão recalculada enquanto digita. */
 export function AjusteComissao({
   eventoId,
-  valorVendidoCentavos,
+  totalCentavos,
+  ajudaCentavos,
+  base: baseInicial,
   forma: formaInicial,
   valor: valorInicial,
 }: {
   eventoId: string;
-  valorVendidoCentavos: number;
+  totalCentavos: number;
+  ajudaCentavos: number;
+  base: Base;
   forma: 'percentual' | 'fixo';
   valor: string;
 }) {
+  const [base, setBase] = useState(baseInicial);
   const [forma, setForma] = useState(formaInicial);
   const [valor, setValor] = useState(valorInicial);
-  const calculada = previa(forma, valor, valorVendidoCentavos);
+  const calculada = previa(forma, valor, valorDaBase(base, totalCentavos, ajudaCentavos));
 
   return (
     <Formulario acao={ajustarComissaoAcao} rotulo="Salvar ajuste" variante="secundario" limparAoSalvar={false}>
       <input type="hidden" name="eventoId" value={eventoId} />
+      <fieldset>
+        <legend className="rotulo">Base da comissão</legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          <label className="flex items-center gap-2">
+            <input type="radio" name="base" value="artistico" checked={base === 'artistico'} onChange={() => setBase('artistico')} />
+            Cachê artístico <span className="tabular-nums text-texto-suave">({reais(valorDaBase('artistico', totalCentavos, ajudaCentavos))})</span>
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="base" value="total" checked={base === 'total'} onChange={() => setBase('total')} />
+            Valor total <span className="tabular-nums text-texto-suave">({reais(totalCentavos)})</span>
+          </label>
+        </div>
+        <p className="ajuda">Use o valor total quando a data foi vendida por terceiros.</p>
+      </fieldset>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
           <span className="rotulo">Forma</span>
           <select name="forma" className="campo" value={forma} onChange={(e) => setForma(e.target.value as 'percentual' | 'fixo')}>
-            <option value="percentual">Percentual do valor vendido</option>
+            <option value="percentual">Percentual da base</option>
             <option value="fixo">Valor fixo por show</option>
           </select>
         </label>
