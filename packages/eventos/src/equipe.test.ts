@@ -53,9 +53,11 @@ describe('equipe com valor', () => {
       formaPagamento: 'pix',
       vencimento: '2027-03-06',
       caixaId: c.caixas.pj,
-      observacoes: 'Pix: luz@exemplo.test',
+      observacoes: 'Pix: ver cadastro de Luz Exemplo',
       origemEvento: null,
     });
+    // A chave Pix não é copiada (LGPD: as observações vão para a auditoria, que não se limpa).
+    expect(l.observacoes).not.toContain('luz@exemplo.test');
     // Categoria Equipe, subcategoria = função.
     expect(l.categoriaId).toBe(c.cat('Equipe'));
     expect((await subDe(l.subcategoriaId))!.nome).toBe('Iluminador');
@@ -177,7 +179,7 @@ describe('equipe com valor', () => {
     await expect(lancarValorDaEquipe(c.db, prodEditor, id, 40000)).rejects.toThrow();
     await lancarValorDaEquipe(c.db, c.dono, id, 40000);
     const l = await lanc((await linha(id)).lancamentoId!);
-    expect(l).toMatchObject({ status: 'previsto', valorCentavos: 40000, eventoId: show, observacoes: 'Pix: luz@exemplo.test' });
+    expect(l).toMatchObject({ status: 'previsto', valorCentavos: 40000, eventoId: show, observacoes: 'Pix: ver cadastro de Luz Exemplo' });
     expect((await equipeDoShow(c.db, c.dono, show)).find((x) => x.id === id)!.status).toBe('previsto');
     // Ela remove: a despesa prevista é cancelada mesmo sem Financeiro.
     await removerEquipe(c.db, prodEditor, id);
@@ -264,7 +266,7 @@ describe('fix round 1', () => {
     await lancarValorDaEquipe(c.db, c.dono, id, doDono.valorSugeridoCentavos);
     const e = await linha(id);
     expect(e.lancamentoId).not.toBeNull();
-    expect(await lanc(e.lancamentoId!)).toMatchObject({ status: 'previsto', valorCentavos: 35000, eventoId: show, observacoes: 'Pix: luz@exemplo.test' });
+    expect(await lanc(e.lancamentoId!)).toMatchObject({ status: 'previsto', valorCentavos: 35000, eventoId: show, observacoes: 'Pix: ver cadastro de Luz Exemplo' });
     expect((await equipeDoShow(c.db, c.dono, show)).find((x) => x.id === id)!.status).toBe('previsto');
   });
 
@@ -284,7 +286,7 @@ describe('fix round 1', () => {
     const id = await adicionarEquipe(c.db, c.dono, show, { pessoaId: p, funcao: '', valorCentavos: 20000 });
     const e = await linha(id);
     expect(e).toMatchObject({ usuarioId, pessoaId: null, nome: null, funcao: 'Roadie' });
-    expect((await lanc(e.lancamentoId!)).observacoes).toBe('Pix: roadie@exemplo.test');
+    expect((await lanc(e.lancamentoId!)).observacoes).toBe('Pix: ver cadastro de Roadie Com Login');
     const ela = await carregarAcesso(c.db, usuarioId);
     expect((await listarEventos(c.db, ela, { de: '2027-03-13', ate: '2027-03-13' })).map((x) => x.id)).toContain(show);
 

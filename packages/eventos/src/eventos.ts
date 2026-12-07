@@ -810,7 +810,8 @@ async function lancarDespesaDaEquipe(
     .from(caixa)
     .where(and(eq(caixa.tipo, 'operacional_pj'), eq(caixa.ativo, true)));
   if (!pj) throw new Error('Cadastre o caixa Operacional PJ no Financeiro antes de lançar o valor da equipe.');
-  // Pix da ficha: a pessoa cadastrada ou a ficha ligada ao usuário do sistema.
+  // Pix da ficha: a pessoa cadastrada ou a ficha ligada ao usuário do sistema. A chave não é copiada
+  // (costuma ser CPF, telefone ou e-mail, e as observações vão para a auditoria): só o aviso de onde ver.
   const ficha = linha.pessoaId ? eq(pessoa.id, linha.pessoaId) : linha.usuarioId ? eq(pessoa.usuarioId, linha.usuarioId) : undefined;
   const [p] = ficha ? await tx.select({ pix: pessoa.pix }).from(pessoa).where(ficha) : [];
   const { ids } = await criarLancamento(tx, a, {
@@ -824,7 +825,7 @@ async function lancarDespesaDaEquipe(
     caixaId: pj.id,
     formaPagamento: 'pix',
     eventoId: e.id,
-    ...(p?.pix ? { observacoes: `Pix: ${p.pix}` } : {}),
+    ...(p?.pix ? { observacoes: `Pix: ver cadastro de ${linha.nome}` } : {}),
   });
   await tx.update(eventoEquipe).set({ valorCentavos, lancamentoId: ids[0]! }).where(eq(eventoEquipe.id, linha.id));
   return ids[0]!;
