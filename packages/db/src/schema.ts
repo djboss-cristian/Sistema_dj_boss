@@ -758,6 +758,8 @@ export const lancamento = pgTable(
     despesaModeloId: uuid('despesa_modelo_id').references(() => despesaModelo.id),
     /** Show ligado (cachê, comissão ou custo do show). */
     eventoId: uuid('evento_id').references(() => evento.id),
+    /** Centro de custo (Carro, Estúdio, turnê). Um lançamento vai para um show ou para um centro, não para os dois. */
+    centroCustoId: uuid('centro_custo_id').references((): AnyPgColumn => centroCusto.id),
     /** Preenchido só nos lançamentos que o evento gera sozinho. */
     origemEvento: origemEventoEnum('origem_evento'),
     /** Repasse de quarta que pagou este cachê/comissão. */
@@ -830,6 +832,8 @@ export const lancamento = pgTable(
       .on(t.despesaModeloId, t.competencia)
       .where(sql`${t.despesaModeloId} is not null`),
     check('lancamento_origem_evento', sql`${t.origemEvento} is null or ${t.eventoId} is not null`),
+    check('lancamento_show_ou_centro', sql`${t.eventoId} is null or ${t.centroCustoId} is null`),
+    index('lancamento_centro_custo').on(t.centroCustoId).where(sql`${t.centroCustoId} is not null`),
     /** Cada show gera no máximo um cachê e uma comissão ativos por parcela (sem parcela = 0). */
     uniqueIndex('lancamento_evento_origem_parcela')
       .on(t.eventoId, t.origemEvento, sql`coalesce(${t.parcelaNumero}, 0)`)
@@ -857,6 +861,44 @@ export const lancamentoDivisao = pgTable(
     check('divisao_um_criterio', sql`(${t.percentualBp} is null) <> (${t.valorCentavos} is null)`),
     check('divisao_percentual', sql`${t.percentualBp} is null or ${t.percentualBp} between 1 and 10000`),
     check('divisao_valor', sql`${t.valorCentavos} is null or ${t.valorCentavos} > 0`),
+  ],
+);
+
+/** Centro de custo além dos shows (cada show já é um): Carro, Estúdio, "Turnê Sul jan/27". Não se apaga: arquiva. */
+export const centroCusto = pgTable(
+  'centro_custo',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nome: text('nome').notNull(),
+    arquivado: boolean('arquivado').notNull().default(false),
+    criadoEm: criadoEm(),
+  },
+  (t) => [unique('centro_custo_nome').on(t.nome), check('centro_custo_nome_preenchido', sql`length(trim(${t.nome})) > 0`)],
+);
+
+/**
+ * Rateio: a parte de um gasto em cada show ou centro de custo. As partes somam o valor do lançamento.
+ * Com rateio, o show/centro direto do lançamento fica vazio. Some junto com o lançamento na lixeira.
+ */
+export const lancamentoRateio = pgTable(
+  'lancamento_rateio',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    lancamentoId: uuid('lancamento_id').notNull().references(() => lancamento.id),
+    eventoId: uuid('evento_id').references(() => evento.id),
+    centroCustoId: uuid('centro_custo_id').references(() => centroCusto.id),
+    valorCentavos: centavos('valor_centavos').notNull(),
+    /** Posição da parte (a ordem em que foi escolhida; a sobra dos centavos fica na primeira). */
+    ordem: integer('ordem').notNull().default(0),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('rateio_um_destino', sql`(${t.eventoId} is null) <> (${t.centroCustoId} is null)`),
+    check('rateio_valor_positivo', sql`${t.valorCentavos} > 0`),
+    index('lancamento_rateio_lancamento').on(t.lancamentoId),
+    index('lancamento_rateio_evento').on(t.eventoId).where(sql`${t.eventoId} is not null`),
+    uniqueIndex('lancamento_rateio_evento_unico').on(t.lancamentoId, t.eventoId).where(sql`${t.eventoId} is not null`),
+    uniqueIndex('lancamento_rateio_centro_unico').on(t.lancamentoId, t.centroCustoId).where(sql`${t.centroCustoId} is not null`),
   ],
 );
 

@@ -1,8 +1,9 @@
-import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { vivo, type Db } from '@djboss/db';
 import { configuracao, evento, lancamento } from '@djboss/db/schema';
 import { exigir, type Acesso } from '@djboss/core';
 import { mesDe, somarMeses } from '@djboss/financeiro';
+import { gastosDoShowSemAcesso } from './gastos-show';
 import { calcularMargem, classificarMargem, comissaoCentavos, ratear, type ClasseMargem } from './regras';
 
 /** Despesas que formam o custo fixo do mês (inclui o imóvel). */
@@ -97,18 +98,12 @@ export async function margemDoEvento(db: Db, a: Acesso, eventoId: string): Promi
   if (!e) throw new Error('Show não encontrado.');
   if (e.cacheCentavos == null) return null;
 
-  const custos = await db
-    .select({ id: lancamento.id, descricao: lancamento.descricao, valorCentavos: lancamento.valorCentavos })
-    .from(lancamento)
-    .where(
-      and(
-        eq(lancamento.eventoId, eventoId),
-        eq(lancamento.tipo, 'despesa'),
-        isNull(lancamento.origemEvento),
-        ne(lancamento.status, 'cancelado'),
-        vivo(lancamento),
-      ),
-    );
+  // Custos diretos do show mais a parte dele nos gastos divididos (rateio). Gasto com rateio conta só pelas partes.
+  const custos = (await gastosDoShowSemAcesso(db, eventoId)).map((g) => ({
+    id: g.lancamentoId,
+    descricao: g.origem === 'rateio' ? `${g.descricao} (parte do show)` : g.descricao,
+    valorCentavos: g.valorCentavos,
+  }));
   const custosCentavos = custos.reduce((s, c) => s + (c.valorCentavos ?? 0), 0);
 
   const [comissaoGravada] = await db

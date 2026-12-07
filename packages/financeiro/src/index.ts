@@ -22,3 +22,4 @@ export * from './csv-extrato';
 export * from './conciliacao';
 export * from './inicio';
 export * from './sugestao';
+export * from './rateio';

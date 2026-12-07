@@ -11,7 +11,8 @@
     ".": "./src/index.ts",
     "./bancos": "./src/bancos/index.ts",
     "./periodo": "./src/periodo.ts",
-    "./metas-icones": "./src/metas-icones.ts"
+    "./metas-icones": "./src/metas-icones.ts",
+    "./rateio-calculo": "./src/rateio-calculo.ts"
   },
   "dependencies": {
     "@djboss/core": "*",

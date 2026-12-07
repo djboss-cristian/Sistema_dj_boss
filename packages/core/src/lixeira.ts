@@ -31,6 +31,7 @@ import {
   lancamento,
   lancamentoDivisao,
   lancamentoEtiqueta,
+  lancamentoRateio,
   negociacao,
   negociacaoHistorico,
   pessoa,
@@ -511,6 +512,7 @@ async function expurgarLote(tx: Db, lote: string): Promise<ArquivoParaRemover[]>
   if (L.length) {
     await apagarOnde(tx, lancamentoEtiqueta, inArray(lancamentoEtiqueta.lancamentoId, L));
     await apagarOnde(tx, lancamentoDivisao, inArray(lancamentoDivisao.lancamentoId, L));
+    await apagarOnde(tx, lancamentoRateio, inArray(lancamentoRateio.lancamentoId, L));
     for (const x of await tx.select({ caminho: anexo.caminho }).from(anexo).where(inArray(anexo.lancamentoId, L))) {
       arquivos.push({ bucket: 'comprovantes', caminho: x.caminho });
     }
@@ -522,6 +524,8 @@ async function expurgarLote(tx: Db, lote: string): Promise<ArquivoParaRemover[]>
 
   // Shows
   if (E.length) {
+    // A parte do rateio que caía no show sai; o gasto (vivo) continua, com as partes dos outros shows.
+    await apagarOnde(tx, lancamentoRateio, inArray(lancamentoRateio.eventoId, E));
     await apagarOnde(tx, eventoEquipe, inArray(eventoEquipe.eventoId, E));
     await apagarOnde(tx, deslocamento, inArray(deslocamento.eventoId, E));
     await apagarOnde(tx, eventoParcela, inArray(eventoParcela.eventoId, E));

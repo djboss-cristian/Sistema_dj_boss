@@ -32,6 +32,7 @@ import {
   type StatusExibido,
 } from './regras';
 import { validar } from './validar';
+import { conferirCentroCusto, esquemaRateio, gravarRateio, reajustarRateio, temRateio } from './rateio';
 
 export type Lancamento = typeof lancamento.$inferSelect;
 export type Divisao = typeof lancamentoDivisao.$inferSelect;
@@ -91,6 +92,10 @@ export const esquemaLancamento = z.object({
   clienteId: uuidOpcional,
   /** Show ligado (custo do show ou receita do show). */
   eventoId: uuidOpcional,
+  /** Centro de custo (Carro, Estúdio, turnê): no lugar do show, não junto. */
+  centroCustoId: uuidOpcional,
+  /** Dividir entre shows/centros de custo (o show direto fica vazio). Na compra parcelada, vale para cada parcela. */
+  rateio: esquemaRateio.optional(),
   tipoDespesa: z.enum(['eventual', 'por_evento']).optional(),
   observacoes: z.string().trim().optional(),
   etiquetas: z.array(z.string()).optional(),
@@ -173,6 +178,11 @@ export async function criarLancamento(
   }
   if (d.tipo === 'receita' && d.valorCentavos == null) throw new Error('Receita precisa de valor.');
   if (d.divisao?.length) conferirDivisao(d.divisao, d.valorCentavos);
+  if (d.eventoId && d.centroCustoId) throw new Error('Escolha o show ou o centro de custo, não os dois.');
+  const rateio = d.rateio?.destinos.length ? d.rateio : undefined;
+  if (rateio && (d.parcelas ?? 1) > 1 && rateio.modo === 'manual' && rateio.destinos.some((x) => x.valorCentavos != null)) {
+    throw new Error('Numa compra parcelada, divida em partes iguais, pelo cachê ou por percentual.');
+  }
 
   try {
     const ids = await executarComo(db, acesso.usuarioId, async (tx) => {
@@ -189,6 +199,7 @@ export async function criarLancamento(
         const [ev] = await tx.select({ id: evento.id }).from(evento).where(and(eq(evento.id, d.eventoId), vivo(evento)));
         if (!ev) throw new Error('Show não encontrado.');
       }
+      if (d.centroCustoId) await conferirCentroCusto(tx, d.centroCustoId);
 
       const comum = {
         tipo: d.tipo,
@@ -198,7 +209,8 @@ export async function criarLancamento(
         descricao: d.descricao,
         caixaId: d.caixaId,
         clienteId: d.clienteId ?? null,
-        eventoId: d.eventoId ?? null,
+        eventoId: rateio ? null : (d.eventoId ?? null),
+        centroCustoId: rateio ? null : (d.centroCustoId ?? null),
         observacoes: d.observacoes || null,
         criadoPor: acesso.usuarioId,
       };
@@ -271,6 +283,12 @@ export async function criarLancamento(
             valorCentavos: x.valorCentavos ?? null,
           })),
         );
+      }
+      if (rateio) {
+        for (const id of criados) {
+          const [l] = await tx.select().from(lancamento).where(eq(lancamento.id, id));
+          await gravarRateio(tx, acesso.usuarioId, l!, rateio.destinos, rateio.modo);
+        }
       }
       await guardarEtiquetas(tx, criados, d.etiquetas);
       return criados;
@@ -388,6 +406,7 @@ export async function marcarComoPago(
         atualizadoEm: new Date(),
       })
       .where(eq(lancamento.id, id));
+    if (valor !== l.valorCentavos) await reajustarRateio(tx, id, valor);
   });
 }
 
@@ -412,6 +431,9 @@ export async function editarLancamento(db: Db, acesso: Acesso, id: string, dados
     }
     if (l.tipo !== 'despesa' && d.valorCentavos === null) throw new Error('Este lançamento precisa de valor.');
     if (l.status === 'pago' && d.valorCentavos === null) throw new Error('Lançamento pago precisa de valor.');
+    if (d.valorCentavos === null && (await temRateio(tx, id))) {
+      throw new Error('Este gasto está dividido entre shows: ele precisa de valor.');
+    }
     if (d.categoriaId) {
       const [cat] = await tx.select().from(categoria).where(eq(categoria.id, d.categoriaId));
       if (!cat || cat.tipo !== l.tipo) throw new Error('Categoria incompatível com o lançamento.');
@@ -431,6 +453,8 @@ export async function editarLancamento(db: Db, acesso: Acesso, id: string, dados
         atualizadoEm: new Date(),
       })
       .where(eq(lancamento.id, id));
+    // O valor mudou: as partes do rateio acompanham, na mesma proporção.
+    if (d.valorCentavos != null && d.valorCentavos !== l.valorCentavos) await reajustarRateio(tx, id, d.valorCentavos);
   });
 }
 
