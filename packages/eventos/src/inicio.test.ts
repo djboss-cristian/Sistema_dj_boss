@@ -186,6 +186,18 @@ describe('shows inteiros antes da data de início', () => {
     expect(ls).toHaveLength(0);
     expect(await showsAntesDoInicio(c.db, c.dono)).toEqual([]);
   });
+
+  it('show à vista no sábado antes do início, com repasse na quarta depois, não entra (ainda vai ser recebido)', async () => {
+    // Início: segunda 01/03/2027. Show no sábado 27/02; o repasse vence na quarta 03/03.
+    const sabado = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Show do sábado', data: '2027-02-27', cacheCentavos: 400000 });
+    const vencimentos = (await c.db.select().from(lancamento).where(eq(lancamento.eventoId, sabado))).map((l) => l.vencimento);
+    expect(vencimentos.length).toBeGreaterThan(0);
+    expect(vencimentos.every((v) => v === '2027-03-03')).toBe(true);
+    expect((await showsAntesDoInicio(c.db, c.dono)).map((s) => s.eventoId)).not.toContain(sabado);
+    expect(await mensagemDeErro(marcarSemFinanceiro(c.db, c.dono, [sabado]))).toMatch(/inteiros antes da data de início/i);
+    const [e] = await c.db.select().from(evento).where(eq(evento.id, sabado));
+    expect(e!.semFinanceiro).toBe(false);
+  });
 });
 
 describe('importação do System One', () => {

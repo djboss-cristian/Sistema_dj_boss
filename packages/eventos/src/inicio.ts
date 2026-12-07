@@ -92,7 +92,7 @@ export interface ShowAntesDoInicio {
   cacheCentavos: number | null;
 }
 
-/** Shows (não cancelados, ainda com financeiro) antes da data de início e sem parcela depois dela. */
+/** Shows (não cancelados, ainda com financeiro) antes da data de início, sem parcela nem lançamento do show vencendo depois dela. */
 export async function showsAntesDoInicio(db: Db, a: Acesso): Promise<ShowAntesDoInicio[]> {
   exigirAdministrador(a);
   const inicio = await lerInicio(db, 'pj');
@@ -112,7 +112,22 @@ async function candidatos(db: Db, inicio: string, ids?: string[]) {
     .select({ eventoId: eventoParcela.eventoId, vencimento: eventoParcela.vencimento })
     .from(eventoParcela)
     .where(and(eq(eventoParcela.ativo, true), inArray(eventoParcela.eventoId, antes.map((e) => e.id))));
-  const depois = new Set(parcelas.filter((p) => p.vencimento >= inicio).map((p) => p.eventoId));
+  // O que conta é quando o dinheiro vence (a quarta do repasse), não a data do show: um show à vista
+  // no sábado antes do início tem o repasse na quarta depois dele, e ainda vai ser recebido.
+  const lancamentos = await db
+    .select({ eventoId: lancamento.eventoId, vencimento: lancamento.vencimento })
+    .from(lancamento)
+    .where(
+      and(
+        inArray(lancamento.eventoId, antes.map((e) => e.id)),
+        isNotNull(lancamento.origemEvento),
+        ne(lancamento.status, 'cancelado'),
+        vivo(lancamento),
+      ),
+    );
+  const depois = new Set(
+    [...parcelas, ...lancamentos].filter((p) => p.vencimento != null && p.vencimento >= inicio).map((p) => p.eventoId),
+  );
   return antes.filter((e) => !depois.has(e.id));
 }
 

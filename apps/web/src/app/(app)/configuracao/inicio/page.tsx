@@ -197,7 +197,7 @@ function PassoParcelas({
 
       <section aria-labelledby="t-historico">
         <h2 id="t-historico" className="mb-1 text-lg font-bold">Shows inteiros antes da data</h2>
-        <p className="ajuda mb-3">Viram histórico: ficam na agenda e no CRM, sem financeiro. O que ainda estava a receber deles é cancelado.</p>
+        <p className="ajuda mb-3">Viram histórico: ficam na agenda e no CRM, sem financeiro. O que ainda estava a receber deles é cancelado. Nada vem marcado: escolha só os que já foram acertados.</p>
         {historico.length === 0 ? (
           <p className="painel">Nenhum show inteiro antes da data de início.</p>
         ) : (
@@ -206,7 +206,7 @@ function PassoParcelas({
               {historico.map((s) => (
                 <li key={s.eventoId}>
                   <label className="flex items-center gap-2">
-                    <input type="checkbox" name="evento" value={s.eventoId} defaultChecked />
+                    <input type="checkbox" name="evento" value={s.eventoId} />
                     <span>
                       {s.rotulo}
                       {s.cacheCentavos != null && ` · ${formatarReais(s.cacheCentavos)}`}
