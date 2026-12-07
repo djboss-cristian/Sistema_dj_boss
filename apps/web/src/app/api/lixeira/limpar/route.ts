@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { autorizacaoConfere } from '@/lib/segredo-cron';
 import { expurgarVencidos } from '@djboss/core';
 import { hojeEmSaoPaulo, lerConfiguracao } from '@djboss/financeiro';
 import { removerArquivos } from '@/lib/armazenamento';
@@ -17,7 +18,7 @@ const cronRateLimit = new Map<string, number>();
 async function limpar(req: Request) {
   const segredo = process.env.CRON_SECRET;
   const auth = req.headers.get('authorization');
-  if (!segredo || auth !== `Bearer ${segredo}`) {
+  if (!segredo || !autorizacaoConfere(auth, segredo)) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
 

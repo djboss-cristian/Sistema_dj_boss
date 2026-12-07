@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { autorizacaoConfere } from '@/lib/segredo-cron';
 import { carregarAcesso, tem } from '@djboss/core';
 import { conexoesAutomaticas, hojeEmSaoPaulo, sincronizarConexao } from '@djboss/financeiro';
 import { buscarNoBanco } from '@/lib/bancos';
@@ -17,7 +18,7 @@ const cronRateLimit = new Map<string, number>();
 async function sincronizar(req: Request) {
   const segredo = process.env.CRON_SECRET;
   const auth = req.headers.get('authorization');
-  if (!segredo || auth !== `Bearer ${segredo}`) {
+  if (!segredo || !autorizacaoConfere(auth, segredo)) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
 

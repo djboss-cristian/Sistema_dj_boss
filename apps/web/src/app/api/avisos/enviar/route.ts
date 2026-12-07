@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { autorizacaoConfere } from '@/lib/segredo-cron';
 import webpush from 'web-push';
 import { agoraEmSaoPaulo, emSilencio, lerPreferenciaDeAvisos, tipoDoAviso } from '@djboss/core';
 import { desativarEndpoint, hojeEmSaoPaulo, inscricoesAtivas } from '@djboss/financeiro';
@@ -21,7 +22,7 @@ const cronRateLimit = new Map<string, number>();
 async function enviar(req: Request) {
   const segredo = process.env.CRON_SECRET;
   const auth = req.headers.get('authorization');
-  if (!segredo || auth !== `Bearer ${segredo}`) {
+  if (!segredo || !autorizacaoConfere(auth, segredo)) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
 
