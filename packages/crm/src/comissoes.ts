@@ -95,16 +95,21 @@ const daMinhaCarteira = (usuarioId: string) =>
 
 const esquemaBase = z.enum(['artistico', 'total'], 'Escolha a base da comissão: cachê artístico ou valor total.').optional();
 
+export interface AjusteDaVenda {
+  /** Regra própria desta venda (forma e valor juntos). Sem eles, a regra gravada não muda. */
+  forma?: FormaComissao;
+  valor?: number;
+  /** Base desta venda. Sem ela, a base gravada não muda (numa venda sem ajuste, fica o cachê artístico). */
+  base?: BaseComissao;
+  /** Apaga a regra própria: a venda volta a seguir o padrão atual do vendedor (a base fica). */
+  voltarAoPadrao?: boolean;
+}
+
 /**
- * Ajusta forma, valor e (opcional) a base da comissão de uma venda. Vale para o dono da carteira do
- * show (ou o dono). Sem `base`, a base gravada não muda (numa venda sem ajuste, fica o cachê artístico).
+ * Ajusta a regra e/ou a base da comissão de uma venda. Vale para o dono da carteira do show (ou o dono).
+ * Mudar só a base não congela a regra: forma e valor ficam nulos e a venda segue o padrão do vendedor.
  */
-export async function ajustarComissaoDaVenda(
-  db: Db,
-  a: Acesso,
-  eventoId: string,
-  dados: RegraComissao & { base?: BaseComissao },
-): Promise<void> {
+export async function ajustarComissaoDaVenda(db: Db, a: Acesso, eventoId: string, dados: AjusteDaVenda): Promise<void> {
   exigir(a, 'crm', 'editar');
   const [r] = await db
     .select({ id: evento.id, status: evento.status })
@@ -113,15 +118,19 @@ export async function ajustarComissaoDaVenda(
     .where(and(eq(evento.id, eventoId), vivo(evento), ehAdministrador(a) ? undefined : daMinhaCarteira(a.usuarioId)));
   if (!r) throw new AcessoNegado('Esta venda não está na sua carteira.');
   if (r.status !== 'verde') throw new Error('Só shows confirmados têm comissão.');
-  const regra = validarRegra(dados);
   const b = esquemaBase.safeParse(dados.base);
   if (!b.success) throw new Error(b.error.issues.map((i) => i.message).join(' '));
   const base = b.data ? { base: b.data } : {};
+  let regra: { forma: FormaComissao | null; valor: number | null } | null = null;
+  if (dados.voltarAoPadrao) regra = { forma: null, valor: null };
+  else if (dados.forma !== undefined || dados.valor !== undefined) regra = validarRegra({ forma: dados.forma, valor: dados.valor });
+  if (!regra && !b.data) throw new Error('Nada para ajustar: informe a regra ou a base da comissão.');
+  const mudanca = { ...(regra ?? {}), ...base };
   await executarComo(db, a.usuarioId, (tx) =>
     tx
       .insert(comissaoVenda)
-      .values({ eventoId, ...regra, ...base, definidoPor: a.usuarioId })
-      .onConflictDoUpdate({ target: comissaoVenda.eventoId, set: { ...regra, ...base, definidoPor: a.usuarioId, definidoEm: sql`now()` } }),
+      .values({ eventoId, forma: null, valor: null, ...mudanca, definidoPor: a.usuarioId })
+      .onConflictDoUpdate({ target: comissaoVenda.eventoId, set: { ...mudanca, definidoPor: a.usuarioId, definidoEm: sql`now()` } }),
   );
 }
 
@@ -141,7 +150,7 @@ export interface MinhaVenda {
   /** Valor sobre o qual a comissão foi calculada (artístico ou total). */
   baseCentavos: number;
   regra: RegraComissao;
-  /** A regra veio de um ajuste nesta venda (e não do padrão). */
+  /** A regra veio de um ajuste nesta venda (e não do padrão). Mudar só a base não conta. */
   ajustada: boolean;
   comissaoCentavos: number;
   /** Só quando o dono liga "ver status de pagamento" para este vendedor. */
@@ -210,7 +219,8 @@ export async function vendasDaCarteira(db: Db, a: Acesso, desde: string | null):
   }
 
   const vendas = linhas.map(({ e, ajuste }) => {
-    const regra: RegraComissao = ajuste ? { forma: ajuste.forma, valor: ajuste.valor } : { forma: padrao.forma, valor: padrao.valor };
+    const propria = ajuste?.forma != null && ajuste.valor != null;
+    const regra: RegraComissao = propria ? { forma: ajuste.forma!, valor: ajuste.valor! } : { forma: padrao.forma, valor: padrao.valor };
     const valorCentavos = e.cacheCentavos ?? 0;
     const base = ajuste?.base ?? BASE_PADRAO;
     const ajudaCentavos = e.cacheCentavos == null ? 0 : e.ajudaCustoCentavos;
@@ -225,7 +235,7 @@ export async function vendasDaCarteira(db: Db, a: Acesso, desde: string | null):
       base,
       baseCentavos,
       regra,
-      ajustada: !!ajuste,
+      ajustada: propria,
       comissaoCentavos: calcularComissao(regra, baseCentavos),
       parcelas: padrao.verPagamentos ? (pagamentos.get(e.id) ?? { pagas: 0, total: 0 }) : null,
     };

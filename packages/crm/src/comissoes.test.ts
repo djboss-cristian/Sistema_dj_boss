@@ -223,3 +223,46 @@ describe('base da comissão do vendedor: cachê artístico ou valor total', () =
     expect(r.vendas.find((x) => x.eventoId === showComAjuda)!.base).toBe('total');
   });
 });
+
+describe('mudar só a base não congela a regra da venda', () => {
+  let show: string;
+
+  it('a venda segue o padrão novo do vendedor (12% de 900.000 = 108.000) e não fica "ajustada"', async () => {
+    const vend3 = c.vendedor2;
+    await definirComissaoPadrao(c.db, c.dono, vend3.usuarioId, { forma: 'percentual', valor: 1000 });
+    const casa = await criarCliente(c.db, vend3, { nome: 'Casa Regra Exemplo', cidade: 'Itajaí', uf: 'SC' });
+    show = await criarEvento(c.db, c.dono, {
+      nome: 'Show Base Só Exemplo',
+      data: '2027-06-12',
+      cidade: 'Itajaí',
+      clienteId: casa,
+      cacheCentavos: 900_000,
+      ajudaCustoCentavos: 180_000,
+      status: 'verde',
+    });
+    await ajustarComissaoDaVenda(c.db, vend3, show, { base: 'total' });
+    let v = (await minhasVendas(c.db, vend3, { periodo: 'tudo', hoje: HOJE })).vendas.find((x) => x.eventoId === show)!;
+    expect(v).toMatchObject({ base: 'total', comissaoCentavos: 90_000, ajustada: false });
+
+    await definirComissaoPadrao(c.db, c.dono, vend3.usuarioId, { forma: 'percentual', valor: 1200 });
+    v = (await minhasVendas(c.db, vend3, { periodo: 'tudo', hoje: HOJE })).vendas.find((x) => x.eventoId === show)!;
+    expect(v).toMatchObject({ base: 'total', regra: { forma: 'percentual', valor: 1200 }, comissaoCentavos: 108_000, ajustada: false });
+  });
+
+  it('com regra própria, mudar a base mantém a regra; voltar ao padrão mantém a base', async () => {
+    await ajustarComissaoDaVenda(c.db, c.vendedor2, show, { forma: 'fixo', valor: 50_000 });
+    await ajustarComissaoDaVenda(c.db, c.vendedor2, show, { base: 'artistico' });
+    let v = (await minhasVendas(c.db, c.vendedor2, { periodo: 'tudo', hoje: HOJE })).vendas.find((x) => x.eventoId === show)!;
+    expect(v).toMatchObject({ base: 'artistico', regra: { forma: 'fixo', valor: 50_000 }, comissaoCentavos: 50_000, ajustada: true });
+
+    await ajustarComissaoDaVenda(c.db, c.vendedor2, show, { voltarAoPadrao: true });
+    v = (await minhasVendas(c.db, c.vendedor2, { periodo: 'tudo', hoje: HOJE })).vendas.find((x) => x.eventoId === show)!;
+    expect(v).toMatchObject({ base: 'artistico', regra: { forma: 'percentual', valor: 1200 }, comissaoCentavos: 86_400, ajustada: false });
+  });
+
+  it('forma sem valor (ou nada para gravar) é recusado; o banco exige forma e valor juntos', async () => {
+    await expect(ajustarComissaoDaVenda(c.db, c.vendedor2, show, { forma: 'percentual' } as never)).rejects.toThrow();
+    await expect(ajustarComissaoDaVenda(c.db, c.vendedor2, show, {})).rejects.toThrow(/nada/i);
+    await expect(c.db.execute(sql`update comissao_venda set valor = null, forma = 'fixo' where evento_id = ${show}`)).rejects.toThrow();
+  });
+});

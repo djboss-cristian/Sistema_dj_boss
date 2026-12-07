@@ -31,6 +31,7 @@ export function AjusteComissao({
   base: baseInicial,
   forma: formaInicial,
   valor: valorInicial,
+  ajustada,
 }: {
   eventoId: string;
   totalCentavos: number;
@@ -38,15 +39,21 @@ export function AjusteComissao({
   base: Base;
   forma: 'percentual' | 'fixo';
   valor: string;
+  /** A venda tem regra própria (e não a padrão do vendedor). */
+  ajustada: boolean;
 }) {
   const [base, setBase] = useState(baseInicial);
   const [forma, setForma] = useState(formaInicial);
   const [valor, setValor] = useState(valorInicial);
+  const [voltar, setVoltar] = useState(false);
+  // Só a base mudou: a regra não vai junto, para a venda continuar seguindo o padrão do vendedor.
+  const regraMudou = forma !== formaInicial || valor !== valorInicial;
   const calculada = previa(forma, valor, valorDaBase(base, totalCentavos, ajudaCentavos));
 
   return (
     <Formulario acao={ajustarComissaoAcao} rotulo="Salvar ajuste" variante="secundario" limparAoSalvar={false}>
       <input type="hidden" name="eventoId" value={eventoId} />
+      <input type="hidden" name="regraMudou" value={regraMudou && !voltar ? '1' : '0'} />
       <fieldset>
         <legend className="rotulo">Base da comissão</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -82,6 +89,12 @@ export function AjusteComissao({
           />
         </label>
       </div>
+      {ajustada && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="voltarAoPadrao" value="1" checked={voltar} onChange={(e) => setVoltar(e.target.checked)} />
+          Voltar à comissão padrão
+        </label>
+      )}
       <p className="text-sm" aria-live="polite">
         {calculada == null ? 'Digite um valor válido para ver a comissão.' : <>Comissão desta venda: <strong className="tabular-nums">{reais(calculada)}</strong></>}
       </p>

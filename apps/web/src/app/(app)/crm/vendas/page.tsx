@@ -82,6 +82,7 @@ function LinhaVenda({ v }: { v: MinhaVenda }) {
             base={v.base}
             forma={v.regra.forma}
             valor={valorDaRegraNoCampo(v.regra)}
+            ajustada={v.ajustada}
           />
         </div>
       </details>

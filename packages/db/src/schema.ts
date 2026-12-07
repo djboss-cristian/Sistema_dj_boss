@@ -1454,19 +1454,25 @@ export const comissaoVendedor = pgTable(
   (t) => [check('comissao_vendedor_valor', sql`${t.valor} >= 0 and (${t.forma} = 'fixo' or ${t.valor} <= 10000)`)],
 );
 
-/** Ajuste da comissão em uma venda (show) específica. Sem linha aqui, vale o padrão do vendedor. */
+/**
+ * Ajuste da comissão em uma venda (show) específica. Sem linha aqui, vale o padrão do vendedor.
+ * Forma e valor nulos: a venda só mudou a base e segue a regra padrão atual do vendedor.
+ */
 export const comissaoVenda = pgTable(
   'comissao_venda',
   {
     eventoId: uuid('evento_id').primaryKey().references(() => evento.id),
-    forma: formaComissaoEnum('forma').notNull(),
-    valor: bigint('valor', { mode: 'number' }).notNull(),
+    forma: formaComissaoEnum('forma'),
+    valor: bigint('valor', { mode: 'number' }),
     /** Base da comissão nesta venda. Sem linha aqui, vale o cachê artístico. */
     base: baseComissaoVendedorEnum('base').notNull().default('artistico'),
     definidoPor: uuid('definido_por').notNull().references(() => usuario.id),
     definidoEm: criadoEm('definido_em'),
   },
-  (t) => [check('comissao_venda_valor', sql`${t.valor} >= 0 and (${t.forma} = 'fixo' or ${t.valor} <= 10000)`)],
+  (t) => [
+    check('comissao_venda_valor', sql`${t.valor} is null or (${t.valor} >= 0 and (${t.forma} = 'fixo' or ${t.valor} <= 10000))`),
+    check('comissao_venda_regra_inteira', sql`(${t.forma} is null) = (${t.valor} is null)`),
+  ],
 );
 
 /** Meta de um vendedor para um mês ou um ano. O dono cria; o vendedor vê só as dele. */

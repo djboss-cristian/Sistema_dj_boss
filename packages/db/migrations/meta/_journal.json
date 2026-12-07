@@ -281,6 +281,13 @@
       "when": 1796344000000,
       "tag": "0039_base_comissao_vendedor",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796345000000,
+      "tag": "0040_comissao_venda_regra_opcional",
+      "breakpoints": true
     }
   ]
 }
