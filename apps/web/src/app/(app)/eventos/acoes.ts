@@ -1,6 +1,7 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { salvarMinhaPreferencia } from '@djboss/core';
 import {
   adicionarDeslocamento,
   adicionarEquipe,
@@ -17,6 +18,7 @@ import {
 import { paraCentavos } from '@djboss/financeiro';
 import { db } from '@/lib/db';
 import { rodar, texto, type Resultado } from '@/lib/acao';
+import { limitesDeSessao } from '@/lib/limites-sessao';
 import { parcelasDoFormulario } from '@/lib/parcelas';
 import { obterAcesso } from '@/lib/sessao';
 
@@ -126,5 +128,13 @@ export async function removerDeslocamentoAcao(_: Resultado, f: FormData): Promis
     await removerDeslocamento(db(), await obterAcesso(), texto(f, 'id'));
     revalidar();
     return 'Deslocamento removido.';
+  });
+}
+
+/** Guarda a vista preferida da agenda. Se falhar, a tela já mudou: quem chama ignora o erro. */
+export async function salvarVistaAgendaAcao(vista: 'calendario' | 'cascata'): Promise<Resultado> {
+  return rodar(async () => {
+    const a = await obterAcesso();
+    await salvarMinhaPreferencia(db(), a, 'agenda_vista', vista, await limitesDeSessao());
   });
 }

@@ -17,6 +17,20 @@ export function SeloEvento({ status }: { status: StatusEvento }) {
   );
 }
 
+/** Legenda da agenda: bolinha mais nome, para o status nunca depender só da cor. */
+export function LegendaStatus() {
+  return (
+    <ul aria-label="Legenda de status" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-texto-suave">
+      {(['verde', 'amarelo', 'cinza'] as const).map((s) => (
+        <li key={s} className="inline-flex items-center gap-1.5">
+          <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${COR_STATUS[s].ponto}`} />
+          {NOMES_STATUS[s]}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export const horario = (e: Pick<EventoNaAgenda, 'inicio' | 'fim'>) =>
   e.inicio ? (e.fim ? `${e.inicio}–${e.fim}` : e.inicio) : 'Horário a definir';
 

@@ -1,6 +1,6 @@
 import { mesDe, somarDias, somarMeses } from '@djboss/financeiro';
 
-export type Vista = 'mes' | 'semana' | 'dia';
+export type Vista = 'mes' | 'semana' | 'dia' | 'cascata';
 
 const SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
@@ -22,7 +22,7 @@ export function diasEntre(de: string, ate: string): string[] {
 }
 
 /** Período visível e para onde vão os botões anterior/próximo. */
-export function periodo(vista: Vista, ancora: string) {
+export function periodo(vista: Exclude<Vista, 'cascata'>, ancora: string) {
   if (vista === 'dia') {
     return { de: ancora, ate: ancora, anterior: somarDias(ancora, -1), proximo: somarDias(ancora, 1) };
   }
@@ -36,4 +36,25 @@ export function periodo(vista: Vista, ancora: string) {
   const de = segundaDaSemana(inicio);
   const ate = somarDias(segundaDaSemana(fim), 6);
   return { de, ate, inicioMes: inicio, fimMes: fim, anterior: somarMeses(inicio, -1), proximo: somarMeses(inicio, 1) };
+}
+
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+/** "2026-12" vira "Dezembro de 2026". */
+const tituloDoMes = (mes: string) => {
+  const nome = MESES[Number(mes.slice(5, 7)) - 1] ?? '';
+  return `${nome.charAt(0).toUpperCase()}${nome.slice(1)} de ${mes.slice(0, 4)}`;
+};
+
+/** Agrupa por mês (AAAA-MM), em ordem de data; dentro do dia mantém a ordem recebida. */
+export function agruparPorMes<T extends { data: string }>(itens: T[]): { mes: string; titulo: string; itens: T[] }[] {
+  const ordenados = [...itens].sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
+  const grupos: { mes: string; titulo: string; itens: T[] }[] = [];
+  for (const item of ordenados) {
+    const mes = item.data.slice(0, 7);
+    const ultimo = grupos[grupos.length - 1];
+    if (ultimo && ultimo.mes === mes) ultimo.itens.push(item);
+    else grupos.push({ mes, titulo: tituloDoMes(mes), itens: [item] });
+  }
+  return grupos;
 }
