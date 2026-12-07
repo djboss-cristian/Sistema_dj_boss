@@ -20,6 +20,7 @@ import {
   encerrarDespesaRecorrente,
   hojeEmSaoPaulo,
   informarValor,
+  lancarDebito,
   marcarComoPago,
   pagarFatura,
   paraCentavos,
@@ -33,6 +34,7 @@ import { numero, rodar, texto, type Resultado } from '@/lib/acao';
 import { enviarComprovante, TAMANHO_MAXIMO, TIPOS_ACEITOS } from '@/lib/armazenamento';
 import { obterAcesso } from '@/lib/sessao';
 import { sugerirCentroCusto, sugerirRateio } from '@djboss/eventos';
+import { usaDebitoDoCartao } from './novo/debito-logica';
 import { destinosDoRateio } from './novo/rateio-logica';
 import type { PayloadLancamento, RespostaLancamento } from './novo/tipos';
 
@@ -167,7 +169,14 @@ export async function salvarLancamento(p: PayloadLancamento): Promise<RespostaLa
       );
     const cartao = forma === 'cartao_credito';
     const rateio = p.modo === 'despesa' && p.rateio?.destinos.length ? p.rateio : null;
-    const { ids, jaExistia } = await criarLancamento(db(), acesso, {
+    const lancar = usaDebitoDoCartao(p)
+      ? (dados: Parameters<typeof criarLancamento>[2]) => {
+          // Débito do cartão: sai pago na data, na conta do débito. Conta, "já pago" e caixa vêm do cartão.
+          const { caixaId: _c, contaId: _k, pago: _p, dataPagamento: _d, parcelas: _n, formaPagamento: _f, cartaoId: _i, ...resto } = dados;
+          return lancarDebito(db(), acesso, { ...resto, cartaoId: p.cartaoId });
+        }
+      : (dados: Parameters<typeof criarLancamento>[2]) => criarLancamento(db(), acesso, dados);
+    const { ids, jaExistia } = await lancar({
       tipo: p.modo,
       descricao: p.descricao,
       categoriaId: p.categoriaId,

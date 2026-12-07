@@ -6,6 +6,7 @@ import { MODOS_RATEIO, NOMES_MODO_RATEIO, type ModoRateio } from '@djboss/financ
 import { criarCategoriaRapida, criarCentroCustoRapido, salvarLancamento, sugerirCategoriaAcao, sugerirCentroCustoAcao, sugerirRateioAcao } from '../acoes';
 import { ehFalhaDeRede, guardarNaFila } from './fila';
 import { aplicarAtalho, type Atalho } from './atalhos';
+import { usaDebitoDoCartao } from './debito-logica';
 import { calcularPartes, centavosDoTexto, type LinhaRateio, type TipoManual } from './rateio-logica';
 import { podeGuardarOffline, type Modo, type PayloadLancamento, type Repeticao } from './tipos';
 
@@ -87,11 +88,13 @@ export function FormularioLancamento(d: DadosFormulario) {
   const ref = useRef<HTMLFormElement>(null);
 
   const cartao = modo === 'despesa' && forma === 'cartao_credito';
+  const [cartaoDebito, setCartaoDebito] = useState('');
   const recorrente = modo === 'despesa' && !cartao && repeticao !== 'unica' && repeticao !== 'por_evento';
   const categorias = d.categorias.filter((c) => c.tipo === (modo === 'receita' ? 'receita' : 'despesa'));
   const subcategorias = categorias.find((c) => c.id === categoriaId)?.subcategorias ?? [];
   const contas = d.contas.filter((c) => c.caixaId === caixaId);
   const cartoes = d.cartoes.filter((c) => c.caixaId === caixaId);
+  const debitoDoCartao = usaDebitoDoCartao({ modo, formaPagamento: forma, cartaoId: cartaoDebito }) && !recorrente;
   const formas = useMemo(
     () => (modo === 'despesa' && !recorrente ? d.formas : d.formas.filter((f) => f.valor !== 'cartao_credito')),
     [modo, recorrente, d.formas],
@@ -199,10 +202,10 @@ export function FormularioLancamento(d: DadosFormulario) {
       contaId: t('contaId'),
       caixaDestinoId: t('caixaDestinoId'),
       formaPagamento: forma,
-      cartaoId: t('cartaoId'),
+      cartaoId: cartao ? t('cartaoId') : debitoDoCartao ? cartaoDebito : '',
       parcelas: t('parcelas') || '1',
       data: t('data'),
-      jaPago: !recorrente && !cartao && jaPago,
+      jaPago: !recorrente && !cartao && !debitoDoCartao && jaPago,
       dataPagamento: t('dataPagamento'),
       repeticao: modo === 'despesa' && !cartao ? repeticao : 'unica',
       termino: t('termino'),
@@ -534,7 +537,10 @@ export function FormularioLancamento(d: DadosFormulario) {
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block">
           <span className="rotulo">{modo === 'transferencia' ? 'Sai do caixa' : 'Caixa'}</span>
-          <select name="caixaId" value={caixaId} onChange={(e) => setCaixaId(e.target.value)} className="campo">
+          <select name="caixaId" value={caixaId} onChange={(e) => {
+              setCaixaId(e.target.value);
+              setCartaoDebito('');
+            }} className="campo">
             {d.caixas.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.nome}
@@ -576,6 +582,21 @@ export function FormularioLancamento(d: DadosFormulario) {
         )}
       </div>
 
+      {modo === 'despesa' && forma === 'cartao_debito' && !recorrente && cartoes.length > 0 && (
+        <label className="block">
+          <span className="rotulo">Cartão de débito (opcional)</span>
+          <select value={cartaoDebito} onChange={(e) => setCartaoDebito(e.target.value)} className="campo" key={caixaId}>
+            <option value="">Não informar</option>
+            {cartoes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.apelido}
+              </option>
+            ))}
+          </select>
+          {debitoDoCartao && <span className="ajuda mt-1 block">Sai da conta do débito do cartão, já pago nesta data.</span>}
+        </label>
+      )}
+
       {cartao ? (
         <div className="grid gap-4 rounded-xl border border-borda bg-superficie-2 p-4 sm:grid-cols-2">
           {cartoes.length ? (
@@ -608,7 +629,7 @@ export function FormularioLancamento(d: DadosFormulario) {
             </p>
           )}
         </div>
-      ) : (
+      ) : debitoDoCartao ? null : (
         contas.length > 0 && (
           <label className="block">
             <span className="rotulo">{modo === 'transferencia' ? 'Conta de saída' : 'Conta'} (opcional)</span>
@@ -675,7 +696,7 @@ export function FormularioLancamento(d: DadosFormulario) {
         </fieldset>
       )}
 
-      {modo !== 'transferencia' && !cartao && !recorrente && (
+      {modo !== 'transferencia' && !cartao && !recorrente && !debitoDoCartao && (
         <div className="grid gap-3">
           <label className="flex min-h-11 items-center gap-3">
             <input type="checkbox" checked={jaPago} onChange={(e) => setJaPago(e.target.checked)} className="size-5 accent-couro" />
