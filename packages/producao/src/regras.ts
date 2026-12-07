@@ -337,6 +337,40 @@ export function contarPendentes(secoes: { tipo: TipoSecao; status: StatusCampo; 
   return n;
 }
 
+/**
+ * Obrigatórios feitos: campo confirmado ou "não se aplica"; os de uma seção "não se aplica" contam como feitos.
+ * O total é sempre o de OBRIGATORIOS (campo sem linha gravada ainda é pendente).
+ */
+export function contarObrigatorios(secoes: { tipo: TipoSecao; status: StatusCampo; campos: { chave: string; status: StatusCampo }[] }[]): {
+  total: number;
+  feitos: number;
+} {
+  let feitos = 0;
+  for (const s of secoes) {
+    for (const chave of OBRIGATORIOS.filter((o) => o.startsWith(`${s.tipo}.`))) {
+      const c = s.campos.find((x) => `${s.tipo}.${x.chave}` === chave);
+      if (s.status === 'nao_se_aplica' || c?.status === 'confirmado' || c?.status === 'nao_se_aplica') feitos++;
+    }
+  }
+  return { total: OBRIGATORIOS.length, feitos };
+}
+
+/**
+ * Progresso "pronto para o show": obrigatórios feitos mais itens do checklist feitos, sobre o total.
+ * Usa Math.floor: 100% só quando tudo está feito. Total 0 dá 0%.
+ */
+export function progressoDaFicha(p: {
+  obrigatoriosTotal: number;
+  obrigatoriosFeitos: number;
+  checklistTotal: number;
+  checklistFeitos: number;
+}): { pct: number; faltam: number } {
+  const total = p.obrigatoriosTotal + p.checklistTotal;
+  const feitos = p.obrigatoriosFeitos + p.checklistFeitos;
+  if (total <= 0) return { pct: 0, faltam: 0 };
+  return { pct: Math.floor((feitos * 100) / total), faltam: Math.max(0, total - feitos) };
+}
+
 /** Link do PDF do grupo: vale até o fim do 7º dia depois do show, em São Paulo (UTC−3, sem horário de verão). */
 export function expiracaoDoLink(dataShow: string): Date {
   return new Date(`${somarDias(dataShow, 8)}T03:00:00Z`);

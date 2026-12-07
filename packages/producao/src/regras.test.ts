@@ -13,6 +13,7 @@ import {
   nomeDoQuarto,
   normalizarTelefone,
   OBRIGATORIOS,
+  progressoDaFicha,
   SECOES,
   statusAutomatico,
   validarQuartos,
@@ -278,5 +279,24 @@ describe('flight list com pessoas', () => {
     const antigo = JSON.stringify([{ nome: 'Artista', origem: 'GRU', voo: 'LA 1', codigo: 'ABC', cartao: '' }]);
     expect(lerVoos(antigo)).toEqual([{ nome: 'Artista', origem: 'GRU', voo: 'LA 1', codigo: 'ABC', cartao: '' }]);
     expect(() => validarVoos([{ nome: 'X', pessoaId: 'não-é-id' }])).toThrow(/pessoa/i);
+  });
+});
+
+describe('progressoDaFicha', () => {
+  it('3 obrigatórios e 7 itens com 8 feitos: 80% e faltam 2', () => {
+    expect(progressoDaFicha({ obrigatoriosTotal: 3, obrigatoriosFeitos: 3, checklistTotal: 7, checklistFeitos: 5 })).toEqual({ pct: 80, faltam: 2 });
+  });
+
+  it('9 de 10 dá 90 e nunca arredonda para 100', () => {
+    expect(progressoDaFicha({ obrigatoriosTotal: 3, obrigatoriosFeitos: 3, checklistTotal: 7, checklistFeitos: 6 })).toEqual({ pct: 90, faltam: 1 });
+    expect(progressoDaFicha({ obrigatoriosTotal: 0, obrigatoriosFeitos: 0, checklistTotal: 1000, checklistFeitos: 999 }).pct).toBe(99);
+  });
+
+  it('tudo feito dá 100', () => {
+    expect(progressoDaFicha({ obrigatoriosTotal: 3, obrigatoriosFeitos: 3, checklistTotal: 7, checklistFeitos: 7 })).toEqual({ pct: 100, faltam: 0 });
+  });
+
+  it('total 0 dá 0%', () => {
+    expect(progressoDaFicha({ obrigatoriosTotal: 0, obrigatoriosFeitos: 0, checklistTotal: 0, checklistFeitos: 0 })).toEqual({ pct: 0, faltam: 0 });
   });
 });

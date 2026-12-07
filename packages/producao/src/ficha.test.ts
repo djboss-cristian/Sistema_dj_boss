@@ -6,7 +6,7 @@ import { AcessoNegado, carregarAcesso, criarUsuario, type Acesso } from '@djboss
 import { adicionarEquipe, criarEvento } from '@djboss/eventos';
 import { salvarConfiguracao } from '@djboss/financeiro';
 import { montarCenario, SHOW_VERDE } from '../../eventos/src/teste-apoio';
-import { lerQuartos, lerVoos } from './regras';
+import { lerQuartos, lerVoos, OBRIGATORIOS } from './regras';
 import {
   abrirFicha,
   adicionarContato,
@@ -220,6 +220,23 @@ describe('quem vê e edita', () => {
     expect(quadro.map((q) => q.eventoId)).toEqual([show]);
     expect((await listarQuadro(c.db, c.dono, '2027-03-01')).map((q) => q.eventoId).sort()).toEqual([show, outroShow].sort());
     await expect(listarQuadro(c.db, c.vendedor, '2027-03-01')).rejects.toThrow(AcessoNegado);
+  });
+
+  it('cartão do quadro: show sem ficha tem todos os obrigatórios por fazer; "não se aplica" conta como feito', async () => {
+    const antes = (await listarQuadro(c.db, c.dono, '2027-03-01')).find((q) => q.eventoId === outroShow)!;
+    expect(antes.statusFicha).toBe('sem_ficha');
+    expect(antes.obrigatoriosTotal).toBe(OBRIGATORIOS.length);
+    expect(antes.obrigatoriosFeitos).toBe(0);
+    expect(antes.progresso).toEqual({ pct: 0, faltam: OBRIGATORIOS.length });
+
+    await abrirFicha(c.db, c.dono, outroShow);
+    await salvarSecao(c.db, c.dono, outroShow, 'hospedagem', { campos: { hotel: { valor: '', status: 'nao_se_aplica' } } });
+    await adicionarItem(c.db, c.dono, outroShow, 'tecnica', 'Item avulso do quadro');
+    const depois = (await listarQuadro(c.db, c.dono, '2027-03-01')).find((q) => q.eventoId === outroShow)!;
+    expect(depois.obrigatoriosFeitos).toBe(1);
+    expect(depois.checklistTotal).toBeGreaterThanOrEqual(1);
+    expect(depois.progresso.faltam).toBe(OBRIGATORIOS.length - 1 + depois.checklistTotal - depois.checklistFeitos);
+    expect((await abrirFicha(c.db, c.dono, outroShow)).progresso).toEqual(depois.progresso);
   });
 });
 

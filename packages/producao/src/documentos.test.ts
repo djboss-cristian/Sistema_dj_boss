@@ -41,6 +41,7 @@ function fichaExemplo(cacheCentavos: number | null, ajustes: { valores?: Record<
     cacheCentavos,
     podeEditar: true,
     pendentes: 2,
+    progresso: { pct: 0, faltam: 2 },
     equipe: [{ nome: 'Roadie Exemplo', funcao: 'Roadie' }],
     documento: null,
     secoes: SECOES.map((s) => ({

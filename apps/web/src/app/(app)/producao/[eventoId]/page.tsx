@@ -29,6 +29,7 @@ import {
   type TipoModelo,
 } from '@djboss/producao';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
+import { BarraProgresso } from '../barra-progresso';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
 import { dataBR } from '@/lib/formatar';
@@ -573,6 +574,7 @@ export default async function PaginaFicha({ params }: { params: Promise<{ evento
               </span>
             )}
           </div>
+          <BarraProgresso progresso={f.progresso} grande />
         </div>
         <div className={`rounded-2xl border-2 px-5 py-3 text-center ${f.pendentes ? 'border-amarelo/70 bg-amarelo/10' : 'border-verde/60 bg-verde/10'}`}>
           <p className={`text-4xl font-black ${f.pendentes ? 'text-amarelo' : 'text-verde'}`}>{f.pendentes}</p>

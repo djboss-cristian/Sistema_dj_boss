@@ -22,6 +22,7 @@ import { ITENS_CONFIGURACAO, lerConfiguracao, validar } from '@djboss/financeiro
 import {
   CAMPOS,
   campoVisivel,
+  contarObrigatorios,
   contarPendentes,
   expiracaoDoLink,
   lerQuartos,
@@ -29,6 +30,7 @@ import {
   minutaHotel,
   nomeAtual,
   normalizarTelefone,
+  progressoDaFicha,
   SECOES,
   SECOES_INTERNAS,
   statusAutomatico,
@@ -206,6 +208,8 @@ export interface FichaCompleta {
   cacheCentavos: number | null;
   podeEditar: boolean;
   pendentes: number;
+  /** Pronto para o show: obrigatórios e checklist. */
+  progresso: { pct: number; faltam: number };
   secoes: SecaoDaFicha[];
   equipe: { nome: string; funcao: string }[];
   /** Último PDF do grupo. Só para quem edita a ficha ou vê todas. */
@@ -327,6 +331,12 @@ export async function abrirFicha(db: Db, a: Acesso, eventoId: string): Promise<F
     cacheCentavos: veCache(a) ? e.cacheCentavos : null,
     podeEditar: p.podeEditar,
     pendentes: contarPendentes(montadas),
+    progresso: progressoDaFicha({
+      obrigatoriosTotal: contarObrigatorios(montadas).total,
+      obrigatoriosFeitos: contarObrigatorios(montadas).feitos,
+      checklistTotal: montadas.reduce((n, x) => n + x.checklist.length, 0),
+      checklistFeitos: montadas.reduce((n, x) => n + x.checklist.filter((i) => i.feito).length, 0),
+    }),
     secoes: montadas,
     equipe: await equipeDoShow(db, eventoId),
     documento,
@@ -771,6 +781,9 @@ export interface CartaoDoQuadro {
   statusShow: Evento['status'];
   statusFicha: 'sem_ficha' | 'em_edicao' | 'pronta';
   pendentes: number | null;
+  obrigatoriosTotal: number;
+  obrigatoriosFeitos: number;
+  progresso: { pct: number; faltam: number };
   checklistFeitos: number;
   checklistTotal: number;
   anexos: number;
@@ -807,6 +820,8 @@ export async function listarQuadro(db: Db, a: Acesso, hoje: string): Promise<Car
     const meus = <T extends { secaoId: string }>(l: T[]) => l.filter((x) => ids.has(x.secaoId));
     const checklist = meus(itens);
     const paraContar = daFicha.map((s) => ({ tipo: s.tipo, status: s.status, campos: campos.filter((c) => c.secaoId === s.id) }));
+    const obrig = contarObrigatorios(paraContar);
+    const checklistFeitos = checklist.filter((i) => i.feito).length;
     return {
       eventoId: e.id,
       nome: e.nome,
@@ -815,7 +830,15 @@ export async function listarQuadro(db: Db, a: Acesso, hoje: string): Promise<Car
       statusShow: e.status,
       statusFicha: f ? f.status : 'sem_ficha',
       pendentes: f ? contarPendentes(paraContar) : null,
-      checklistFeitos: checklist.filter((i) => i.feito).length,
+      obrigatoriosTotal: obrig.total,
+      obrigatoriosFeitos: obrig.feitos,
+      progresso: progressoDaFicha({
+        obrigatoriosTotal: obrig.total,
+        obrigatoriosFeitos: obrig.feitos,
+        checklistTotal: checklist.length,
+        checklistFeitos,
+      }),
+      checklistFeitos,
       checklistTotal: checklist.length,
       anexos: meus(anexos).length,
     };
