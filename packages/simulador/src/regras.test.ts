@@ -84,6 +84,18 @@ describe('cálculo do simulador', () => {
     expect(a.liquidoCentavos).toBe(740_000);
   });
 
+  it('com ajuda de custo, a comissão vale só sobre o cachê artístico (igual ao show)', () => {
+    const e = validarEntrada({ ...base(), cacheCentavos: 900_000, ajudaCustoCentavos: 180_000, comissaoBp: 2000 });
+    expect(calcularSimulacao(e, ctx).comissaoCentavos).toBe(144_000);
+    const e10 = validarEntrada({ ...base(), cacheCentavos: 900_000, ajudaCustoCentavos: 180_000, comissaoBp: 1000 });
+    expect(calcularSimulacao(e10, ctx).comissaoCentavos).toBe(72_000);
+    // Sem ajuda (entrada antiga): nada muda.
+    const antigo = validarEntrada({ ...base(), cacheCentavos: 900_000, comissaoBp: 2000 });
+    expect(antigo.ajudaCustoCentavos).toBe(0);
+    expect(calcularSimulacao(antigo, ctx).comissaoCentavos).toBe(180_000);
+    expect(() => validarEntrada({ ...base(), cacheCentavos: 900_000, ajudaCustoCentavos: 900_000 })).toThrow(/ajuda de custo/i);
+  });
+
   it('rateio = custo fixo do mês ÷ (shows já previstos + este)', () => {
     const a = calcularSimulacao(base(), { ...ctx, custoFixoCentavos: 900_000, showsNoMes: 2 });
     expect(a.showsConsiderados).toBe(3);

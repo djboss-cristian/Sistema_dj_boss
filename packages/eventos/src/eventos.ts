@@ -3,13 +3,17 @@ import { z } from 'zod';
 import { vivo, type Db } from '@djboss/db';
 import { caixa, categoria, deslocamento, evento, eventoEquipe, eventoParcela, lancamento, subcategoria, usuario } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, exigir, tem, type Acesso } from '@djboss/core';
-import { mesDe, somarDias, validar } from '@djboss/financeiro';
+import { acharCategoriaPadrao, CATEGORIA_AJUDA_DE_CUSTO, lerConfiguracao, mesDe, somarDias, validar } from '@djboss/financeiro';
 import {
   alertasDoDia,
-  comissaoCentavos,
+  cacheArtistico,
+  COMISSAO_PADRAO_BP,
+  comissaoDoShow,
   comissaoPorParcela,
   esperadoDoRepasse,
+  fatiasDoShow,
   quartaDoRepasse,
+  ERRO_AJUDA_NA_ULTIMA,
   rotuloEvento,
   type AlertaAgenda,
   type StatusEvento,
@@ -26,7 +30,8 @@ export const NOMES_DESLOCAMENTO: Record<(typeof TIPOS_DESLOCAMENTO)[number], str
   outro: 'Outro',
 };
 
-const JA_REPASSADO = 'Este show já tem recebimento registrado. Cancele o recebimento antes de mudar cachê, comissão, data ou status.';
+const JA_REPASSADO =
+  'Este show já tem recebimento registrado. Cancele o recebimento antes de mudar cachê, ajuda de custo, comissão, data ou status.';
 
 // ---------------------------------------------------------------------------
 // Quem vê o quê
@@ -99,6 +104,12 @@ const campos = {
   clienteId: vazioParaNulo(z.uuid()),
   contratante: texto,
   cacheCentavos: z.number().int().positive('Informe um cachê maior que zero.').nullish(),
+  /** Ajuda de custo dentro do valor total (cacheCentavos). Sem valor: 0. */
+  ajudaCustoCentavos: z
+    .number('Ajuda de custo inválida.')
+    .int('Ajuda de custo inválida.')
+    .min(0, 'A ajuda de custo não pode ser negativa.')
+    .optional(),
   /** Comissão do escritório em pontos-base (20% = 2000). Sem valor, fica a padrão. */
   comissaoBp: z
     .number('Comissão inválida.')
@@ -118,8 +129,17 @@ const esquemaEdicao = z.object(campos).partial();
 export type EdicaoEvento = z.input<typeof esquemaEdicao>;
 
 /** As mesmas regras que o banco garante, com mensagens claras. */
-function conferir(e: { status: StatusEvento; cacheCentavos?: number | null; prazoReserva?: string | null; motivoCancelamento?: string | null }) {
+function conferir(e: {
+  status: StatusEvento;
+  cacheCentavos?: number | null;
+  ajudaCustoCentavos?: number | null;
+  prazoReserva?: string | null;
+  motivoCancelamento?: string | null;
+}) {
   if (e.status === 'verde' && e.cacheCentavos == null) throw new Error('Show confirmado (verde) precisa do cachê.');
+  const ajuda = e.ajudaCustoCentavos ?? 0;
+  if (ajuda > 0 && e.cacheCentavos == null) throw new Error('Informe o valor total antes da ajuda de custo.');
+  if (ajuda > 0 && ajuda >= e.cacheCentavos!) throw new Error('A ajuda de custo precisa ser menor que o valor total.');
   if (e.status === 'amarelo' && !e.prazoReserva) throw new Error('Reserva (amarelo) precisa do prazo.');
   if (e.status === 'cinza' && !e.motivoCancelamento?.trim()) throw new Error('Informe o motivo do cancelamento.');
 }
@@ -151,13 +171,23 @@ async function referenciasFinanceiras(tx: Db) {
     .from(subcategoria)
     .where(and(eq(subcategoria.categoriaId, shows), eq(subcategoria.nome, 'Cachê')));
   const comissao = await garantir('Comissão do escritório', 'despesa');
-  return { caixaId: pj.id, shows, subCache: subCache!.id, comissao };
+  // Ajuda de custo: Shows > Ajuda de custo (criada se faltar). Arquivada pelo dono: fica só em Shows.
+  await tx.insert(subcategoria).values({ categoriaId: shows, nome: CATEGORIA_AJUDA_DE_CUSTO.subcategoria }).onConflictDoNothing();
+  const ajuda = (await acharCategoriaPadrao(tx, CATEGORIA_AJUDA_DE_CUSTO)) ?? { categoriaId: shows, subcategoriaId: null };
+  return { caixaId: pj.id, shows, subCache: subCache!.id, comissao, ajuda };
+}
+
+/** Comissão padrão da Configuração (CRM e vendas) para show novo sem comissão informada. */
+async function comissaoPadrao(db: Db): Promise<number> {
+  const v = await lerConfiguracao(db, 'comissao_padrao_bp');
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 10000 ? v : COMISSAO_PADRAO_BP;
 }
 
 const reais = (centavos: number) => (centavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 /**
- * Mantém o cachê (receita) e a comissão (despesa) de acordo com o show.
+ * Mantém o cachê artístico (receita), a ajuda de custo (receita) e a comissão (despesa) de acordo com o show.
+ * A ajuda vai inteira na última parcela (ou no único recebimento, à vista); a comissão incide só sobre o artístico.
  * Verde com cachê: cria ou atualiza. Amarelo ou cinza: cancela com motivo.
  * Com parcelas, cada parcela tem o seu cachê e a sua comissão (proporcional), no recebimento
  * da quarta seguinte ao vencimento dela. O que já foi recebido não muda.
@@ -209,7 +239,12 @@ export async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Pr
         recebida: p.recebidaAntesDoControle,
       }))
     : [{ numero: null, total: null, valor: e.cacheCentavos, venc: e.data, recebida: false }];
-  const comissoes = comissaoPorParcela(e.cacheCentavos, e.comissaoBp, fatias.map((f) => f.valor));
+  const partes = fatiasDoShow(
+    fatias.map((f) => f.valor),
+    e.ajudaCustoCentavos,
+  );
+  const artisticos = partes.map((p) => p.artistico);
+  const comissoes = comissaoPorParcela(cacheArtistico(e.cacheCentavos, e.ajudaCustoCentavos), e.comissaoBp, artisticos);
   const desejados = fatias
     .flatMap((f, i) => {
       const sufixo = f.numero ? ` (parcela ${f.numero}/${f.total})` : '';
@@ -219,10 +254,19 @@ export async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Pr
           ...comum,
           origem: 'cache' as const,
           tipo: 'receita' as const,
-          valor: f.valor,
+          valor: artisticos[i]!,
           descricao: `Cachê${sufixo}: ${rotuloEvento(e)}`,
           categoriaId: ref.shows,
           subcategoriaId: ref.subCache as string | null,
+        },
+        {
+          ...comum,
+          origem: 'ajuda' as const,
+          tipo: 'receita' as const,
+          valor: partes[i]!.ajuda,
+          descricao: `Ajuda de custo${sufixo}: ${rotuloEvento(e)}`,
+          categoriaId: ref.ajuda.categoriaId,
+          subcategoriaId: ref.ajuda.subcategoriaId as string | null,
         },
         {
           ...comum,
@@ -247,7 +291,8 @@ export async function sincronizarFinanceiro(tx: Db, ator: Acesso, e: Evento): Pr
       .update(lancamento)
       .set({
         status: 'cancelado',
-        motivoCancelamento: 'Forma de pagamento do cachê refeita (parcelas).',
+        motivoCancelamento:
+          l.origemEvento === 'ajuda' ? 'Ajuda de custo do show refeita.' : 'Forma de pagamento do cachê refeita (parcelas).',
         canceladoEm: new Date(),
         canceladoPor: ator.usuarioId,
       })
@@ -320,12 +365,15 @@ export async function criarEvento(db: Db, a: Acesso, dados: NovoEvento): Promise
   if (d.comissaoBp !== undefined && !veFinanceiroDoShow(a)) throw new AcessoNegado();
   // Quem não vê todos os shows fica como vendedor do show que cria (senão ele some da agenda dele).
   const vendedorId = veTodosOsShows(a) ? (d.vendedorId ?? null) : a.usuarioId;
+  const comissaoBp = d.comissaoBp ?? (await comissaoPadrao(db));
   return executarComo(db, a.usuarioId, async (tx) => {
     const [e] = await tx
       .insert(evento)
       .values({
         ...d,
+        comissaoBp,
         cacheCentavos: d.cacheCentavos ?? null,
+        ajudaCustoCentavos: d.ajudaCustoCentavos ?? 0,
         prazoReserva: d.status === 'amarelo' ? d.prazoReserva : null,
         vendedorId,
         motivoCancelamento: d.status === 'cinza' ? d.motivoCancelamento : null,
@@ -343,7 +391,7 @@ export async function editarEvento(db: Db, a: Acesso, id: string, dados: EdicaoE
   const atual = await exigirEdicao(db, a, id);
   const d = validar(esquemaEdicao, dados);
   // Quem não vê o cachê não pode mudá-lo; quem não vê todos não troca o vendedor.
-  if (!veCache(a, atual) && d.cacheCentavos !== undefined) throw new AcessoNegado();
+  if (!veCache(a, atual) && (d.cacheCentavos !== undefined || d.ajudaCustoCentavos !== undefined)) throw new AcessoNegado();
   if (d.comissaoBp !== undefined && !veFinanceiroDoShow(a)) throw new AcessoNegado();
   if (!veTodosOsShows(a)) delete d.vendedorId;
   await executarComo(db, a.usuarioId, (tx) => aplicarEdicao(tx, a, atual, d));
@@ -374,6 +422,7 @@ async function aplicarEdicao(tx: Db, a: Acesso, atual: Evento, d: z.output<typeo
         clienteId: novo.clienteId,
         contratante: novo.contratante,
         cacheCentavos: novo.cacheCentavos,
+        ajudaCustoCentavos: novo.ajudaCustoCentavos,
         comissaoBp: novo.comissaoBp,
         status,
         prazoReserva: status === 'amarelo' ? novo.prazoReserva : null,
@@ -407,11 +456,14 @@ export async function inserirEventoImportado(
 ): Promise<string> {
   const d = validar(esquemaEvento, dados);
   conferir(d);
+  const comissaoBp = d.comissaoBp ?? (await comissaoPadrao(tx));
   const [e] = await tx
     .insert(evento)
     .values({
       ...d,
+      comissaoBp,
       cacheCentavos: d.cacheCentavos ?? null,
+      ajudaCustoCentavos: d.ajudaCustoCentavos ?? 0,
       prazoReserva: d.status === 'amarelo' ? d.prazoReserva : null,
       motivoCancelamento: d.status === 'cinza' ? d.motivoCancelamento : null,
       canceladoEm: d.status === 'cinza' ? new Date() : null,
@@ -425,6 +477,7 @@ export async function inserirEventoImportado(
   const { sinal } = extra;
   if (sinal && !extra.semFinanceiro && e!.status === 'verde' && e!.cacheCentavos != null) {
     if (sinal.valorCentavos <= 0 || sinal.valorCentavos >= e!.cacheCentavos) throw new Error('O sinal precisa ser menor que o cachê.');
+    if (e!.cacheCentavos - sinal.valorCentavos <= e!.ajudaCustoCentavos) throw new Error(ERRO_AJUDA_NA_ULTIMA);
     const venc = sinal.hoje < e!.data ? sinal.hoje : e!.data;
     await gravarParcelas(tx, ator, e!, [
       { vencimento: venc, valorCentavos: sinal.valorCentavos },
@@ -497,6 +550,10 @@ async function gravarParcelas(tx: Db, ator: Acesso, e: Evento, lista: ParcelaDoS
     if (soma !== e.cacheCentavos) {
       throw new Error(`A soma das parcelas (${reais(soma)}) precisa ser igual ao cachê (${reais(e.cacheCentavos!)}).`);
     }
+    fatiasDoShow(
+      novas.map((p) => p.valorCentavos),
+      e.ajudaCustoCentavos,
+    );
   }
   const atuais = await parcelasAtivas(tx, e.id);
   const iguais =
@@ -564,12 +621,15 @@ export async function inserirEventoDeVenda(
   const d = validar(esquemaEvento, { ...dados, status: 'verde' });
   const lista = validar(esquemaParcelas, parcelas);
   conferir(d);
+  const comissaoBp = d.comissaoBp ?? (await comissaoPadrao(tx));
   const [e] = await tx
     .insert(evento)
     .values({
       ...d,
+      comissaoBp,
       status: 'verde',
       cacheCentavos: d.cacheCentavos ?? null,
+      ajudaCustoCentavos: d.ajudaCustoCentavos ?? 0,
       prazoReserva: null,
       motivoCancelamento: null,
       origem: 'crm',
@@ -755,6 +815,8 @@ export async function listarEventos(db: Db, a: Acesso, f: FiltrosAgenda): Promis
 
 export interface EventoDetalhado extends EventoNaAgenda {
   clienteId: string | null;
+  /** Ajuda de custo dentro do valor total (cacheCentavos). Nulo para quem não pode ver o cachê. */
+  ajudaCustoCentavos: number | null;
   comissaoBp: number;
   observacoes: string | null;
   motivoCancelamento: string | null;
@@ -767,6 +829,8 @@ export interface EventoDetalhado extends EventoNaAgenda {
   deslocamentos: { id: string; tipo: string; origem: string; destino: string; saida: string; chegada: string }[];
   /** Só para quem tem Financeiro (ver). */
   financeiro: {
+    /** Valor total − ajuda de custo. */
+    cacheArtisticoCentavos: number | null;
     comissaoCentavos: number | null;
     esperadoCentavos: number | null;
     quartaRepasse: string;
@@ -776,7 +840,7 @@ export interface EventoDetalhado extends EventoNaAgenda {
       descricao: string;
       valorCentavos: number | null;
       status: 'previsto' | 'pago' | 'cancelado';
-      origemEvento: 'cache' | 'comissao' | null;
+      origemEvento: 'cache' | 'comissao' | 'ajuda' | null;
       repasseId: string | null;
       vencimento: string;
     }[];
@@ -803,8 +867,9 @@ export async function obterEvento(db: Db, a: Acesso, id: string): Promise<Evento
       .where(and(eq(lancamento.eventoId, id), vivo(lancamento)))
       .orderBy(asc(lancamento.criadoEm));
     financeiro = {
-      comissaoCentavos: e.cacheCentavos == null ? null : comissaoCentavos(e.cacheCentavos, e.comissaoBp),
-      esperadoCentavos: e.cacheCentavos == null ? null : esperadoDoRepasse(e.cacheCentavos, e.comissaoBp),
+      cacheArtisticoCentavos: e.cacheCentavos == null ? null : cacheArtistico(e.cacheCentavos, e.ajudaCustoCentavos),
+      comissaoCentavos: e.cacheCentavos == null ? null : comissaoDoShow(e.cacheCentavos, e.ajudaCustoCentavos, e.comissaoBp),
+      esperadoCentavos: e.cacheCentavos == null ? null : esperadoDoRepasse(e.cacheCentavos, e.ajudaCustoCentavos, e.comissaoBp),
       quartaRepasse: quartaDoRepasse(e.data),
       lancamentos: ls.map((l) => ({
         id: l.id,
@@ -822,6 +887,7 @@ export async function obterEvento(db: Db, a: Acesso, id: string): Promise<Evento
   return {
     ...naAgenda!,
     clienteId: e.clienteId,
+    ajudaCustoCentavos: veCache(a, e) ? e.ajudaCustoCentavos : null,
     comissaoBp: e.comissaoBp,
     observacoes: e.observacoes,
     motivoCancelamento: e.motivoCancelamento,

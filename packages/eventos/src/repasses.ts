@@ -13,7 +13,10 @@ export interface ShowDoRepasse {
   rotulo: string;
   /** Venda parcelada: "2/3". À vista: null. */
   parcela: string | null;
+  /** Valor da quarta: cachê artístico + ajuda de custo. */
   cacheCentavos: number;
+  /** Ajuda de custo dentro do valor (só na última parcela). */
+  ajudaCentavos: number;
   comissaoCentavos: number;
   esperadoCentavos: number;
 }
@@ -48,6 +51,7 @@ export async function quartasDeRepasse(db: Db, a: Acesso): Promise<QuartaDeRepas
       parcela: null,
       quarta: l.vencimento,
       cacheCentavos: 0,
+      ajudaCentavos: 0,
       comissaoCentavos: 0,
       esperadoCentavos: 0,
     };
@@ -57,6 +61,9 @@ export async function quartasDeRepasse(db: Db, a: Acesso): Promise<QuartaDeRepas
         const n = `${l.parcelaNumero}/${l.parcelaTotal}`;
         s.parcela = s.parcela ? `${s.parcela}, ${n}` : n;
       }
+    } else if (l.origemEvento === 'ajuda') {
+      s.cacheCentavos += l.valorCentavos ?? 0;
+      s.ajudaCentavos += l.valorCentavos ?? 0;
     } else s.comissaoCentavos += l.valorCentavos ?? 0;
     s.esperadoCentavos = s.cacheCentavos - s.comissaoCentavos;
     shows.set(chave, s);
@@ -93,7 +100,7 @@ const ehQuarta = (data: string) => {
 };
 
 /**
- * Registra o depósito da agência: o cachê e a comissão dos shows escolhidos viram pagos.
+ * Registra o depósito da agência: o cachê, a ajuda de custo e a comissão dos shows escolhidos viram pagos.
  * A diferença entre recebido e esperado fica marcada (não é ajustada sozinha).
  */
 export async function registrarRepasse(
@@ -154,7 +161,8 @@ export async function registrarRepasse(
         escolhidos = previstos.filter((l) => l.vencimento === abertos[0]!.vencimento);
       }
       for (const l of escolhidos) {
-        esperado += (ehCache(l) ? 1 : -1) * (l.valorCentavos ?? 0);
+        // Cachê e ajuda de custo entram (receitas); a comissão sai.
+        esperado += (l.tipo === 'receita' ? 1 : -1) * (l.valorCentavos ?? 0);
         pagar.push(l.id);
       }
     }

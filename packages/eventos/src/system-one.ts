@@ -9,6 +9,8 @@
  *   histórico, sem cachê nem comissão no financeiro.
  * - Sinal já pago (coluna opcional): no show novo confirmado, vira a parcela 1, marcada como recebida
  *   antes do controle (fica no show, fora do caixa); o resto do cachê vira a parcela 2, no dia do show.
+ * - Ajuda de custo (coluna opcional): o valor total do show é cachê + ajuda. Com as colunas "Valor total"
+ *   e "Cachê", a ajuda é o total menos o cachê.
  * - Só o administrador importa.
  */
 import { asc, desc, sql } from 'drizzle-orm';
@@ -34,7 +36,10 @@ export const CAMPOS_SYSTEM_ONE = [
   { campo: 'local', rotulo: 'Casa ou local', obrigatorio: false },
   { campo: 'contratante', rotulo: 'Contratante (só o nome)', obrigatorio: false },
   { campo: 'status', rotulo: 'Status', obrigatorio: true },
+  // "Valor total" antes do cachê: a sugestão de "Valor ..." para o cachê não pode pegar a coluna do total.
+  { campo: 'total', rotulo: 'Valor total (cachê + ajuda)', obrigatorio: false },
   { campo: 'cache', rotulo: 'Cachê', obrigatorio: false },
+  { campo: 'ajuda', rotulo: 'Ajuda de custo', obrigatorio: false },
   { campo: 'sinal', rotulo: 'Sinal já pago', obrigatorio: false },
   { campo: 'inicio', rotulo: 'Horário de início', obrigatorio: false },
 ] as const;
@@ -81,7 +86,9 @@ const PADROES: Record<CampoSystemOne, RegExp> = {
   local: /^(local|casa|espaco|venue)\b/,
   contratante: /^(contratante|cliente|empresa)\b/,
   status: /^(status|situacao)\b/,
+  total: /^(valor )?total\b/,
   cache: /^(cache|valor|cachet)\b/,
+  ajuda: /^ajuda\b/,
   sinal: /^(sinal|entrada|adiantamento)\b/,
   inicio: /^(inicio|horario|hora)\b/,
 };
@@ -173,6 +180,16 @@ export function lerValor(texto: string): number | null {
   return centavos;
 }
 
+/** Ajuda de custo: como `lerValor`, mas "0" ou "0,00" valem zero (show sem ajuda). */
+function lerValorOuZero(texto: string): number {
+  if (/^\s*(R\$)?\s*0+([.,]0{1,2})?\s*$/i.test(texto)) return 0;
+  try {
+    return lerValor(texto) ?? 0;
+  } catch {
+    throw new Error(`Ajuda de custo inválida: "${texto.trim()}".`);
+  }
+}
+
 /** Status escrito de vários jeitos → verde, amarelo ou cinza. Desconhecido: null. */
 export function lerStatus(texto: string): StatusEvento | null {
   const t = normalizar(texto);
@@ -206,7 +223,9 @@ export interface ShowLido {
   local: string | null;
   contratante: string | null;
   status: StatusEvento;
+  /** Valor total da data (cachê artístico + ajuda de custo). */
   cacheCentavos: number | null;
+  ajudaCustoCentavos: number;
   /** Sinal já pago (só show novo confirmado usa). */
   sinalCentavos: number | null;
   inicio: string | null;
@@ -255,8 +274,32 @@ function lerLinha(l: string[], mapa: MapaColunas): ShowLido {
   // Data bloqueada ou reserva ainda sem cidade entra como "A definir"; show confirmado precisa da cidade.
   const cidade = v('cidade') || (status === 'verde' ? '' : CIDADE_A_DEFINIR);
   if (!cidade) throw new Error('Linha sem cidade.');
-  const cacheCentavos = lerValor(v('cache'));
+  const cache = lerValor(v('cache'));
+  let total: number | null;
+  try {
+    total = lerValor(v('total'));
+  } catch {
+    throw new Error(`Valor total inválido: "${v('total')}".`);
+  }
+  const ajudaLida = v('ajuda') ? lerValorOuZero(v('ajuda')) : null;
+  let cacheCentavos: number | null;
+  let ajudaCustoCentavos: number;
+  if (total != null && cache != null) {
+    // Total e cachê: a ajuda é a diferença.
+    if (cache > total) throw new Error('O cachê é maior que o valor total.');
+    ajudaCustoCentavos = total - cache;
+    if (ajudaLida != null && ajudaLida !== ajudaCustoCentavos) throw new Error('A ajuda de custo não bate com o valor total menos o cachê.');
+    cacheCentavos = total;
+  } else if (total != null) {
+    ajudaCustoCentavos = ajudaLida ?? 0;
+    cacheCentavos = total;
+  } else {
+    ajudaCustoCentavos = ajudaLida ?? 0;
+    cacheCentavos = cache == null ? null : cache + ajudaCustoCentavos;
+  }
   if (status === 'verde' && cacheCentavos == null) throw new Error('Show confirmado precisa do cachê.');
+  if (ajudaCustoCentavos > 0 && cacheCentavos == null) throw new Error('Informe o cachê junto com a ajuda de custo.');
+  if (ajudaCustoCentavos > 0 && ajudaCustoCentavos >= cacheCentavos!) throw new Error('A ajuda de custo precisa ser menor que o valor total.');
   let sinalCentavos: number | null;
   try {
     sinalCentavos = lerValor(v('sinal'));
@@ -265,6 +308,10 @@ function lerLinha(l: string[], mapa: MapaColunas): ShowLido {
   }
   if (sinalCentavos != null && (cacheCentavos == null || sinalCentavos >= cacheCentavos)) {
     throw new Error('O sinal precisa ser menor que o cachê.');
+  }
+  // Com sinal, a ajuda vai na parcela 2 (o resto): o resto precisa ser maior que a ajuda.
+  if (sinalCentavos != null && ajudaCustoCentavos > 0 && cacheCentavos! - sinalCentavos <= ajudaCustoCentavos) {
+    throw new Error('O valor depois do sinal precisa ser maior que a ajuda de custo.');
   }
   let uf = v('uf').toUpperCase();
   let cidadeFinal = cidade;
@@ -284,6 +331,7 @@ function lerLinha(l: string[], mapa: MapaColunas): ShowLido {
     contratante: v('contratante') || null,
     status,
     cacheCentavos,
+    ajudaCustoCentavos,
     sinalCentavos,
     inicio: lerHora(v('inicio')),
   };
@@ -324,8 +372,15 @@ function diferencas(e: Existente, s: ShowLido, mapa: MapaColunas, porCodigo: boo
     mudar('Contratante', 'contratante', ou(e.contratante), s.contratante, s.contratante);
   }
   if (mapa.inicio != null && s.inicio && e.inicio !== s.inicio) mudar('Início', 'inicio', ou(e.inicio), s.inicio, s.inicio);
-  if (mapa.cache != null && s.cacheCentavos != null && e.cacheCentavos !== s.cacheCentavos) {
-    mudar('Cachê', 'cacheCentavos', e.cacheCentavos == null ? '—' : formatarReais(e.cacheCentavos), formatarReais(s.cacheCentavos), s.cacheCentavos);
+  const temValor = mapa.cache != null || mapa.total != null;
+  const comAjuda = mapa.ajuda != null || mapa.total != null;
+  if (temValor && s.cacheCentavos != null && e.cacheCentavos !== s.cacheCentavos) {
+    const de = e.cacheCentavos == null ? '—' : formatarReais(e.cacheCentavos);
+    mudar(comAjuda ? 'Valor total' : 'Cachê', 'cacheCentavos', de, formatarReais(s.cacheCentavos), s.cacheCentavos);
+  }
+  // A ajuda só muda com a coluna dela (ou total + cachê) e com o valor do show lido.
+  if (comAjuda && s.cacheCentavos != null && e.ajudaCustoCentavos !== s.ajudaCustoCentavos) {
+    mudar('Ajuda de custo', 'ajudaCustoCentavos', formatarReais(e.ajudaCustoCentavos), formatarReais(s.ajudaCustoCentavos), s.ajudaCustoCentavos);
   }
   if (e.status !== s.status) {
     mudar('Status', 'status', NOMES_STATUS[e.status], NOMES_STATUS[s.status], s.status);
@@ -410,7 +465,10 @@ async function montarPrevia(db: Db, tabelaBruta: string[][], mapa: MapaColunas):
     }
     const { dados: d, mudancas } = diferencas(achado, show, mapa, peloCodigo);
     if (!mudancas.length) return registrar({ ...base, situacao: 'igual', eventoId: achado.id }, { tipo: 'nada' });
-    if (achado.temRecebimento && (d.cacheCentavos !== undefined || d.data !== undefined || d.status !== undefined)) {
+    if (
+      achado.temRecebimento &&
+      (d.cacheCentavos !== undefined || d.ajudaCustoCentavos !== undefined || d.data !== undefined || d.status !== undefined)
+    ) {
       return registrar(
         {
           ...base,
@@ -465,6 +523,7 @@ export async function importarSystemOne(
             local: s.local,
             contratante: s.contratante,
             cacheCentavos: s.cacheCentavos,
+            ajudaCustoCentavos: s.ajudaCustoCentavos,
             status: s.status,
             prazoReserva: s.status === 'amarelo' ? s.data : null,
             motivoCancelamento: s.status === 'cinza' ? 'Cancelado no System One.' : null,

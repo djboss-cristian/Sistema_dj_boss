@@ -3,7 +3,7 @@
  * Hospedagem não existe aqui: o contratante paga.
  */
 import { z } from 'zod';
-import { calcularMargem, classificarMargem, COMISSAO_PADRAO_BP, comissaoCentavos, ratear, type ClasseMargem } from '@djboss/eventos';
+import { calcularMargem, classificarMargem, COMISSAO_PADRAO_BP, comissaoCentavos, comissaoDoShow, ratear, type ClasseMargem } from '@djboss/eventos';
 
 export const TRANSPORTES = [
   { valor: 'carro', texto: 'Carro' },
@@ -71,7 +71,15 @@ const esquema = z
       )
       .max(30, 'No máximo 30 custos em Outros.')
       .default([]),
+    /** Valor total da data (cachê artístico + ajuda de custo). */
     cacheCentavos: centavosPositivo('Cachê'),
+    /** Ajuda de custo dentro do valor total: a comissão não incide sobre ela. Sem valor: 0. */
+    ajudaCustoCentavos: z
+      .number({ message: 'Ajuda de custo inválida.' })
+      .int('Ajuda de custo inválida.')
+      .min(0, 'A ajuda de custo não pode ser negativa.')
+      .nullish()
+      .transform((v) => v ?? 0),
     comissaoBp: z.number().int().min(0, 'Comissão de 0% a 100%.').max(10_000, 'Comissão de 0% a 100%.').default(COMISSAO_PADRAO_BP),
     data: data('Data do show'),
     incluso: z.string().max(2000, 'O que está incluído: no máximo 2.000 caracteres.').nullish().transform((v) => v?.trim() || ''),
@@ -89,6 +97,9 @@ const esquema = z
     return { ...e, kmPorLitroDecimos: decimos };
   })
   .superRefine((e, ctx) => {
+    if (e.ajudaCustoCentavos > 0 && e.ajudaCustoCentavos >= e.cacheCentavos) {
+      ctx.addIssue({ code: 'custom', message: 'A ajuda de custo precisa ser menor que o valor total.' });
+    }
     if (e.transporte === 'carro') {
       if (e.kmPorLitroDecimos == null) ctx.addIssue({ code: 'custom', message: 'Informe o consumo do carro (km por litro).' });
       if (e.precoLitroCentavos == null) ctx.addIssue({ code: 'custom', message: 'Informe o preço do litro.' });
@@ -179,7 +190,8 @@ export function calcularSimulacao(e: EntradaSimulacao, ctx: ContextoSimulacao): 
   }
 
   const custosCentavos = linhas.reduce((s, l) => s + l.valorCentavos, 0);
-  const comissao = comissaoCentavos(e.cacheCentavos, e.comissaoBp);
+  // Comissão só sobre o cachê artístico (valor total − ajuda de custo), como no show.
+  const comissao = comissaoDoShow(e.cacheCentavos, e.ajudaCustoCentavos, e.comissaoBp);
   const impostoCentavos = ctx.aliquotaImpostoBp == null ? 0 : comissaoCentavos(e.cacheCentavos, ctx.aliquotaImpostoBp);
   const showsConsiderados = ctx.showsNoMes + 1;
   const rateioCentavos = ratear(ctx.custoFixoCentavos, showsConsiderados);

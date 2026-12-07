@@ -4,7 +4,7 @@ import { configuracao, evento, lancamento } from '@djboss/db/schema';
 import { exigir, type Acesso } from '@djboss/core';
 import { mesDe, somarMeses } from '@djboss/financeiro';
 import { gastosDoShowSemAcesso } from './gastos-show';
-import { calcularMargem, classificarMargem, comissaoCentavos, ratear, type ClasseMargem } from './regras';
+import { calcularMargem, classificarMargem, comissaoCentavos, comissaoDoShow, ratear, type ClasseMargem } from './regras';
 
 /** Despesas que formam o custo fixo do mês (inclui o imóvel). */
 const TIPOS_FIXOS = ['fixa_mensal', 'fixa_prazo', 'parcelada', 'balao_anual'] as const;
@@ -106,11 +106,13 @@ export async function margemDoEvento(db: Db, a: Acesso, eventoId: string): Promi
   }));
   const custosCentavos = custos.reduce((s, c) => s + (c.valorCentavos ?? 0), 0);
 
+  // Comissão gravada (somando as parcelas); sem lançamento, a calculada sobre o cachê artístico.
   const [comissaoGravada] = await db
-    .select({ v: lancamento.valorCentavos })
+    .select({ v: sql<string | null>`sum(${lancamento.valorCentavos})` })
     .from(lancamento)
     .where(and(eq(lancamento.eventoId, eventoId), eq(lancamento.origemEvento, 'comissao'), ne(lancamento.status, 'cancelado'), vivo(lancamento)));
-  const comissao = comissaoGravada?.v ?? comissaoCentavos(e.cacheCentavos, e.comissaoBp);
+  const comissao =
+    comissaoGravada?.v != null ? Number(comissaoGravada.v) : comissaoDoShow(e.cacheCentavos, e.ajudaCustoCentavos, e.comissaoBp);
 
   const mes = mesDe(e.data);
   const fixo = await custoFixoDoMes(db, a, mes);

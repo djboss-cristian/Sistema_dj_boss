@@ -4,7 +4,7 @@
  */
 import { and, asc, eq, gte, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { vivo, type Db } from '@djboss/db';
-import { categoria, evento, lancamento, lancamentoRateio } from '@djboss/db/schema';
+import { categoria, evento, lancamento, lancamentoRateio, subcategoria } from '@djboss/db/schema';
 import { exigir, type Acesso } from '@djboss/core';
 import { somarDias } from '@djboss/financeiro';
 import { rotuloEvento } from './regras';
@@ -13,6 +13,7 @@ export interface GastoDoShow {
   lancamentoId: string;
   descricao: string;
   categoria: string | null;
+  subcategoria: string | null;
   /** direto: o gasto inteiro é do show; rateio: só a parte do show. */
   origem: 'direto' | 'rateio';
   /** Sem valor (pendente de valor): null. No rateio, a parte do show. */
@@ -27,11 +28,13 @@ export async function gastosDoShowSemAcesso(db: Db, eventoId: string): Promise<G
       lancamentoId: lancamento.id,
       descricao: lancamento.descricao,
       categoria: categoria.nome,
+      subcategoria: subcategoria.nome,
       valorCentavos: lancamento.valorCentavos,
       vencimento: lancamento.vencimento,
     })
     .from(lancamento)
     .leftJoin(categoria, eq(categoria.id, lancamento.categoriaId))
+    .leftJoin(subcategoria, eq(subcategoria.id, lancamento.subcategoriaId))
     .where(
       and(
         eq(lancamento.eventoId, eventoId),
@@ -49,12 +52,14 @@ export async function gastosDoShowSemAcesso(db: Db, eventoId: string): Promise<G
       lancamentoId: lancamento.id,
       descricao: lancamento.descricao,
       categoria: categoria.nome,
+      subcategoria: subcategoria.nome,
       valorCentavos: lancamentoRateio.valorCentavos,
       vencimento: lancamento.vencimento,
     })
     .from(lancamentoRateio)
     .innerJoin(lancamento, eq(lancamento.id, lancamentoRateio.lancamentoId))
     .leftJoin(categoria, eq(categoria.id, lancamento.categoriaId))
+    .leftJoin(subcategoria, eq(subcategoria.id, lancamento.subcategoriaId))
     .where(and(eq(lancamentoRateio.eventoId, eventoId), ne(lancamento.status, 'cancelado'), vivo(lancamento)))
     .orderBy(asc(lancamento.vencimento), asc(lancamento.criadoEm));
   return [...diretos.map((g) => ({ ...g, origem: 'direto' as const })), ...partes.map((g) => ({ ...g, origem: 'rateio' as const }))];
@@ -66,6 +71,57 @@ export async function gastosDoShow(db: Db, a: Acesso, eventoId: string): Promise
   const [e] = await db.select({ id: evento.id }).from(evento).where(and(eq(evento.id, eventoId), vivo(evento)));
   if (!e) throw new Error('Show não encontrado.');
   return gastosDoShowSemAcesso(db, eventoId);
+}
+
+/** Gastos de viagem comparados com a ajuda de custo (subcategorias de Logística ou categorias com esses nomes). */
+export const CATEGORIAS_DE_VIAGEM = ['Combustível', 'Alimentação', 'Hospedagem', 'Pedágio', 'Estacionamento'] as const;
+
+const semAcento = (t: string) =>
+  t
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .trim();
+const NOMES_DE_VIAGEM = new Set(CATEGORIAS_DE_VIAGEM.map(semAcento));
+
+/** O gasto é de viagem pela subcategoria ou, sem ela, pelo nome da categoria. */
+export const ehGastoDeViagem = (g: Pick<GastoDoShow, 'categoria' | 'subcategoria'>) =>
+  [g.subcategoria, g.categoria].some((n) => n != null && NOMES_DE_VIAGEM.has(semAcento(n)));
+
+export interface AjudaVersusViagem {
+  /** Ajuda de custo do show. */
+  ajudaCentavos: number;
+  /** A ajuda já entrou (recebimento registrado ou recebida antes do controle). */
+  ajudaRecebida: boolean;
+  /** Combustível, alimentação, hospedagem, pedágio e estacionamento do show (com as partes de rateio). */
+  gastoViagemCentavos: number;
+  /** Ajuda − gasto de viagem (negativo: a viagem custou mais que a ajuda). */
+  sobraCentavos: number;
+  /** Algum gasto de viagem ainda sem valor. */
+  semValor: number;
+}
+
+/** "Ajuda recebida × gasto de viagem" do show. Mostra dinheiro: só quem vê o Financeiro. */
+export async function ajudaVersusViagem(db: Db, a: Acesso, eventoId: string): Promise<AjudaVersusViagem> {
+  exigir(a, 'financeiro', 'ver');
+  const [e] = await db
+    .select({ id: evento.id, ajuda: evento.ajudaCustoCentavos })
+    .from(evento)
+    .where(and(eq(evento.id, eventoId), vivo(evento)));
+  if (!e) throw new Error('Show não encontrado.');
+  const viagem = (await gastosDoShowSemAcesso(db, eventoId)).filter(ehGastoDeViagem);
+  const gastoViagemCentavos = viagem.reduce((s, g) => s + (g.valorCentavos ?? 0), 0);
+  const ajudas = await db
+    .select({ status: lancamento.status })
+    .from(lancamento)
+    .where(and(eq(lancamento.eventoId, eventoId), eq(lancamento.origemEvento, 'ajuda'), ne(lancamento.status, 'cancelado'), vivo(lancamento)));
+  return {
+    ajudaCentavos: e.ajuda,
+    ajudaRecebida: ajudas.length > 0 && ajudas.every((l) => l.status === 'pago'),
+    gastoViagemCentavos,
+    sobraCentavos: e.ajuda - gastoViagemCentavos,
+    semValor: viagem.filter((g) => g.valorCentavos == null).length,
+  };
 }
 
 /** Segunda-feira da semana da data (semana de segunda a domingo). */

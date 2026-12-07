@@ -62,8 +62,11 @@ export const formaCorrecaoEnum = pgEnum('forma_correcao', ['percentual', 'valor'
 
 /** Verde: confirmado. Amarelo: reserva com prazo. Cinza: cancelado. Só o verde conta como confirmado. */
 export const statusEventoEnum = pgEnum('status_evento', ['verde', 'amarelo', 'cinza']);
-/** Lançamentos que o evento gera sozinho: o cachê (receita) e a comissão do escritório (despesa). */
-export const origemEventoEnum = pgEnum('origem_evento', ['cache', 'comissao']);
+/**
+ * Lançamentos que o evento gera sozinho: o cachê artístico (receita), a comissão do escritório (despesa)
+ * e a ajuda de custo (receita, na última parcela).
+ */
+export const origemEventoEnum = pgEnum('origem_evento', ['cache', 'comissao', 'ajuda']);
 
 /** Ficha de produção: seções na ordem da producao.md (o cabeçalho vem do show). */
 export const tipoSecaoEnum = pgEnum('tipo_secao', [
@@ -997,7 +1000,10 @@ export const evento = pgTable(
     clienteId: uuid('cliente_id').references(() => cliente.id),
     /** Contratante sem cadastro no CRM. */
     contratante: text('contratante'),
+    /** Valor total da data (cachê artístico + ajuda de custo). */
     cacheCentavos: centavos('cache_centavos'),
+    /** Ajuda de custo dentro do valor total: a comissão não incide sobre ela. Shows antigos: 0. */
+    ajudaCustoCentavos: centavos('ajuda_custo_centavos').notNull().default(0),
     /** Comissão do escritório gravada no evento (2000 = 20%). */
     comissaoBp: integer('comissao_bp').notNull().default(2000),
     status: statusEventoEnum('status').notNull(),
@@ -1028,6 +1034,10 @@ export const evento = pgTable(
     check('evento_amarelo_com_prazo', sql`${t.status} <> 'amarelo' or ${t.prazoReserva} is not null`),
     check('evento_cinza_com_motivo', sql`${t.status} <> 'cinza' or length(trim(coalesce(${t.motivoCancelamento}, ''))) > 0`),
     check('evento_comissao', sql`${t.comissaoBp} between 0 and 10000`),
+    check(
+      'evento_ajuda_custo',
+      sql`${t.ajudaCustoCentavos} >= 0 and (${t.cacheCentavos} is null or ${t.ajudaCustoCentavos} < ${t.cacheCentavos})`,
+    ),
     check('evento_inicio', sql`${t.inicio} is null or ${t.inicio} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
     check('evento_fim', sql`${t.fim} is null or ${t.fim} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
     check('evento_origem', sql`${t.origem} in ('manual', 'crm', 'importacao')`),

@@ -125,7 +125,7 @@ export async function gravarRateio(
   if (l.tipo !== 'despesa') throw new Error('Só despesa é dividida entre shows.');
   if (l.status === 'cancelado') throw new Error('Lançamento cancelado não pode ser dividido.');
   if (l.antesDoControle) throw new Error('Lançamento de antes do controle não é dividido entre shows: ele fica só no histórico.');
-  if (l.origemEvento) throw new Error('Este lançamento é do show (cachê ou comissão) e não se divide.');
+  if (l.origemEvento) throw new Error('Este lançamento é do show (cachê, ajuda de custo ou comissão) e não se divide.');
   if (l.ajusteDeId) throw new Error('Ajuste (juros, multa, desconto) não se divide: divida a parcela de origem.');
 
   await tx.delete(lancamentoRateio).where(eq(lancamentoRateio.lancamentoId, l.id));

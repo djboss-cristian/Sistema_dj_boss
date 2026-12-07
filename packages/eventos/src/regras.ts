@@ -38,6 +38,7 @@ export function comissaoCentavos(cacheCentavos: number, comissaoBp: number): num
 /**
  * Comissão de cada parcela, na proporção do valor dela no cachê. A soma é sempre a comissão
  * do cachê inteiro: a última parcela fica com o arredondamento.
+ * Com ajuda de custo, passe o cachê artístico e os artísticos de cada parcela (`fatiasDoShow`).
  */
 export function comissaoPorParcela(cacheCentavos: number, comissaoBp: number, parcelas: number[]): number[] {
   const total = comissaoCentavos(cacheCentavos, comissaoBp);
@@ -50,9 +51,35 @@ export function comissaoPorParcela(cacheCentavos: number, comissaoBp: number, pa
   });
 }
 
-/** O que a agência deposita: cachê − comissão. */
-export function esperadoDoRepasse(cacheCentavos: number, comissaoBp: number): number {
-  return cacheCentavos - comissaoCentavos(cacheCentavos, comissaoBp);
+// ---------------------------------------------------------------------------
+// Valor total = cachê artístico + ajuda de custo. A comissão incide só sobre o artístico.
+// ---------------------------------------------------------------------------
+
+export const ERRO_AJUDA_NA_ULTIMA = 'A última parcela precisa ser maior que a ajuda de custo';
+
+/** Cachê artístico: o valor total da data menos a ajuda de custo. */
+export function cacheArtistico(totalCentavos: number, ajudaCentavos: number): number {
+  return totalCentavos - ajudaCentavos;
+}
+
+/** Comissão da agência do show: percentual sobre o cachê artístico (a ajuda de custo fica de fora). */
+export function comissaoDoShow(totalCentavos: number, ajudaCentavos: number, comissaoBp: number): number {
+  return comissaoCentavos(cacheArtistico(totalCentavos, ajudaCentavos), comissaoBp);
+}
+
+/** O que a agência deposita: valor total − comissão (a ajuda vem inteira). */
+export function esperadoDoRepasse(totalCentavos: number, ajudaCentavos: number, comissaoBp: number): number {
+  return totalCentavos - comissaoDoShow(totalCentavos, ajudaCentavos, comissaoBp);
+}
+
+/**
+ * Divide cada parcela (valor total) em cachê artístico e ajuda de custo. A ajuda vai inteira na última
+ * parcela, que precisa ser maior que ela. À vista é a lista com uma parcela só.
+ */
+export function fatiasDoShow(parcelas: number[], ajuda: number): { artistico: number; ajuda: number }[] {
+  const ultima = parcelas.length - 1;
+  if (ajuda > 0 && (ultima < 0 || parcelas[ultima]! <= ajuda)) throw new Error(ERRO_AJUDA_NA_ULTIMA);
+  return parcelas.map((valor, i) => (i === ultima ? { artistico: valor - ajuda, ajuda } : { artistico: valor, ajuda: 0 }));
 }
 
 /** Percentual digitado ("20", "12,5", "6.25 %") em pontos-base. Vazio: null. */

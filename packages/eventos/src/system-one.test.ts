@@ -290,3 +290,60 @@ describe('importação', () => {
     expect(achados).toHaveLength(1);
   });
 });
+
+describe('ajuda de custo na importação', () => {
+  it('reconhece o cabeçalho "Ajuda de custo" e as variações sem acento ou com outra caixa', () => {
+    for (const cab of ['Ajuda de custo', 'AJUDA DE CUSTO', 'ajuda custo', 'Ajuda de Custo (R$)']) {
+      const mapa = sugerirColunas(['Data', 'Evento', 'Cidade', 'Status', 'Cachê', cab]);
+      expect(mapa.ajuda).toBe(5);
+      expect(mapa.cache).toBe(4);
+    }
+    const comTotal = sugerirColunas(['Data', 'Evento', 'Cidade', 'Status', 'Valor total', 'Cachê']);
+    expect(comTotal.total).toBe(4);
+    expect(comTotal.cache).toBe(5);
+  });
+
+  it('cachê + ajuda: o valor total do show é a soma; a ajuda vai para o show e para o financeiro', async () => {
+    const t = [
+      ['Código', 'Data', 'Evento', 'Cidade', 'Status', 'Cachê', 'Ajuda de custo'],
+      ['S1-AJ1', '13/03/2027', 'Show com ajuda importado', 'Cascavel', 'Confirmado', '7.200,00', '1.800,00'],
+    ];
+    await importarSystemOne(c.db, c.dono, { nomeArquivo: 'ajuda.csv', tabela: t, mapa: mapaDe(t) });
+    const [e] = await c.db.select().from(evento).where(eq(evento.systemOneId, 'S1-AJ1'));
+    expect(e).toMatchObject({ cacheCentavos: 900000, ajudaCustoCentavos: 180000 });
+    const ls = await lancamentosAtivos(e!.id);
+    expect(ls.map((l) => [l.origemEvento, l.valorCentavos]).sort()).toEqual([
+      ['ajuda', 180000],
+      ['cache', 720000],
+      ['comissao', 144000],
+    ]);
+  });
+
+  it('total + cachê: a ajuda é o total menos o cachê', async () => {
+    const t = [
+      ['Código', 'Data', 'Evento', 'Cidade', 'Status', 'Valor total', 'Cachê'],
+      ['S1-AJ2', '20/03/2027', 'Show total e cachê', 'Cascavel', 'Confirmado', '9.000,00', '7.200,00'],
+      ['S1-AJ3', '27/03/2027', 'Cachê maior que o total', 'Cascavel', 'Confirmado', '7.000,00', '7.200,00'],
+    ];
+    const p = await previaSystemOne(c.db, c.dono, t, mapaDe(t));
+    expect(p.linhas[0]!.show).toMatchObject({ cacheCentavos: 900000, ajudaCustoCentavos: 180000 });
+    expect(p.linhas[1]!.situacao).toBe('erro');
+    expect(p.linhas[1]!.motivo).toMatch(/total/i);
+    await importarSystemOne(c.db, c.dono, { nomeArquivo: 'total.csv', tabela: t, mapa: mapaDe(t) });
+    const [e] = await c.db.select().from(evento).where(eq(evento.systemOneId, 'S1-AJ2'));
+    expect(e).toMatchObject({ cacheCentavos: 900000, ajudaCustoCentavos: 180000 });
+  });
+
+  it('mudança só na ajuda aparece na prévia e atualiza o show', async () => {
+    const t = [
+      ['Código', 'Data', 'Evento', 'Cidade', 'Status', 'Cachê', 'Ajuda de custo'],
+      ['S1-AJ1', '13/03/2027', 'Show com ajuda importado', 'Cascavel', 'Confirmado', '7.200,00', '1.000,00'],
+    ];
+    const p = await previaSystemOne(c.db, c.dono, t, mapaDe(t));
+    expect(p.linhas[0]!.situacao).toBe('atualiza');
+    expect(p.linhas[0]!.mudancas!.map((m) => m.campo)).toEqual(['Valor total', 'Ajuda de custo']);
+    await importarSystemOne(c.db, c.dono, { nomeArquivo: 'ajuda2.csv', tabela: t, mapa: mapaDe(t) });
+    const [e] = await c.db.select().from(evento).where(eq(evento.systemOneId, 'S1-AJ1'));
+    expect(e).toMatchObject({ cacheCentavos: 820000, ajudaCustoCentavos: 100000 });
+  });
+});

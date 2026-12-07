@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   alertasDoDia,
   bpDePercentual,
+  cacheArtistico,
   calcularMargem,
+  comissaoDoShow,
+  comissaoPorParcela,
+  fatiasDoShow,
   percentualDeBp,
   classificarMargem,
   comissaoCentavos,
@@ -32,8 +36,49 @@ describe('comissão de 20%', () => {
     expect(comissaoCentavos(100001, 2000)).toBe(20000); // 20000,2
     expect(comissaoCentavos(100003, 2000)).toBe(20001); // 20000,6
     expect(comissaoCentavos(12345, 2000)).toBe(2469);
-    expect(esperadoDoRepasse(100003, 2000)).toBe(80002);
-    expect(esperadoDoRepasse(100003, 2000) + comissaoCentavos(100003, 2000)).toBe(100003);
+    expect(esperadoDoRepasse(100003, 0, 2000)).toBe(80002);
+    expect(esperadoDoRepasse(100003, 0, 2000) + comissaoCentavos(100003, 2000)).toBe(100003);
+  });
+});
+
+describe('cachê artístico × ajuda de custo', () => {
+  it('a comissão vale só sobre o cachê artístico; o repasse é o total menos a comissão', () => {
+    expect(cacheArtistico(900000, 180000)).toBe(720000);
+    expect(comissaoDoShow(900000, 180000, 2000)).toBe(144000);
+    expect(esperadoDoRepasse(900000, 180000, 2000)).toBe(756000);
+  });
+
+  it('comissão editável: 10% dá 72000', () => {
+    expect(comissaoDoShow(900000, 180000, 1000)).toBe(72000);
+    expect(esperadoDoRepasse(900000, 180000, 1000)).toBe(828000);
+  });
+
+  it('a ajuda vai inteira na última parcela', () => {
+    expect(fatiasDoShow([300000, 300000, 300000], 180000)).toEqual([
+      { artistico: 300000, ajuda: 0 },
+      { artistico: 300000, ajuda: 0 },
+      { artistico: 120000, ajuda: 180000 },
+    ]);
+    expect(fatiasDoShow([900000], 180000)).toEqual([{ artistico: 720000, ajuda: 180000 }]);
+  });
+
+  it('ajuda maior ou igual à última parcela dá erro', () => {
+    expect(() => fatiasDoShow([300000, 300000, 300000], 350000)).toThrow('A última parcela precisa ser maior que a ajuda de custo');
+    expect(() => fatiasDoShow([300000, 300000, 300000], 300000)).toThrow('A última parcela precisa ser maior que a ajuda de custo');
+  });
+
+  it('show antigo (ajuda 0) dá exatamente os mesmos valores de antes', () => {
+    for (const total of [100001, 100003, 12345, 800000, 1000000, 999999]) {
+      for (const bp of [0, 1000, 1250, 2000, 10000]) {
+        const comissaoAntes = comissaoCentavos(total, bp);
+        expect(cacheArtistico(total, 0)).toBe(total);
+        expect(comissaoDoShow(total, 0, bp)).toBe(comissaoAntes);
+        expect(esperadoDoRepasse(total, 0, bp)).toBe(total - comissaoAntes);
+      }
+    }
+    const parcelas = [333334, 333333, 333333];
+    expect(fatiasDoShow(parcelas, 0).map((f) => f.artistico)).toEqual(parcelas);
+    expect(comissaoPorParcela(1000000, 2000, fatiasDoShow(parcelas, 0).map((f) => f.artistico))).toEqual([66666, 66666, 66668]);
   });
 });
 
