@@ -316,11 +316,19 @@ export const cartao = pgTable(
     ultimosDigitos: varchar('ultimos_digitos', { length: 4 }).notNull(),
     diaFechamento: integer('dia_fechamento').notNull(),
     diaVencimento: integer('dia_vencimento').notNull(),
+    /** Limite do cartão em centavos. Vazio = sem limite informado (sem barra nem alerta). */
+    limiteCentavos: centavos('limite_centavos'),
+    /** Avisa quando o usado chega a este percentual do limite. */
+    alertaLimitePct: integer('alerta_limite_pct').notNull().default(80),
+    /** Conta de onde saem as compras no débito deste cartão. */
+    contaDebitoId: uuid('conta_debito_id').references(() => conta.id),
     ativo: boolean('ativo').notNull().default(true),
     criadoPor: uuid('criado_por').references(() => usuario.id),
     criadoEm: criadoEm(),
   },
   (t) => [
+    check('cartao_limite_positivo', sql`${t.limiteCentavos} is null or ${t.limiteCentavos} > 0`),
+    check('cartao_alerta_limite', sql`${t.alertaLimitePct} between 1 and 100`),
     check('cartao_ultimos_digitos', sql`${t.ultimosDigitos} ~ '^[0-9]{4}$'`),
     check('cartao_dia_fechamento', sql`${t.diaFechamento} between 1 and 31`),
     check('cartao_dia_vencimento', sql`${t.diaVencimento} between 1 and 31`),

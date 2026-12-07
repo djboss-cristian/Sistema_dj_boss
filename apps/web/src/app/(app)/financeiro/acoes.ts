@@ -14,6 +14,7 @@ import {
   definirOrcamento,
   desativarCartao,
   desativarConta,
+  editarCartao,
   editarDatas,
   editarLancamento,
   encerrarDespesaRecorrente,
@@ -69,9 +70,24 @@ export async function adicionarCartao(_: Resultado, f: FormData): Promise<Result
       ultimosDigitos: texto(f, 'ultimosDigitos'),
       diaFechamento: numero(f, 'diaFechamento'),
       diaVencimento: numero(f, 'diaVencimento'),
+      limiteCentavos: centavosOuNulo(texto(f, 'limite')),
+      alertaLimitePct: inteiro(texto(f, 'alertaLimitePct')),
+      contaDebitoId: texto(f, 'contaDebitoId') || null,
     });
     revalidarFinanceiro();
     return 'Cartão adicionado.';
+  });
+}
+
+export async function ajustarCartao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await editarCartao(db(), await obterAcesso(), texto(f, 'id'), {
+      limiteCentavos: centavosOuNulo(texto(f, 'limite')),
+      alertaLimitePct: inteiro(texto(f, 'alertaLimitePct')),
+      contaDebitoId: texto(f, 'contaDebitoId') || null,
+    });
+    revalidarFinanceiro();
+    return 'Cartão atualizado.';
   });
 }
 

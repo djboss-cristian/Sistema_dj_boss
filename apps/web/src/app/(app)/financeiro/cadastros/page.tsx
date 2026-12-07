@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
 import { tem } from '@djboss/core';
-import { listarCaixas, listarCartoes, listarContas, tiposDoEscopo } from '@djboss/financeiro';
+import { formatarReais, listarCaixas, listarCartoes, listarContas, tiposDoEscopo } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
 import { escopoAtual } from '@/lib/escopo';
 import { exigirModulo } from '@/lib/sessao';
-import { adicionarCartao, adicionarConta, removerCartao, removerConta } from '../acoes';
+import { adicionarCartao, adicionarConta, ajustarCartao, removerCartao, removerConta } from '../acoes';
 
 export const metadata: Metadata = { title: 'Contas e cartões' };
 
@@ -56,8 +56,26 @@ export default async function PaginaCadastros() {
                       key={x.id}
                       id={x.id}
                       titulo={x.apelido}
-                      detalhe={`${x.bandeira} · final ${x.ultimosDigitos} · fecha dia ${x.diaFechamento}, vence dia ${x.diaVencimento}`}
+                      detalhe={`${x.bandeira} · final ${x.ultimosDigitos} · fecha dia ${x.diaFechamento}, vence dia ${x.diaVencimento}${
+                        x.limiteCentavos != null ? ` · limite ${formatarReais(x.limiteCentavos)} (aviso em ${x.alertaLimitePct}%)` : ''
+                      }${x.contaDebitoId ? ` · débito em ${contas.find((ct) => ct.id === x.contaDebitoId)?.apelido ?? 'conta'}` : ''}`}
                       acao={podeEditar ? removerCartao : undefined}
+                      edicao={
+                        podeEditar ? (
+                          <details className="mt-1 text-sm">
+                            <summary className="cursor-pointer font-semibold underline">Limite e débito</summary>
+                            <Formulario acao={ajustarCartao} rotulo="Salvar" limparAoSalvar={false} className="mt-3 grid gap-3">
+                              <input type="hidden" name="id" value={x.id} />
+                              <CamposLimite
+                                limite={x.limiteCentavos != null ? formatarReais(x.limiteCentavos).replace('R$', '').trim() : ''}
+                                alerta={x.alertaLimitePct}
+                                contaDebitoId={x.contaDebitoId ?? ''}
+                                contas={contasDoCaixa}
+                              />
+                            </Formulario>
+                          </details>
+                        ) : undefined
+                      }
                     />
                   ))}
                 </ul>
@@ -97,10 +115,40 @@ export default async function PaginaCadastros() {
                 <Campo rotulo="Dia de fechamento" nome="diaFechamento" type="number" min={1} max={31} required />
                 <Campo rotulo="Dia de vencimento" nome="diaVencimento" type="number" min={1} max={31} required />
               </div>
+              <CamposLimite limite="" alerta={80} contaDebitoId="" contas={contas.filter((x) => caixas.some((cx) => cx.id === x.caixaId))} />
             </Formulario>
           </section>
         </div>
       )}
+    </>
+  );
+}
+
+/** Limite, percentual do aviso e conta do débito do cartão. */
+function CamposLimite({
+  limite,
+  alerta,
+  contaDebitoId,
+  contas,
+}: {
+  limite: string;
+  alerta: number;
+  contaDebitoId: string;
+  contas: { id: string; apelido: string }[];
+}) {
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3">
+        <Campo rotulo="Limite (R$)" nome="limite" inputMode="decimal" defaultValue={limite} placeholder="Ex.: 5.000,00" ajuda="Deixe vazio se não quiser controlar." />
+        <Campo rotulo="Avisar em (%)" nome="alertaLimitePct" type="number" min={1} max={100} defaultValue={alerta} />
+      </div>
+      <Escolha
+        rotulo="Conta do débito"
+        nome="contaDebitoId"
+        defaultValue={contaDebitoId}
+        opcoes={[{ valor: '', texto: 'Sem débito' }, ...contas.map((x) => ({ valor: x.id, texto: x.apelido }))]}
+        ajuda="De onde saem as compras no débito. Use uma conta do mesmo caixa."
+      />
     </>
   );
 }
@@ -110,16 +158,19 @@ function Item({
   titulo,
   detalhe,
   acao,
+  edicao,
 }: {
   id: string;
   titulo: string;
   detalhe: string;
   acao?: Parameters<typeof Formulario>[0]['acao'];
+  edicao?: React.ReactNode;
 }) {
   return (
     <li className="py-2">
       <p className="font-semibold">{titulo}</p>
       <p className="text-sm text-texto-suave">{detalhe}</p>
+      {edicao}
       {acao && (
         <details className="mt-1 text-sm">
           <summary className="cursor-pointer text-texto-suave underline-offset-2 hover:underline">Desativar</summary>

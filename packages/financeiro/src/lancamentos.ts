@@ -777,3 +777,138 @@ export async function obterAnexo(db: Db, acesso: Acesso, anexoId: string): Promi
   if (!a) throw new Error('Comprovante não encontrado.');
   return a;
 }
+
+// ---------------------------------------------------------------------------
+// Cartão: compra parcelada, compra no débito e fatura aberta ao vivo
+// ---------------------------------------------------------------------------
+
+/**
+ * Compra parcelada no cartão de crédito: uma parcela em cada fatura seguinte
+ * (parcelaNumero/parcelaTotal). Usa o mesmo caminho de `criarLancamento`, então rateio,
+ * chave offline e a regra de fatura já paga valem igual.
+ */
+export async function lancarCompraParcelada(
+  db: Db,
+  acesso: Acesso,
+  dados: Omit<NovoLancamento, 'formaPagamento' | 'pago' | 'cartaoId'> & { cartaoId: string | null | undefined; parcelas: number },
+): Promise<{ ids: string[]; jaExistia: boolean }> {
+  exigir(acesso, 'financeiro', 'editar');
+  if (!dados.cartaoId) throw new Error('Escolha o cartão da compra.');
+  return criarLancamento(db, acesso, { ...dados, cartaoId: dados.cartaoId, formaPagamento: 'cartao_credito' });
+}
+
+/**
+ * Compra no débito do cartão: lançamento pago na data, na conta do débito do cartão.
+ * Sai do saldo da conta no dia e não passa por fatura. A data é `dataCompra` (ou o vencimento).
+ */
+export async function lancarDebito(
+  db: Db,
+  acesso: Acesso,
+  dados: Omit<NovoLancamento, 'formaPagamento' | 'pago' | 'cartaoId' | 'contaId' | 'caixaId' | 'parcelas' | 'dataPagamento'> & {
+    cartaoId: string;
+  },
+): Promise<{ ids: string[]; jaExistia: boolean }> {
+  exigir(acesso, 'financeiro', 'editar');
+  const [k] = await db.select().from(cartao).where(and(eq(cartao.id, dados.cartaoId), eq(cartao.ativo, true)));
+  if (!k) throw new Error('Cartão não encontrado ou desativado.');
+  if (!k.contaDebitoId) throw new Error('Esse cartão não tem débito cadastrado');
+  const dia = dados.dataCompra ?? dados.vencimento;
+  return criarLancamento(db, acesso, {
+    ...dados,
+    cartaoId: null,
+    caixaId: k.caixaId,
+    contaId: k.contaDebitoId,
+    formaPagamento: 'cartao_debito',
+    pago: true,
+    dataCompra: undefined,
+    vencimento: dia,
+    dataPagamento: dia,
+  });
+}
+
+export interface ResumoFaturaAberta {
+  /** Fatura em que uma compra de hoje cairia. Nula enquanto não há compra nela. */
+  faturaId: string | null;
+  /** Total da fatura aberta. */
+  totalCentavos: number;
+  /** Parte da fatura aberta que é de show (direto ou por rateio). */
+  deShowsCentavos: number;
+  /** O resto: gasto geral e centros de custo. */
+  geralCentavos: number;
+  /** Limite do cartão; nulo quando não informado. */
+  limiteCentavos: number | null;
+  /** Quanto do limite está comprometido: compras de todas as faturas ainda não pagas, parcelas futuras incluídas. */
+  usadoCentavos: number;
+  /** Percentual do limite usado (inteiro, pode passar de 100). Nulo sem limite. */
+  usadoPct: number | null;
+  alertaLimitePct: number;
+  /** O usado chegou ao percentual de aviso do cartão. */
+  alerta: boolean;
+}
+
+async function linhasDe<T>(db: Db, consulta: SQL): Promise<T[]> {
+  const r = (await db.execute(consulta)) as unknown as T[] | { rows: T[] };
+  return Array.isArray(r) ? r : r.rows;
+}
+
+const naoCancelado = sql`c.status <> 'cancelado' and c.apagado_em is null`;
+
+/** Fatura aberta do cartão ao vivo: total, parte de shows e quanto do limite já foi usado. */
+export async function resumoFaturaAberta(db: Db, acesso: Acesso, cartaoId: string, hoje: string): Promise<ResumoFaturaAberta> {
+  exigir(acesso, 'financeiro', 'ver');
+  const [k] = await db.select().from(cartao).where(eq(cartao.id, cartaoId));
+  if (!k) throw new Error('Cartão não encontrado.');
+
+  const aberta = faturaDaCompra(hoje, k);
+  const [f] = await db
+    .select({ id: fatura.id })
+    .from(fatura)
+    .where(and(eq(fatura.cartaoId, cartaoId), eq(fatura.mesReferencia, aberta.mesReferencia)));
+
+  let totalCentavos = 0;
+  let deShowsCentavos = 0;
+  if (f) {
+    const [linha] = await linhasDe<{ total: string | number; shows: string | number }>(
+      db,
+      sql`
+      select
+        coalesce(sum(c.valor_centavos), 0)::bigint as total,
+        coalesce(sum(case
+          when c.evento_id is not null then c.valor_centavos
+          else (select coalesce(sum(r.valor_centavos), 0) from lancamento_rateio r where r.lancamento_id = c.id and r.evento_id is not null)
+        end), 0)::bigint as shows
+      from lancamento c
+      where c.fatura_id = ${f.id} and ${naoCancelado}`,
+    );
+    totalCentavos = Number(linha!.total);
+    deShowsCentavos = Number(linha!.shows);
+  }
+
+  const [u] = await linhasDe<{ usado: string | number }>(
+    db,
+    sql`
+    select coalesce(sum(c.valor_centavos), 0)::bigint as usado
+    from lancamento c
+    join fatura fa on fa.id = c.fatura_id
+    where fa.cartao_id = ${cartaoId} and ${naoCancelado}
+      and not exists (
+        select 1 from lancamento p
+        where p.fatura_paga_id = fa.id and p.status <> 'cancelado' and p.apagado_em is null
+      )`,
+  );
+  const usadoCentavos = Number(u!.usado);
+
+  const limiteCentavos = k.limiteCentavos ?? null;
+  const usadoPct = limiteCentavos ? Math.round((usadoCentavos * 100) / limiteCentavos) : null;
+  return {
+    faturaId: f?.id ?? null,
+    totalCentavos,
+    deShowsCentavos,
+    geralCentavos: totalCentavos - deShowsCentavos,
+    limiteCentavos,
+    usadoCentavos,
+    usadoPct,
+    alertaLimitePct: k.alertaLimitePct,
+    alerta: usadoPct != null && usadoPct >= k.alertaLimitePct,
+  };
+}

@@ -38,7 +38,17 @@ export const esquemaCartao = z.object({
   ultimosDigitos,
   diaFechamento: dia('Dia de fechamento'),
   diaVencimento: dia('Dia de vencimento'),
+  limiteCentavos: z.number().int().positive('Limite: informe um valor maior que zero.').nullish(),
+  alertaLimitePct: z
+    .number()
+    .int()
+    .min(1, 'Aviso de limite: informe de 1 a 100%.')
+    .max(100, 'Aviso de limite: informe de 1 a 100%.')
+    .optional(),
+  contaDebitoId: z.uuid().nullish().or(z.literal('').transform(() => null)),
 });
+
+export const esquemaEdicaoCartao = esquemaCartao.pick({ limiteCentavos: true, alertaLimitePct: true, contaDebitoId: true });
 
 
 const soAtivos = (coluna: AnyPgColumn, incluirInativos?: boolean): SQL | undefined =>
@@ -101,13 +111,45 @@ export async function listarCartoes(db: Db, acesso: Acesso, opcoes: { incluirIna
   return db.select().from(cartao).where(soAtivos(cartao.ativo, opcoes.incluirInativos)).orderBy(cartao.apelido);
 }
 
+/** A conta do débito precisa existir, estar ativa e ser do mesmo caixa do cartão. */
+async function exigirContaDoDebito(tx: Db, contaId: string, caixaId: string): Promise<void> {
+  const [ct] = await tx.select().from(conta).where(and(eq(conta.id, contaId), eq(conta.ativo, true)));
+  if (!ct) throw new Error('Conta do débito não encontrada ou desativada.');
+  if (ct.caixaId !== caixaId) throw new Error('A conta do débito é de outro caixa. Escolha uma conta do mesmo caixa do cartão.');
+}
+
 export async function criarCartao(db: Db, acesso: Acesso, dados: z.input<typeof esquemaCartao>): Promise<string> {
   exigir(acesso, 'financeiro', 'editar');
   const d = validar(esquemaCartao, dados);
   return executarComo(db, acesso.usuarioId, async (tx) => {
     await exigirCaixaAtivo(tx, d.caixaId);
-    const [c] = await tx.insert(cartao).values({ ...d, criadoPor: acesso.usuarioId }).returning({ id: cartao.id });
+    if (d.contaDebitoId) await exigirContaDoDebito(tx, d.contaDebitoId, d.caixaId);
+    const [c] = await tx
+      .insert(cartao)
+      .values({ ...d, limiteCentavos: d.limiteCentavos ?? null, contaDebitoId: d.contaDebitoId ?? null, criadoPor: acesso.usuarioId })
+      .returning({ id: cartao.id });
     return c!.id;
+  });
+}
+
+/**
+ * Ajusta limite, percentual do aviso e conta do débito. Só muda o que vier no pedido;
+ * `limiteCentavos: null` tira o limite e `contaDebitoId: null` tira o débito.
+ */
+export async function editarCartao(db: Db, acesso: Acesso, cartaoId: string, dados: z.input<typeof esquemaEdicaoCartao>): Promise<void> {
+  exigir(acesso, 'financeiro', 'editar');
+  const d = validar(esquemaEdicaoCartao, dados);
+  await executarComo(db, acesso.usuarioId, async (tx) => {
+    const [k] = await tx.select().from(cartao).where(eq(cartao.id, cartaoId));
+    if (!k) throw new Error('Cartão não encontrado.');
+    const mudanca: Partial<typeof cartao.$inferInsert> = {};
+    if (d.limiteCentavos !== undefined) mudanca.limiteCentavos = d.limiteCentavos;
+    if (d.alertaLimitePct !== undefined) mudanca.alertaLimitePct = d.alertaLimitePct;
+    if (d.contaDebitoId !== undefined) {
+      if (d.contaDebitoId) await exigirContaDoDebito(tx, d.contaDebitoId, k.caixaId);
+      mudanca.contaDebitoId = d.contaDebitoId;
+    }
+    if (Object.keys(mudanca).length) await tx.update(cartao).set(mudanca).where(eq(cartao.id, cartaoId));
   });
 }
 

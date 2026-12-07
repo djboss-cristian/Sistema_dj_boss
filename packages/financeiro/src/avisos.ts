@@ -9,6 +9,8 @@ import { avisoEnviado, inscricaoPush } from '@djboss/db/schema';
 import { executarComo, exigir, type Acesso } from '@djboss/core';
 import { avisosDeConsentimento } from './conexoes';
 import { nomeDoEscopo, type Escopo } from './escopo';
+import { listarCartoes } from './cadastros';
+import { resumoFaturaAberta } from './lancamentos';
 import { somarDias } from './regras';
 import { resumoDoPainel, type ItemAPagar } from './visoes';
 
@@ -70,6 +72,17 @@ export async function avisosDoDia(db: Db, acesso: Acesso, hoje: string): Promise
           ? `${c.nome}: a busca de movimentos está pausada. Renove em Bancos.`
           : `${c.nome}: renove em Bancos para a busca não parar (${dm(c.expiraEm)}).`,
       url: '/financeiro/bancos',
+    });
+  }
+  // Limite do cartão: um aviso por cartão e dia, quando o usado chega ao percentual combinado.
+  for (const k of await listarCartoes(db, acesso)) {
+    const res = await resumoFaturaAberta(db, acesso, k.id, hoje);
+    if (!res.alerta || res.limiteCentavos == null) continue;
+    r.push({
+      chave: `${hoje}:limite_cartao:${k.id}`,
+      titulo: `${k.apelido}: ${res.usadoPct}% do limite`,
+      corpo: `${reais(res.usadoCentavos)} de ${reais(res.limiteCentavos)} usados (${res.usadoPct}%).`,
+      url: '/financeiro/cartoes',
     });
   }
   return r;

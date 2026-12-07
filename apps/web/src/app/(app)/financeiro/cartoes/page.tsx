@@ -10,6 +10,7 @@ import {
   listarContas,
   listarLancamentos,
   NOMES_FORMA,
+  resumoFaturaAberta,
   tiposDoEscopo,
 } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
@@ -35,8 +36,9 @@ export default async function PaginaCartoes() {
   ]);
   const doEscopo = new Set(caixas.filter((c) => tiposDoEscopo(escopo).includes(c.tipo)).map((c) => c.id));
   const cartoes = todosCartoes.filter((c) => doEscopo.has(c.caixaId));
-  const [faturas, despesas] = await Promise.all([
+  const [faturas, resumos, despesas] = await Promise.all([
     Promise.all(cartoes.map((c) => faturasDoCartao(db(), acesso, c.id))),
+    Promise.all(cartoes.map((c) => resumoFaturaAberta(db(), acesso, c.id, hoje))),
     cartoes.length ? listarLancamentos(db(), acesso, { escopo, tipo: 'despesa' }) : Promise.resolve([]),
   ]);
   // Compras agrupadas dentro de cada fatura (a fatura em si nunca é despesa).
@@ -66,6 +68,9 @@ export default async function PaginaCartoes() {
       <div className="grid gap-6">
         {cartoes.map((c, i) => {
           const lista = faturas[i]!;
+          const r = resumos[i]!;
+          const pct = r.usadoPct ?? 0;
+          const corBarra = r.alerta ? (pct >= 100 ? 'bg-vermelho' : 'bg-amarelo') : 'bg-verde';
           const caixa = caixas.find((x) => x.id === c.caixaId);
           const contasDoCaixa = contas.filter((x) => x.caixaId === c.caixaId);
           return (
@@ -76,6 +81,41 @@ export default async function PaginaCartoes() {
               <p className="text-sm text-texto-suave">
                 {c.bandeira} · final {c.ultimosDigitos} · {caixa?.nome} · fecha dia {c.diaFechamento}, vence dia {c.diaVencimento}
               </p>
+
+              <div className="mt-3 rounded-lg border border-borda p-3">
+                <p className="text-sm font-semibold text-texto-suave">Fatura aberta agora</p>
+                <p className="text-2xl font-bold">
+                  <Valor centavos={r.totalCentavos} />
+                </p>
+                <p className="text-sm text-texto-suave">
+                  Shows: <Valor centavos={r.deShowsCentavos} /> · Geral: <Valor centavos={r.geralCentavos} />
+                </p>
+                {r.limiteCentavos != null ? (
+                  <>
+                    <div
+                      className="mt-2 h-2 overflow-hidden rounded-full bg-superficie-2"
+                      role="progressbar"
+                      aria-valuenow={Math.min(100, pct)}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label={`${pct}% do limite de ${c.apelido}`}
+                    >
+                      <div className={`h-full ${corBarra}`} style={{ width: `${Math.min(100, pct)}%` }} />
+                    </div>
+                    <p className={`mt-1 text-sm ${r.alerta ? 'font-semibold text-vermelho' : 'text-texto-suave'}`}>
+                      {r.alerta ? `Atenção: ${pct}% do limite usado. ` : `${pct}% do limite usado. `}
+                      <Valor centavos={r.usadoCentavos} /> de <Valor centavos={r.limiteCentavos} /> (com parcelas futuras).
+                    </p>
+                  </>
+                ) : (
+                  <p className="ajuda mt-1">
+                    Sem limite definido.{' '}
+                    <Link href="/financeiro/cadastros" className="underline">
+                      Definir limite
+                    </Link>
+                  </p>
+                )}
+              </div>
 
               {lista.length === 0 ? (
                 <p className="mt-3 text-texto-suave">Nenhuma compra lançada neste cartão.</p>
