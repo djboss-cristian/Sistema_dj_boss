@@ -22,6 +22,7 @@ import {
   CATEGORIA_EQUIPE_DO_SHOW,
   criarLancamento,
   garantirSubcategoriaDaFuncao,
+  hojeEmSaoPaulo,
   lerConfiguracao,
   mesDe,
   somarDias,
@@ -538,6 +539,75 @@ export async function cancelarEvento(db: Db, a: Acesso, id: string, motivo: stri
 // ---------------------------------------------------------------------------
 // Parcelas do cachê (venda a prazo)
 // ---------------------------------------------------------------------------
+
+/** Dias de reserva que o show duplicado ganha, contados a partir de hoje (São Paulo). */
+const DIAS_DE_RESERVA_NA_COPIA = 7;
+
+/**
+ * Copia um show para uma nova data, pelo mesmo caminho de criarEvento (acesso, carteira do vendedor e auditoria).
+ * Vem: nome, local, cidade, contratante, valor total e ajuda de custo (para quem vê o cachê), comissão (só com
+ * Financeiro) e a equipe, sem despesas: o valor da equipe só vem com Financeiro (editar) e fica pendente.
+ * O show novo é reserva (amarelo) com prazo em 7 dias. Parcelas, ficha de produção, lançamentos, rateios,
+ * deslocamentos, observações e o código do System One não são copiados.
+ */
+export async function duplicarEvento(db: Db, a: Acesso, id: string, novaData: string): Promise<string> {
+  exigir(a, 'eventos', 'editar');
+  const origem = await carregarVisivel(db, a, id);
+  const dataNova = validar(z.object({ novaData: data('Informe a data do novo show.') }), { novaData: novaData?.trim() }).novaData;
+  const comCache = veCache(a, origem);
+  const copiaValores = tem(a, 'financeiro', 'editar');
+
+  // Fora da equipe copiada: pessoa na lixeira e usuário desligado.
+  const equipe = (
+    await db
+      .select({
+        usuarioId: eventoEquipe.usuarioId,
+        pessoaId: eventoEquipe.pessoaId,
+        nome: eventoEquipe.nome,
+        funcao: eventoEquipe.funcao,
+        valorCentavos: eventoEquipe.valorCentavos,
+        usuarioAtivo: usuario.ativo,
+        pessoaApagadaEm: pessoa.apagadoEm,
+      })
+      .from(eventoEquipe)
+      .leftJoin(usuario, eq(usuario.id, eventoEquipe.usuarioId))
+      .leftJoin(pessoa, eq(pessoa.id, eventoEquipe.pessoaId))
+      .where(eq(eventoEquipe.eventoId, id))
+      .orderBy(asc(eventoEquipe.criadoEm), asc(eventoEquipe.id))
+  ).filter((m) => (m.usuarioId ? m.usuarioAtivo === true : m.pessoaId ? m.pessoaApagadaEm == null : true));
+
+  return executarComo(db, a.usuarioId, async (tx) => {
+    const novoId = await criarEvento(tx, a, {
+      nome: origem.nome,
+      data: dataNova,
+      inicio: origem.inicio,
+      fim: origem.fim,
+      cidade: origem.cidade,
+      uf: origem.uf,
+      local: origem.local,
+      clienteId: comCache ? origem.clienteId : null,
+      contratante: origem.contratante,
+      ...(comCache && origem.cacheCentavos != null && { cacheCentavos: origem.cacheCentavos, ajudaCustoCentavos: origem.ajudaCustoCentavos }),
+      ...(veFinanceiroDoShow(a) && { comissaoBp: origem.comissaoBp }),
+      status: 'amarelo',
+      prazoReserva: somarDias(hojeEmSaoPaulo(), DIAS_DE_RESERVA_NA_COPIA),
+      vendedorId: origem.vendedorId,
+    });
+    if (equipe.length) {
+      await tx.insert(eventoEquipe).values(
+        equipe.map((m) => ({
+          eventoId: novoId,
+          usuarioId: m.usuarioId,
+          pessoaId: m.pessoaId,
+          nome: m.nome,
+          funcao: m.funcao,
+          valorCentavos: copiaValores ? m.valorCentavos : null,
+        })),
+      );
+    }
+    return novoId;
+  });
+}
 
 export interface ParcelaDoShow {
   vencimento: string;

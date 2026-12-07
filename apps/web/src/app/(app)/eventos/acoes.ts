@@ -9,6 +9,7 @@ import {
   cancelarEvento,
   criarEvento,
   definirParcelas,
+  duplicarEvento,
   editarEvento,
   lancarValorDaEquipe,
   removerDeslocamento,
@@ -68,6 +69,17 @@ export async function criarEventoAcao(_: Resultado, f: FormData): Promise<Result
   let id = '';
   const r = await rodar(async () => {
     id = await criarEvento(db(), await obterAcesso(), dadosDoEvento(f) as Parameters<typeof criarEvento>[2]);
+    revalidar();
+  });
+  if (r.erro) return r;
+  redirect(`/eventos/${id}`);
+}
+
+/** Copia o show para uma nova data e abre a cópia. */
+export async function duplicarEventoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  let id = '';
+  const r = await rodar(async () => {
+    id = await duplicarEvento(db(), await obterAcesso(), texto(f, 'id'), texto(f, 'novaData'));
     revalidar();
   });
   if (r.erro) return r;

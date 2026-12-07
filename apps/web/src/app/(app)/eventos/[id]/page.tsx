@@ -32,6 +32,7 @@ import {
   adicionarEquipeAcao,
   cancelarEventoAcao,
   definirParcelasAcao,
+  duplicarEventoAcao,
   editarEventoAcao,
   lancarValorDaEquipeAcao,
   removerDeslocamentoAcao,
@@ -491,6 +492,18 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                   Mudar a data do show move a competência e a quarta do repasse do cachê, da ajuda de custo e da comissão que ainda não foram recebidos. Parcelas mantêm o próprio vencimento.
                 </p>
                 <CamposEvento e={e} mostrarCache={verCache} mostrarComissao={e.financeiro != null} vendedores={veTodosOsShows(acesso) ? pessoas : undefined} clientes={clientes} hoje={hoje} />
+              </Formulario>
+            </details>
+
+            <details className="painel">
+              <summary className="cursor-pointer text-lg font-bold">Duplicar show</summary>
+              <p className="ajuda mt-2">
+                Cria uma reserva (amarelo) com os mesmos dados, o valor e a equipe, com prazo de 7 dias. Parcelas, ficha de produção e lançamentos não vêm.
+                {lancaFinanceiro ? ' O valor da equipe fica pendente para lançar.' : ' O valor da equipe é combinado pelo financeiro.'}
+              </p>
+              <Formulario acao={duplicarEventoAcao} rotulo="Duplicar" rotuloEnviando="Duplicando…" limparAoSalvar={false} className="mt-3 grid gap-4">
+                <input type="hidden" name="id" value={e.id} />
+                <Campo rotulo="Data do novo show" nome="novaData" type="date" required />
               </Formulario>
             </details>
 
