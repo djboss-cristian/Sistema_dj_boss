@@ -1,8 +1,6 @@
-/** Barra "pronto para o show": amarela abaixo de 100%, verde em 100%. O texto também diz o estado (cor não é o único sinal). */
-export function textoDoProgresso(p: { pct: number; faltam: number }): string {
-  return p.pct >= 100 ? '100% · Pronto' : `${p.pct}% · faltam ${p.faltam}`;
-}
+import { textoDoProgresso } from './resumo';
 
+/** Barra "pronto para o show": amarela abaixo de 100%, verde em 100%. O texto também diz o estado (cor não é o único sinal). */
 export function BarraProgresso({ progresso, grande = false }: { progresso: { pct: number; faltam: number }; grande?: boolean }) {
   const pronto = progresso.pct >= 100;
   return (

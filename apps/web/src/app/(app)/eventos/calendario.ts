@@ -41,7 +41,7 @@ export function periodo(vista: Exclude<Vista, 'cascata'>, ancora: string) {
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
 /** "2026-12" vira "Dezembro de 2026". */
-const tituloDoMes = (mes: string) => {
+export const tituloDoMes = (mes: string) => {
   const nome = MESES[Number(mes.slice(5, 7)) - 1] ?? '';
   return `${nome.charAt(0).toUpperCase()}${nome.slice(1)} de ${mes.slice(0, 4)}`;
 };

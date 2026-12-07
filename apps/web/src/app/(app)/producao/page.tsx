@@ -6,9 +6,10 @@ import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
 import { dataBR } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
-import { agruparPorMes } from '../eventos/calendario';
+import { agruparPorMes, tituloDoMes } from '../eventos/calendario';
 import { SeloEvento } from '../eventos/componentes';
 import { BarraProgresso } from './barra-progresso';
+import { mesValido, plural, resumosPorMes } from './resumo';
 
 export const metadata: Metadata = { title: 'Produção' };
 
@@ -55,26 +56,17 @@ function Cartao({ c }: { c: CartaoDoQuadro }) {
   );
 }
 
-const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
-
-/** "Dezembro de 2026 · 4 shows · 1 pronto". Pronto = barra em 100%. */
-function resumoDoMes(titulo: string, itens: CartaoDoQuadro[]) {
-  const prontos = itens.filter((c) => c.progresso.pct >= 100).length;
-  return `${titulo} · ${plural(itens.length, 'show', 'shows')} · ${plural(prontos, 'pronto', 'prontos')}`;
-}
-
-export default async function PaginaProducao({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
+export default async function PaginaProducao({ searchParams }: { searchParams: Promise<{ mes?: string | string[] }> }) {
   const acesso = await exigirModulo('producao');
   const todos = await listarQuadro(db(), acesso, hojeEmSaoPaulo());
-  const pedido = (await searchParams).mes;
-  const mesesDoQuadro = agruparPorMes(todos);
-  const mes = pedido && /^\d{4}-\d{2}$/.test(pedido) ? pedido : undefined;
+  const mes = mesValido((await searchParams).mes);
+  const resumos = resumosPorMes(todos);
   const cartoes = mes ? todos.filter((c) => c.data.startsWith(mes)) : todos;
 
   return (
     <>
       <CabecalhoPagina titulo="Produção" ajuda="A ficha de cada show daqui para a frente. Abra um cartão para preencher contatos, transporte, hospedagem e checklists." />
-      {cartoes.length === 0 ? (
+      {todos.length === 0 ? (
         <div className="painel py-10 text-center">
           <p className="text-lg font-semibold">Nenhum show pela frente para acompanhar.</p>
           <p className="ajuda mt-1">Quando um show entrar na agenda, a ficha dele aparece aqui.</p>
@@ -88,7 +80,7 @@ export default async function PaginaProducao({ searchParams }: { searchParams: P
           <Link href="/producao" aria-current={mes ? undefined : 'page'} className={mes ? 'botao-secundario' : 'botao-principal'}>
             Todos
           </Link>
-          {mesesDoQuadro.map((m) => (
+          {resumos.map((m) => (
             <Link
               key={m.mes}
               href={`/producao?mes=${m.mes}`}
@@ -99,6 +91,22 @@ export default async function PaginaProducao({ searchParams }: { searchParams: P
             </Link>
           ))}
         </nav>
+        {cartoes.length === 0 ? (
+          <div className="painel py-8 text-center">
+            <p className="text-lg font-semibold">Nenhum show em {tituloDoMes(mes!)}.</p>
+            <Link href="/producao" className="botao-secundario mt-4">
+              Ver todos os meses
+            </Link>
+          </div>
+        ) : (
+        <>
+        <ul className="mb-4 grid gap-1 text-sm font-semibold text-texto-suave" aria-label="Resumo por mês">
+          {resumos
+            .filter((r) => !mes || r.mes === mes)
+            .map((r) => (
+              <li key={r.mes}>{r.texto}</li>
+            ))}
+        </ul>
         <div className="grid items-start gap-4 lg:grid-cols-3">
           {COLUNAS.map((col) => {
             const lista = cartoes.filter((c) => c.statusFicha === col.status);
@@ -114,7 +122,7 @@ export default async function PaginaProducao({ searchParams }: { searchParams: P
                   <div className="grid gap-4">
                     {agruparPorMes(lista).map((g) => (
                       <div key={g.mes}>
-                        <h3 className="mb-2 text-sm font-semibold text-texto-suave">{resumoDoMes(g.titulo, g.itens)}</h3>
+                        <h3 className="mb-2 text-sm font-semibold text-texto-suave">{g.titulo} · {plural(g.itens.length, 'show', 'shows')}</h3>
                         <ul className="grid gap-3">
                           {g.itens.map((c) => (
                             <Cartao key={c.eventoId} c={c} />
@@ -128,6 +136,8 @@ export default async function PaginaProducao({ searchParams }: { searchParams: P
             );
           })}
         </div>
+        </>
+        )}
         </>
       )}
     </>
