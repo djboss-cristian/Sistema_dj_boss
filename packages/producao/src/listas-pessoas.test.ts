@@ -2,7 +2,6 @@ import { inflateRawSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { pessoa } from '@djboss/db/schema';
-import { mensagemDeErro } from '@djboss/db/teste';
 import { criarPessoa } from '@djboss/core';
 import { adicionarEquipe, criarEvento } from '@djboss/eventos';
 import { montarCenario, SHOW_VERDE } from '../../eventos/src/teste-apoio';
@@ -81,12 +80,38 @@ describe('voos e quartos com pessoas cadastradas', () => {
     expect(xml).toContain('529.982.247-25');
   });
 
-  it('quem não edita a Produção recebe o CPF mascarado', async () => {
-    const xml = await xmlDoDocx(c.dono);
-    expect(xml).toContain('529.982.247-25');
+  it('só Financeiro: o .docx leva o nome, mas nem CPF nem nascimento', async () => {
+    const xml = await xmlDoDocx(c.financeiro);
+    expect(xml).toContain('Artista Exemplo da Silva');
+    expect(xml).not.toContain('529.982.247-25');
+    expect(xml).not.toContain('***.982.247-**');
+    expect(xml).not.toContain('15/04/1990');
+    const f = await abrirFicha(c.db, c.financeiro, show);
+    expect(await dadosDasPessoas(c.db, c.vendedor, f)).toEqual({ [pessoaId]: { nome: 'Artista Exemplo da Silva', cpf: null, nascimento: null } });
+  });
+
+  it('Produção só para ver recebe o CPF mascarado; administrador recebe inteiro', async () => {
     const f = await abrirFicha(c.db, c.dono, show);
-    const dados = await dadosDasPessoas(c.db, c.vendedor, f);
-    expect(dados[pessoaId]?.cpf).toBe('***.982.247-**');
+    expect((await dadosDasPessoas(c.db, c.dono, f))[pessoaId]?.cpf).toBe('529.982.247-25');
+    const leitor = { ...c.producao, niveis: { ...c.producao.niveis, producao: 'ver' as const } };
+    expect((await dadosDasPessoas(c.db, leitor as typeof c.producao, f))[pessoaId]?.cpf).toBe('***.982.247-**');
+  });
+
+  it('pessoa apagada de vez: a seção salva de novo, com o nome guardado e sem pessoaId', async () => {
+    const id = await criarPessoa(c.db, c.dono, { nomeCompleto: 'Pessoa Purgada Exemplo' });
+    await salvarSecao(c.db, c.producao, show, 'transporte', { campos: { voos: { valor: [{ nome: 'Pessoa Purgada Exemplo', origem: 'GRU', pessoaId: id }] } } });
+    await c.db.delete(pessoa).where(eq(pessoa.id, id));
+    await salvarSecao(c.db, c.producao, show, 'transporte', {
+      campos: { voos: { valor: [{ nome: 'Pessoa Purgada Exemplo', origem: 'GRU', pessoaId: id }] } },
+    });
+    await salvarSecao(c.db, c.producao, show, 'hospedagem', {
+      campos: { quartos_lista: { valor: [{ tipo: 'duplo', hospedes: [{ nome: 'Pessoa Purgada Exemplo', pessoaId: id }] }] } },
+    });
+    const f = await abrirFicha(c.db, c.producao, show);
+    const voos = f.secoes.find((s) => s.tipo === 'transporte')!.campos.find((x) => x.chave === 'voos')!.valor!;
+    expect(JSON.parse(voos)).toEqual([{ nome: 'Pessoa Purgada Exemplo', origem: 'GRU', voo: '', codigo: '', cartao: '' }]);
+    const quartos = f.secoes.find((s) => s.tipo === 'hospedagem')!.campos.find((x) => x.chave === 'quartos_lista')!.valor!;
+    expect(JSON.parse(quartos)).toEqual([{ tipo: 'duplo', vagas: 2, hospedes: [{ nome: 'Pessoa Purgada Exemplo' }] }]);
   });
 
   it('o PDF do grupo usa o nome da pessoa, mas nunca o CPF nem o nascimento', async () => {
@@ -108,13 +133,6 @@ describe('voos e quartos com pessoas cadastradas', () => {
     expect(xml).not.toContain('Roadie Apagado Exemplo');
     expect(xml).not.toContain('111.444.777-35');
     expect(xml).not.toContain('***.444.777-**');
-  });
-
-  it('recusa pessoa que não existe', async () => {
-    const msg = await mensagemDeErro(
-      salvarSecao(c.db, c.producao, show, 'transporte', { campos: { voos: { valor: [{ nome: 'X', pessoaId: '3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f' }] } } }),
-    );
-    expect(msg).toMatch(/pessoa não encontrada/i);
   });
 
   it('o seletor oferece a equipe do show primeiro, depois as outras pessoas, sem CPF', async () => {

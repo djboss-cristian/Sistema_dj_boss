@@ -61,7 +61,7 @@ function SeletorDePessoa({
   const outras = opcoes.filter((o) => o.grupo === 'outras');
   const chave = (o: OpcaoPessoa) => o.pessoaId ?? `n:${o.nome}`;
   function escolher(v: string) {
-    if (v === NOME_LIVRE) return aoMudar({ nome: valor === NOME_LIVRE ? item.nome : '' });
+    if (v === NOME_LIVRE) return aoMudar({ nome: item.nome });
     if (foraDaLista && v === item.pessoaId) return aoMudar(item);
     const o = opcoes.find((x) => chave(x) === v);
     if (o) aoMudar(o.pessoaId ? { pessoaId: o.pessoaId, nome: o.nome } : { nome: o.nome });

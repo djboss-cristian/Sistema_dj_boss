@@ -443,17 +443,29 @@ function valorDoCampo(def: DefinicaoCampo, bruto: unknown): string | null {
   }
 }
 
-/** Pessoas ligadas a voos e quartos: ids de pessoas que não existem são recusados (as da lixeira continuam valendo). */
+/**
+ * Pessoas ligadas a voos e quartos. Id que ainda existe (inclusive na lixeira) segue valendo.
+ * Id que não existe mais (apagada de vez) vira só o nome guardado, sem erro.
+ */
 async function conferirPessoas(db: Db, defs: DefinicaoCampo[], novos: { chave: string; valor: string | null }[]): Promise<void> {
   const ids = new Set<string>();
+  const tipoDe = (chave: string) => defs.find((d) => d.chave === chave)?.tipo;
   for (const n of novos) {
-    const tipo = defs.find((d) => d.chave === n.chave)?.tipo;
-    if (tipo === 'lista_voos') lerVoos(n.valor).forEach((v) => v.pessoaId && ids.add(v.pessoaId));
-    if (tipo === 'lista_quartos') lerQuartos(n.valor).forEach((q) => q.hospedes.forEach((h) => h.pessoaId && ids.add(h.pessoaId)));
+    if (tipoDe(n.chave) === 'lista_voos') lerVoos(n.valor).forEach((v) => v.pessoaId && ids.add(v.pessoaId));
+    if (tipoDe(n.chave) === 'lista_quartos') lerQuartos(n.valor).forEach((q) => q.hospedes.forEach((h) => h.pessoaId && ids.add(h.pessoaId)));
   }
   if (!ids.size) return;
-  const achadas = await db.select({ id: pessoa.id }).from(pessoa).where(inArray(pessoa.id, [...ids]));
-  if (achadas.length !== ids.size) throw new Error('Pessoa não encontrada. Escolha de novo na lista.');
+  const achadas = new Set((await db.select({ id: pessoa.id }).from(pessoa).where(inArray(pessoa.id, [...ids]))).map((x) => x.id));
+  if (achadas.size === ids.size) return;
+  const semId = <T extends { pessoaId?: string }>(x: T): T => {
+    if (!x.pessoaId || achadas.has(x.pessoaId)) return x;
+    const { pessoaId: _, ...resto } = x;
+    return resto as T;
+  };
+  for (const n of novos) {
+    if (tipoDe(n.chave) === 'lista_voos') n.valor = JSON.stringify(lerVoos(n.valor).map(semId));
+    if (tipoDe(n.chave) === 'lista_quartos') n.valor = JSON.stringify(lerQuartos(n.valor).map((q) => ({ ...q, hospedes: q.hospedes.map(semId) })));
+  }
 }
 
 export interface DadosSecao {
@@ -835,8 +847,9 @@ export async function minutaDoShow(db: Db, a: Acesso, eventoId: string): Promise
 // Pessoas cadastradas nos voos e nos quartos
 // ---------------------------------------------------------------------------
 
-/** Administrador e Produção (editar) veem o CPF inteiro; os demais, mascarado. */
+/** Mesma regra das telas de pessoas: administrador e Produção (editar) veem o CPF inteiro; Produção (ver), mascarado; os demais, nada. */
 const veCpfInteiro = (a: Acesso) => ehAdministrador(a) || tem(a, 'producao', 'editar');
+const veDadosDePessoa = (a: Acesso) => ehAdministrador(a) || tem(a, 'producao', 'ver');
 
 /**
  * Dados atuais das pessoas citadas nos voos e nos quartos da ficha, na hora de gerar o documento.
@@ -857,10 +870,11 @@ export async function dadosDasPessoas(db: Db, a: Acesso, f: FichaCompleta): Prom
     .from(pessoa)
     .where(and(inArray(pessoa.id, [...ids]), isNull(pessoa.apagadoEm)));
   const inteiro = veCpfInteiro(a);
+  const ver = veDadosDePessoa(a);
   return Object.fromEntries(
     linhas.map((l) => [
       l.id,
-      { nome: l.nome, cpf: l.cpf ? (inteiro ? formatarCpf(l.cpf) : mascararCpf(l.cpf)) : null, nascimento: inteiro ? l.nascimento : null },
+      { nome: l.nome, cpf: l.cpf && ver ? (inteiro ? formatarCpf(l.cpf) : mascararCpf(l.cpf)) : null, nascimento: ver ? l.nascimento : null },
     ]),
   );
 }
