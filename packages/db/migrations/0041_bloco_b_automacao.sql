@@ -118,5 +118,15 @@ CREATE INDEX "lancamento_cupom" ON "lancamento" USING btree ("cupom_id") WHERE "
 --> statement-breakpoint
 CREATE INDEX "lancamento_adiantamento_idx" ON "lancamento" USING btree ("adiantamento_id") WHERE "lancamento"."adiantamento_id" is not null;
 --> statement-breakpoint
+CREATE INDEX "juncao_transacao" ON "juncao" USING btree ("transacao_id") WHERE "juncao"."transacao_id" is not null;
+--> statement-breakpoint
+CREATE INDEX "juncao_cupom" ON "juncao" USING btree ("cupom_id") WHERE "juncao"."cupom_id" is not null;
+--> statement-breakpoint
+CREATE TRIGGER auditar_cupom AFTER INSERT OR UPDATE OR DELETE ON cupom FOR EACH ROW EXECUTE FUNCTION auditar();
+--> statement-breakpoint
+CREATE TRIGGER auditar_juncao AFTER INSERT OR UPDATE OR DELETE ON juncao FOR EACH ROW EXECUTE FUNCTION auditar();
+--> statement-breakpoint
+CREATE TRIGGER auditar_adiantamento AFTER INSERT OR UPDATE OR DELETE ON adiantamento FOR EACH ROW EXECUTE FUNCTION auditar();
+--> statement-breakpoint
 -- RLS em todas as tabelas (a API pública do Supabase não lê nem grava nada).
 DO $$ DECLARE t record; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t.tablename); END LOOP; END $$;

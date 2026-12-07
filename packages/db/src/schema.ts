@@ -1460,7 +1460,10 @@ export const juncao = pgTable(
     desfeitaEm: timestamp('desfeita_em', { withTimezone: true }),
     desfeitaPor: uuid('desfeita_por').references(() => usuario.id),
   },
-  (t) => [check('juncao_tipo', sql`${t.tipo} in ('transacao', 'pix_cache', 'cupom')`)],
+  (t) => [
+    index('juncao_transacao').on(t.transacaoId).where(sql`${t.transacaoId} is not null`),
+    index('juncao_cupom').on(t.cupomId).where(sql`${t.cupomId} is not null`),
+    check('juncao_tipo', sql`${t.tipo} in ('transacao', 'pix_cache', 'cupom')`)],
 );
 
 // ---------------------------------------------------------------------------
