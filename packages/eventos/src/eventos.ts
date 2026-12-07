@@ -1,9 +1,32 @@
 import { and, asc, eq, exists, gte, ilike, inArray, isNotNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { vivo, type Db } from '@djboss/db';
-import { caixa, categoria, deslocamento, evento, eventoEquipe, eventoParcela, lancamento, subcategoria, usuario } from '@djboss/db/schema';
+import {
+  caixa,
+  categoria,
+  deslocamento,
+  evento,
+  eventoEquipe,
+  eventoParcela,
+  funcao,
+  lancamento,
+  lancamentoRateio,
+  pessoa,
+  subcategoria,
+  usuario,
+} from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, exigir, tem, type Acesso } from '@djboss/core';
-import { acharCategoriaPadrao, CATEGORIA_AJUDA_DE_CUSTO, lerConfiguracao, mesDe, somarDias, validar } from '@djboss/financeiro';
+import {
+  acharCategoriaPadrao,
+  CATEGORIA_AJUDA_DE_CUSTO,
+  CATEGORIA_EQUIPE_DO_SHOW,
+  criarLancamento,
+  garantirSubcategoriaDaFuncao,
+  lerConfiguracao,
+  mesDe,
+  somarDias,
+  validar,
+} from '@djboss/financeiro';
 import {
   alertasDoDia,
   cacheArtistico,
@@ -646,14 +669,101 @@ export async function inserirEventoDeVenda(
 
 const esquemaEquipe = z.object({
   usuarioId: vazioParaNulo(z.uuid()),
+  pessoaId: vazioParaNulo(z.uuid()),
   nome: texto,
   funcao: z.string().trim().min(1, 'Informe a função.'),
+  /** Valor combinado com a pessoa. Vira despesa prevista do show para quem edita o Financeiro. */
+  valorCentavos: z.number('Valor inválido.').int('Valor inválido.').positive('Informe um valor maior que zero.').nullish(),
 });
 
+export const JA_PAGO_EQUIPE = 'Essa pessoa já foi paga. Cancele o pagamento antes.';
+const MOTIVO_SAIU_DA_EQUIPE = 'Pessoa removida da equipe do show.';
+
+/** Nome exibido: usuário do sistema, pessoa cadastrada (mesmo na lixeira) ou o nome livre. */
+const nomeDaEquipe = (r: { nomeUsuario: string | null; nomeArtistico: string | null; nomeCompleto: string | null; nomeLivre: string | null }) =>
+  r.nomeUsuario ?? r.nomeArtistico ?? r.nomeCompleto ?? r.nomeLivre ?? 'Pessoa removida';
+
+async function linhasDaEquipe(db: Db, eventoId: string) {
+  return db
+    .select({
+      id: eventoEquipe.id,
+      usuarioId: eventoEquipe.usuarioId,
+      pessoaId: eventoEquipe.pessoaId,
+      nomeLivre: eventoEquipe.nome,
+      nomeUsuario: usuario.nome,
+      nomeArtistico: pessoa.nomeArtistico,
+      nomeCompleto: pessoa.nomeCompleto,
+      funcao: eventoEquipe.funcao,
+      valorCentavos: eventoEquipe.valorCentavos,
+      lancamentoId: eventoEquipe.lancamentoId,
+      statusLancamento: lancamento.status,
+      valorLancamento: lancamento.valorCentavos,
+      lancamentoApagadoEm: lancamento.apagadoEm,
+    })
+    .from(eventoEquipe)
+    .leftJoin(usuario, eq(usuario.id, eventoEquipe.usuarioId))
+    .leftJoin(pessoa, eq(pessoa.id, eventoEquipe.pessoaId))
+    .leftJoin(lancamento, eq(lancamento.id, eventoEquipe.lancamentoId))
+    .where(eq(eventoEquipe.eventoId, eventoId))
+    .orderBy(asc(eventoEquipe.criadoEm), asc(eventoEquipe.id));
+}
+
+/**
+ * Lança a despesa prevista da equipe pelo caminho normal do financeiro (lixeira, rateio e auditoria valem):
+ * caixa PJ, show ligado, pix, vencimento na data do show. Categoria "Equipe"; a subcategoria é a função
+ * cadastrada (criada se faltar) ou "Equipe do show". Roda na transação de quem chama; quem chama confere o Financeiro.
+ */
+async function lancarDespesaDaEquipe(
+  tx: Db,
+  a: Acesso,
+  e: Evento,
+  linha: { id: string; nome: string; funcao: string; pessoaId: string | null },
+  valorCentavos: number,
+): Promise<string> {
+  const [cadastrada] = await tx
+    .select({ nome: funcao.nome })
+    .from(funcao)
+    .where(sql`lower(${funcao.nome}) = lower(${linha.funcao})`);
+  const subcategoriaId =
+    (cadastrada && (await garantirSubcategoriaDaFuncao(tx, a, cadastrada.nome))) ||
+    (await garantirSubcategoriaDaFuncao(tx, a, CATEGORIA_EQUIPE_DO_SHOW.subcategoria));
+  if (!subcategoriaId) throw new Error('A categoria Equipe está desativada no Financeiro. Reative-a para lançar o valor.');
+  const [sub] = await tx.select({ categoriaId: subcategoria.categoriaId }).from(subcategoria).where(eq(subcategoria.id, subcategoriaId));
+  const [pj] = await tx
+    .select({ id: caixa.id })
+    .from(caixa)
+    .where(and(eq(caixa.tipo, 'operacional_pj'), eq(caixa.ativo, true)));
+  if (!pj) throw new Error('Cadastre o caixa Operacional PJ no Financeiro antes de lançar o valor da equipe.');
+  const [p] = linha.pessoaId ? await tx.select({ pix: pessoa.pix }).from(pessoa).where(eq(pessoa.id, linha.pessoaId)) : [];
+  const { ids } = await criarLancamento(tx, a, {
+    tipo: 'despesa',
+    tipoDespesa: 'por_evento',
+    descricao: `Equipe: ${linha.nome} (${linha.funcao})`,
+    categoriaId: sub!.categoriaId,
+    subcategoriaId,
+    valorCentavos,
+    vencimento: e.data,
+    caixaId: pj.id,
+    formaPagamento: 'pix',
+    eventoId: e.id,
+    ...(p?.pix ? { observacoes: `Pix: ${p.pix}` } : {}),
+  });
+  await tx.update(eventoEquipe).set({ valorCentavos, lancamentoId: ids[0]! }).where(eq(eventoEquipe.id, linha.id));
+  return ids[0]!;
+}
+
+/**
+ * Escala alguém no show: usuário do sistema, pessoa cadastrada ou nome livre (um dos três).
+ * Com valor e Financeiro (editar), cria a despesa prevista ligada. Sem Financeiro, grava só a equipe:
+ * o valor fica pendente para o administrador lançar.
+ */
 export async function adicionarEquipe(db: Db, a: Acesso, eventoId: string, dados: z.input<typeof esquemaEquipe>): Promise<string> {
-  await exigirEdicao(db, a, eventoId);
+  const e = await exigirEdicao(db, a, eventoId);
   const d = validar(esquemaEquipe, dados);
-  if (!d.usuarioId === !d.nome) throw new Error('Escolha uma pessoa do sistema ou digite um nome (um dos dois).');
+  if ([d.usuarioId, d.pessoaId, d.nome].filter(Boolean).length !== 1) {
+    throw new Error('Escolha uma pessoa do sistema, uma pessoa cadastrada ou digite um nome (um dos três).');
+  }
+  let nome = d.nome ?? '';
   if (d.usuarioId) {
     const [u] = await db.select().from(usuario).where(and(eq(usuario.id, d.usuarioId), eq(usuario.ativo, true)));
     if (!u) throw new Error('Pessoa não encontrada ou desligada.');
@@ -662,21 +772,205 @@ export async function adicionarEquipe(db: Db, a: Acesso, eventoId: string, dados
       .from(eventoEquipe)
       .where(and(eq(eventoEquipe.eventoId, eventoId), eq(eventoEquipe.usuarioId, d.usuarioId)));
     if (ja) throw new Error('Essa pessoa já está escalada neste show.');
+    nome = u.nome;
   }
+  if (d.pessoaId) {
+    const [p] = await db.select().from(pessoa).where(and(eq(pessoa.id, d.pessoaId), vivo(pessoa)));
+    if (!p) throw new Error('Pessoa não encontrada.');
+    const [ja] = await db
+      .select()
+      .from(eventoEquipe)
+      .where(and(eq(eventoEquipe.eventoId, eventoId), eq(eventoEquipe.pessoaId, d.pessoaId)));
+    if (ja) throw new Error('Essa pessoa já está escalada neste show.');
+    nome = p.nomeArtistico ?? p.nomeCompleto;
+  }
+  const valor = d.valorCentavos ?? null;
   return executarComo(db, a.usuarioId, async (tx) => {
     const [l] = await tx
       .insert(eventoEquipe)
-      .values({ eventoId, usuarioId: d.usuarioId ?? null, nome: d.usuarioId ? null : d.nome, funcao: d.funcao })
+      .values({
+        eventoId,
+        usuarioId: d.usuarioId ?? null,
+        pessoaId: d.pessoaId ?? null,
+        nome: d.usuarioId || d.pessoaId ? null : d.nome,
+        funcao: d.funcao,
+        valorCentavos: valor,
+      })
       .returning({ id: eventoEquipe.id });
+    if (valor != null && tem(a, 'financeiro', 'editar')) {
+      await lancarDespesaDaEquipe(tx, a, e, { id: l!.id, nome, funcao: d.funcao, pessoaId: d.pessoaId ?? null }, valor);
+    }
     return l!.id;
   });
 }
 
+/** Lança a despesa de quem está na equipe sem despesa (valor pendente, cancelada ou apagada). Só quem edita o Financeiro. */
+export async function lancarValorDaEquipe(db: Db, a: Acesso, equipeId: string, valorCentavos?: number | null): Promise<string> {
+  exigir(a, 'financeiro', 'editar');
+  const [r] = (await db.select({ eventoId: eventoEquipe.eventoId }).from(eventoEquipe).where(eq(eventoEquipe.id, equipeId)));
+  if (!r) throw new Error('Pessoa da equipe não encontrada.');
+  const e = await carregarVisivel(db, a, r.eventoId);
+  const linha = (await linhasDaEquipe(db, r.eventoId)).find((x) => x.id === equipeId)!;
+  if (linha.lancamentoId && !linha.lancamentoApagadoEm && linha.statusLancamento !== 'cancelado') {
+    throw new Error('Essa pessoa já tem a despesa lançada. Mude o valor no Financeiro.');
+  }
+  const valor = valorCentavos ?? linha.valorCentavos;
+  if (valor == null || !Number.isInteger(valor) || valor <= 0) throw new Error('Informe um valor maior que zero.');
+  return executarComo(db, a.usuarioId, (tx) =>
+    lancarDespesaDaEquipe(tx, a, e, { id: equipeId, nome: nomeDaEquipe(linha), funcao: linha.funcao, pessoaId: linha.pessoaId }, valor),
+  );
+}
+
+/**
+ * Tira alguém da equipe. A despesa ainda prevista é cancelada (mesmo por quem não tem Financeiro: ela só
+ * existia por causa da equipe). Já paga: recusa, para o pagamento não ficar solto.
+ */
 export async function removerEquipe(db: Db, a: Acesso, equipeId: string): Promise<void> {
   const [l] = await db.select().from(eventoEquipe).where(eq(eventoEquipe.id, equipeId));
   if (!l) throw new Error('Pessoa da equipe não encontrada.');
   await exigirEdicao(db, a, l.eventoId);
-  await executarComo(db, a.usuarioId, (tx) => tx.delete(eventoEquipe).where(eq(eventoEquipe.id, equipeId)));
+  await executarComo(db, a.usuarioId, async (tx) => {
+    if (l.lancamentoId) {
+      const [d] = await tx
+        .select()
+        .from(lancamento)
+        .where(and(eq(lancamento.id, l.lancamentoId), vivo(lancamento)));
+      if (d?.status === 'pago') throw new Error(JA_PAGO_EQUIPE);
+      if (d?.status === 'previsto') {
+        const cancelar = { status: 'cancelado' as const, motivoCancelamento: MOTIVO_SAIU_DA_EQUIPE, canceladoEm: new Date(), canceladoPor: a.usuarioId };
+        await tx.update(lancamento).set(cancelar).where(eq(lancamento.id, d.id));
+        // Os ajustes (juros, multa...) da despesa cancelada também saem, como no Financeiro.
+        await tx
+          .update(lancamento)
+          .set(cancelar)
+          .where(and(eq(lancamento.ajusteDeId, d.id), ne(lancamento.status, 'cancelado'), vivo(lancamento)));
+      }
+    }
+    await tx.delete(eventoEquipe).where(eq(eventoEquipe.id, equipeId));
+  });
+}
+
+export interface MembroDaEquipe {
+  /** Linha da equipe; null nas despesas lançadas direto no financeiro. */
+  id: string | null;
+  /** equipe: escalada no show; financeiro: despesa de Equipe do show sem ninguém da equipe ligado. */
+  origem: 'equipe' | 'financeiro';
+  usuarioId: string | null;
+  pessoaId: string | null;
+  nome: string;
+  funcao: string;
+  /** Só para quem vê o Financeiro do show. No rateio, a parte deste show. */
+  valorCentavos: number | null;
+  /** Previsto, pago, cancelado (da despesa) ou pendente (valor sem despesa). Só para quem vê o Financeiro. */
+  status: 'previsto' | 'pago' | 'cancelado' | 'pendente' | null;
+  lancamentoId: string | null;
+}
+
+/**
+ * Equipe do show: quem está escalado e, para quem vê o Financeiro, as despesas da categoria Equipe
+ * (Equipe do show e as subcategorias das funções) deste show sem equipe ligada, com a parte dele nas divididas.
+ * Fora: lixeira e canceladas.
+ */
+export async function equipeDoShow(db: Db, a: Acesso, eventoId: string): Promise<MembroDaEquipe[]> {
+  exigirAgenda(a);
+  await carregarVisivel(db, a, eventoId);
+  const verValores = veFinanceiroDoShow(a);
+  const linhas = (await linhasDaEquipe(db, eventoId)).map((r): MembroDaEquipe => {
+    const despesaViva = r.lancamentoId != null && r.lancamentoApagadoEm == null && r.statusLancamento != null;
+    return {
+      id: r.id,
+      origem: 'equipe',
+      usuarioId: r.usuarioId,
+      pessoaId: r.pessoaId,
+      nome: nomeDaEquipe(r),
+      funcao: r.funcao,
+      valorCentavos: verValores ? ((despesaViva ? r.valorLancamento : null) ?? r.valorCentavos) : null,
+      status: !verValores ? null : despesaViva ? r.statusLancamento : r.valorCentavos != null ? 'pendente' : null,
+      lancamentoId: verValores ? r.lancamentoId : null,
+    };
+  });
+  if (!verValores) return linhas;
+
+  const ref = CATEGORIA_EQUIPE_DO_SHOW;
+  const daEquipe = and(
+    eq(categoria.nome, ref.categoria),
+    eq(categoria.tipo, ref.tipo),
+    eq(categoria.escopo, ref.escopo),
+    eq(lancamento.tipo, 'despesa'),
+    sql`${lancamento.origemEvento} is null`,
+    ne(lancamento.status, 'cancelado'),
+    vivo(lancamento),
+    sql`not exists (select 1 from ${eventoEquipe} where ${eventoEquipe.lancamentoId} = ${lancamento.id})`,
+  );
+  const campos = {
+    lancamentoId: lancamento.id,
+    descricao: lancamento.descricao,
+    subcategoria: subcategoria.nome,
+    status: lancamento.status,
+  };
+  const diretos = await db
+    .select({ ...campos, valorCentavos: lancamento.valorCentavos })
+    .from(lancamento)
+    .innerJoin(categoria, eq(categoria.id, lancamento.categoriaId))
+    .leftJoin(subcategoria, eq(subcategoria.id, lancamento.subcategoriaId))
+    .where(
+      and(
+        eq(lancamento.eventoId, eventoId),
+        daEquipe,
+        sql`not exists (select 1 from ${lancamentoRateio} where ${lancamentoRateio.lancamentoId} = ${lancamento.id})`,
+      ),
+    )
+    .orderBy(asc(lancamento.vencimento), asc(lancamento.criadoEm));
+  // Despesa dividida entre shows (Task 17): entra a parte deste show, como em gastosDoShow.
+  const partes = await db
+    .select({ ...campos, valorCentavos: lancamentoRateio.valorCentavos })
+    .from(lancamentoRateio)
+    .innerJoin(lancamento, eq(lancamento.id, lancamentoRateio.lancamentoId))
+    .innerJoin(categoria, eq(categoria.id, lancamento.categoriaId))
+    .leftJoin(subcategoria, eq(subcategoria.id, lancamento.subcategoriaId))
+    .where(and(eq(lancamentoRateio.eventoId, eventoId), daEquipe))
+    .orderBy(asc(lancamento.vencimento), asc(lancamento.criadoEm));
+  const doFinanceiro = [...diretos, ...partes].map(
+    (l): MembroDaEquipe => ({
+      id: null,
+      origem: 'financeiro',
+      usuarioId: null,
+      pessoaId: null,
+      nome: l.descricao,
+      funcao: l.subcategoria ?? ref.categoria,
+      valorCentavos: l.valorCentavos,
+      status: l.status,
+      lancamentoId: l.lancamentoId,
+    }),
+  );
+  return [...linhas, ...doFinanceiro];
+}
+
+/** Opções do formulário da equipe: pessoas cadastradas (vivas) e funções, com o valor padrão para quem lança no Financeiro. */
+export async function opcoesDaEquipe(
+  db: Db,
+  a: Acesso,
+): Promise<{
+  pessoas: { id: string; nome: string; funcao: string | null }[];
+  funcoes: { nome: string; valorPadraoCentavos: number | null }[];
+}> {
+  exigir(a, 'eventos', 'editar');
+  const verValor = tem(a, 'financeiro', 'editar');
+  const pessoas = await db
+    .select({ id: pessoa.id, nomeCompleto: pessoa.nomeCompleto, nomeArtistico: pessoa.nomeArtistico, funcao: funcao.nome })
+    .from(pessoa)
+    .leftJoin(funcao, eq(funcao.id, pessoa.funcaoId))
+    .where(vivo(pessoa))
+    .orderBy(asc(pessoa.nomeCompleto));
+  const funcoes = await db
+    .select({ nome: funcao.nome, valorPadraoCentavos: funcao.valorPadraoCentavos })
+    .from(funcao)
+    .where(eq(funcao.arquivado, false))
+    .orderBy(asc(funcao.nome));
+  return {
+    pessoas: pessoas.map((p) => ({ id: p.id, nome: p.nomeArtistico ?? p.nomeCompleto, funcao: p.funcao })),
+    funcoes: funcoes.map((f) => ({ nome: f.nome, valorPadraoCentavos: verValor ? f.valorPadraoCentavos : null })),
+  };
 }
 
 const horarioCompleto = (mensagem: string) =>
@@ -825,7 +1119,7 @@ export interface EventoDetalhado extends EventoNaAgenda {
   /** Histórico importado do System One: não gera cachê nem comissão. */
   semFinanceiro: boolean;
   podeEditar: boolean;
-  equipe: { id: string; usuarioId: string | null; nome: string; funcao: string }[];
+  equipe: { id: string; usuarioId: string | null; pessoaId: string | null; nome: string; funcao: string }[];
   deslocamentos: { id: string; tipo: string; origem: string; destino: string; saida: string; chegada: string }[];
   /** Só para quem tem Financeiro (ver). */
   financeiro: {
@@ -851,12 +1145,7 @@ export async function obterEvento(db: Db, a: Acesso, id: string): Promise<Evento
   exigirAgenda(a);
   const e = await carregarVisivel(db, a, id);
   const [naAgenda] = (await listarEventos(db, a, { de: e.data, ate: e.data })).filter((x) => x.id === id);
-  const equipe = await db
-    .select({ id: eventoEquipe.id, usuarioId: eventoEquipe.usuarioId, nomeLivre: eventoEquipe.nome, nomeUsuario: usuario.nome, funcao: eventoEquipe.funcao })
-    .from(eventoEquipe)
-    .leftJoin(usuario, eq(usuario.id, eventoEquipe.usuarioId))
-    .where(eq(eventoEquipe.eventoId, id))
-    .orderBy(asc(eventoEquipe.criadoEm));
+  const equipe = await linhasDaEquipe(db, id);
   const desl = await db.select().from(deslocamento).where(eq(deslocamento.eventoId, id)).orderBy(asc(deslocamento.saida));
 
   let financeiro: EventoDetalhado['financeiro'] = null;
@@ -894,7 +1183,7 @@ export async function obterEvento(db: Db, a: Acesso, id: string): Promise<Evento
     origem: e.origem,
     semFinanceiro: e.semFinanceiro,
     podeEditar: tem(a, 'eventos', 'editar'),
-    equipe: equipe.map((p) => ({ id: p.id, usuarioId: p.usuarioId, nome: p.nomeUsuario ?? p.nomeLivre ?? '', funcao: p.funcao })),
+    equipe: equipe.map((p) => ({ id: p.id, usuarioId: p.usuarioId, pessoaId: p.pessoaId, nome: nomeDaEquipe(p), funcao: p.funcao })),
     deslocamentos: desl.map((d) => ({ id: d.id, tipo: d.tipo, origem: d.origem, destino: d.destino, saida: d.saida, chegada: d.chegada })),
     financeiro,
   };

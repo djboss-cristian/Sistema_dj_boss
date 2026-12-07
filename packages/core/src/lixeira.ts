@@ -261,6 +261,21 @@ export async function apagar(db: Db, a: Acesso, tipo: TipoLixeira, id: string): 
     if (tipo === 'pessoa') {
       const [p] = await tx.select({ usuarioId: pessoa.usuarioId }).from(pessoa).where(eq(pessoa.id, id));
       if (p!.usuarioId) throw new Error('Esta pessoa tem acesso ao sistema. Não dá para apagar.');
+      // Como o cliente com shows: quem está na equipe de um show que ainda vai acontecer fica.
+      const [show] = await tx
+        .select({ id: evento.id })
+        .from(eventoEquipe)
+        .innerJoin(evento, eq(evento.id, eventoEquipe.eventoId))
+        .where(
+          and(
+            eq(eventoEquipe.pessoaId, id),
+            isNull(evento.apagadoEm),
+            ne(evento.status, 'cinza'),
+            sql`${evento.data} >= (now() at time zone 'America/Sao_Paulo')::date`,
+          ),
+        )
+        .limit(1);
+      if (show) throw new Error('Esta pessoa está na equipe de um show que ainda vai acontecer. Tire ela da equipe antes.');
     }
 
     await conferirFaturas(tx, tipo === 'lancamento' ? [id, ...lancamentos] : lancamentos, tipo === 'lancamento' ? id : null);
@@ -528,6 +543,8 @@ async function expurgarLote(tx: Db, lote: string): Promise<ArquivoParaRemover[]>
 
   // Lançamentos
   if (L.length) {
+    // A equipe do show que apontava para a despesa fica, sem a ligação (o valor volta a ficar pendente).
+    await tx.update(eventoEquipe).set({ lancamentoId: null }).where(inArray(eventoEquipe.lancamentoId, L));
     await apagarOnde(tx, lancamentoEtiqueta, inArray(lancamentoEtiqueta.lancamentoId, L));
     await apagarOnde(tx, lancamentoDivisao, inArray(lancamentoDivisao.lancamentoId, L));
     await apagarOnde(tx, lancamentoRateio, inArray(lancamentoRateio.lancamentoId, L));
@@ -621,6 +638,14 @@ async function expurgarLote(tx: Db, lote: string): Promise<ArquivoParaRemover[]>
     for (const x of await tx.select({ caminho: pessoa.fotoCaminho }).from(pessoa).where(inArray(pessoa.id, P))) {
       if (x.caminho) arquivos.push({ bucket: 'producao', caminho: x.caminho });
     }
+    // Equipe de show já feito: fica com o nome (como nome livre), sem a ficha.
+    await tx
+      .update(eventoEquipe)
+      .set({
+        nome: sql`(select coalesce(${pessoa.nomeArtistico}, ${pessoa.nomeCompleto}) from ${pessoa} where ${pessoa.id} = ${eventoEquipe.pessoaId})`,
+        pessoaId: null,
+      })
+      .where(inArray(eventoEquipe.pessoaId, P));
     await apagarOnde(tx, pessoa, inArray(pessoa.id, P));
   }
   return arquivos;

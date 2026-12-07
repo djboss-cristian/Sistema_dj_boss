@@ -14,6 +14,7 @@ import {
   fichaDocumento,
   fichaSecao,
   modeloDocumento,
+  pessoa,
   usuario,
 } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, exigir, tem, type Acesso } from '@djboss/core';
@@ -217,12 +218,20 @@ async function textoDaConfiguracao(db: Db, chave: string): Promise<string> {
 
 async function equipeDoShow(db: Db, eventoId: string) {
   const linhas = await db
-    .select({ nomeLivre: eventoEquipe.nome, nomeUsuario: usuario.nome, funcao: eventoEquipe.funcao })
+    .select({
+      nomeLivre: eventoEquipe.nome,
+      nomeUsuario: usuario.nome,
+      nomeArtistico: pessoa.nomeArtistico,
+      nomeCompleto: pessoa.nomeCompleto,
+      funcao: eventoEquipe.funcao,
+    })
     .from(eventoEquipe)
     .leftJoin(usuario, eq(usuario.id, eventoEquipe.usuarioId))
+    .leftJoin(pessoa, eq(pessoa.id, eventoEquipe.pessoaId))
     .where(eq(eventoEquipe.eventoId, eventoId))
     .orderBy(asc(eventoEquipe.criadoEm));
-  return linhas.map((l) => ({ nome: l.nomeUsuario ?? l.nomeLivre ?? '', funcao: l.funcao }));
+  // Sem valores: a ficha é da produção. Pessoa cadastrada (mesmo na lixeira) aparece pelo nome.
+  return linhas.map((l) => ({ nome: l.nomeUsuario ?? l.nomeArtistico ?? l.nomeCompleto ?? l.nomeLivre ?? '', funcao: l.funcao }));
 }
 
 /** Abre a ficha do show (cria na primeira vez). */

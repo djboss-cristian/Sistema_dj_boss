@@ -1061,20 +1061,29 @@ export const importacaoSystemOne = pgTable(
   (t) => [check('importacao_system_one_contagens', sql`${t.criados} >= 0 and ${t.atualizados} >= 0 and ${t.ignorados} >= 0`)],
 );
 
-/** Equipe escalada: usuário do sistema (vê o show na Produção) ou nome livre. */
+/**
+ * Equipe escalada: usuário do sistema (vê o show na Produção), pessoa cadastrada ou nome livre (exatamente um).
+ * Com valor, a despesa prevista do show fica ligada em `lancamentoId`; sem ela, o valor está pendente.
+ */
 export const eventoEquipe = pgTable(
   'evento_equipe',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     eventoId: uuid('evento_id').notNull().references(() => evento.id),
     usuarioId: uuid('usuario_id').references(() => usuario.id),
+    pessoaId: uuid('pessoa_id').references(() => pessoa.id),
     nome: text('nome'),
     funcao: text('funcao').notNull(),
+    valorCentavos: centavos('valor_centavos'),
+    lancamentoId: uuid('lancamento_id').references(() => lancamento.id),
     criadoEm: criadoEm(),
   },
   (t) => [
-    check('evento_equipe_pessoa', sql`(${t.usuarioId} is null) <> (${t.nome} is null)`),
+    check('evento_equipe_pessoa', sql`num_nonnulls(${t.usuarioId}, ${t.pessoaId}, ${t.nome}) = 1`),
+    check('evento_equipe_valor_positivo', sql`${t.valorCentavos} is null or ${t.valorCentavos} > 0`),
     uniqueIndex('evento_equipe_usuario').on(t.eventoId, t.usuarioId).where(sql`${t.usuarioId} is not null`),
+    uniqueIndex('evento_equipe_pessoa_unica').on(t.eventoId, t.pessoaId).where(sql`${t.pessoaId} is not null`),
+    uniqueIndex('evento_equipe_lancamento').on(t.lancamentoId).where(sql`${t.lancamentoId} is not null`),
     index('evento_equipe_evento').on(t.eventoId),
   ],
 );

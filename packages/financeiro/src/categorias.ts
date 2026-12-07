@@ -296,6 +296,33 @@ export async function moverCategoria(db: Db, acesso: Acesso, id: string, direcao
   });
 }
 
+/**
+ * Função da equipe (Iluminador, Roadie...) vira subcategoria de "Equipe", ao lado de "Equipe do show".
+ * Cria se faltar (sem diferença de maiúsculas e acentos) e reativa se estiver arquivada. Renomear a função
+ * cria a nova e mantém a antiga (os lançamentos antigos continuam nela). Devolve o id, ou null se a
+ * categoria "Equipe" (PJ, despesa) não existe ou foi desativada.
+ */
+export async function garantirSubcategoriaDaFuncao(db: Db, acesso: Acesso, nome: string): Promise<string | null> {
+  exigir(acesso, 'financeiro', 'editar');
+  const n = validar(z.string().trim().min(1, 'Informe o nome da função.'), nome);
+  const ref = CATEGORIA_EQUIPE_DO_SHOW;
+  return executarComo(db, acesso.usuarioId, async (tx) => {
+    const [cat] = await tx
+      .select({ id: categoria.id })
+      .from(categoria)
+      .where(and(eq(categoria.nome, ref.categoria), eq(categoria.tipo, ref.tipo), eq(categoria.escopo, ref.escopo), eq(categoria.ativo, true)));
+    if (!cat) return null;
+    const subs = await tx.select().from(subcategoria).where(eq(subcategoria.categoriaId, cat.id));
+    const igual = subs.find((s) => s.nome === n) ?? subs.find((s) => chaveNome(s.nome) === chaveNome(n));
+    if (igual) {
+      if (!igual.ativo) await tx.update(subcategoria).set({ ativo: true }).where(eq(subcategoria.id, igual.id));
+      return igual.id;
+    }
+    const [s] = await tx.insert(subcategoria).values({ categoriaId: cat.id, nome: n }).returning({ id: subcategoria.id });
+    return s!.id;
+  });
+}
+
 export async function criarSubcategoria(db: Db, acesso: Acesso, categoriaId: string, nome: string): Promise<string> {
   exigir(acesso, 'financeiro', 'editar');
   const n = validar(z.string().trim().min(1, 'Dê um nome para a subcategoria.'), nome);
