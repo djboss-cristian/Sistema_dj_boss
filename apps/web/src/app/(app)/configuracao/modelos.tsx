@@ -1,4 +1,4 @@
-import { TIPOS_DE_QUARTO } from '@djboss/financeiro';
+import { TIPOS_DE_QUARTO_FIXOS } from '@djboss/financeiro';
 import { ROTULOS_MODELO, TIPOS_MODELO, type ModeloDocumento, type TipoModelo } from '@djboss/producao';
 import { Campo, Formulario } from '@/components/formulario';
 import { arquivarModeloAcao, criarModeloAcao, editarModeloAcao, marcarPadraoAcao } from './acoes';
@@ -37,7 +37,7 @@ function CamposDoConteudo({ tipo, conteudo }: { tipo: TipoModelo; conteudo?: unk
               tipo === 'room_list' && col.chave === 'tipo' ? (
                 <select key={col.chave} name={`m_${i}_${col.chave}`} defaultValue={l[col.chave] ?? ''} className="campo" aria-label={`${col.rotulo}, linha ${i + 1}`}>
                   <option value="">{col.rotulo}…</option>
-                  {TIPOS_DE_QUARTO.map((o) => (
+                  {TIPOS_DE_QUARTO_FIXOS.map((o) => (
                     <option key={o.valor} value={o.valor}>
                       {o.texto}
                     </option>

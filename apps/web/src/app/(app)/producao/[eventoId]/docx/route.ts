@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { tem } from '@djboss/core';
-import { abrirFicha, gerarDocx } from '@djboss/producao';
+import { abrirFicha, dadosDasPessoas, gerarDocx } from '@djboss/producao';
 import { db } from '@/lib/db';
 import { obterAcesso } from '@/lib/sessao';
 
@@ -15,7 +15,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ eventoId: 
   try {
     const ficha = await abrirFicha(db(), acesso, eventoId);
     if (!ficha.podeEditar && !tem(acesso, 'financeiro', 'ver')) return new NextResponse('Sem acesso ao arquivo editável', { status: 403 });
-    const docx = await gerarDocx(ficha);
+    const docx = await gerarDocx(ficha, await dadosDasPessoas(db(), acesso, ficha));
     const nome = `Ficha ${ficha.show.data.slice(8, 10)}-${ficha.show.data.slice(5, 7)} ${ficha.show.nome}.docx`.replace(/[^\p{L}\p{N} ._-]/gu, '');
     return new NextResponse(docx as Uint8Array<ArrayBuffer>, {
       headers: {

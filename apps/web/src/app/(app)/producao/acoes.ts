@@ -6,8 +6,7 @@ import {
   adicionarContato,
   adicionarItem,
   CAMPOS,
-  COLUNAS_QUARTO,
-  COLUNAS_VOO,
+  dadosDasPessoas,
   gerarPdfGrupo,
   marcarItem,
   paraGrupo,
@@ -37,21 +36,24 @@ function tipoDaSecao(f: FormData): TipoSecao {
   return t;
 }
 
-/** Linhas de uma lista (voos, quartos) vindas do formulário: "<chave>_<linha>_<coluna>". */
-function linhasDoFormulario(f: FormData, chave: string, colunas: string[]): Record<string, string>[] {
-  const n = Math.min(Number(texto(f, `${chave}_linhas`)) || 0, 100);
-  return Array.from({ length: n }, (_, i) => Object.fromEntries(colunas.map((c) => [c, texto(f, `${chave}_${i}_${c}`)])));
+/** Linhas de uma lista (voos, quartos) vindas do editor da tela, num campo só em JSON. */
+function linhasDoFormulario(f: FormData, chave: string): unknown[] {
+  try {
+    const linhas: unknown = JSON.parse(texto(f, `${chave}_json`));
+    return Array.isArray(linhas) ? linhas.slice(0, 500) : [];
+  } catch {
+    throw new Error('Não deu para ler a lista. Recarregue a página e tente de novo.');
+  }
 }
 
 export async function salvarSecaoAcao(_: Resultado, f: FormData): Promise<Resultado> {
   return rodar(async () => {
     const tipo = tipoDaSecao(f);
-    const campos: Record<string, { valor: string | Record<string, string>[]; status?: StatusCampo }> = {};
+    const campos: Record<string, { valor: string | unknown[]; status?: StatusCampo }> = {};
     for (const c of CAMPOS[tipo]) {
       if (c.tipo === 'lista_voos' || c.tipo === 'lista_quartos') {
-        if (!f.has(`${c.chave}_linhas`)) continue;
-        const colunas = (c.tipo === 'lista_voos' ? COLUNAS_VOO : COLUNAS_QUARTO).map((x) => x.chave as string);
-        campos[c.chave] = { valor: linhasDoFormulario(f, c.chave, colunas) };
+        if (!f.has(`${c.chave}_json`)) continue;
+        campos[c.chave] = { valor: linhasDoFormulario(f, c.chave) };
         continue;
       }
       if (!f.has(`v_${c.chave}`)) continue;
@@ -175,7 +177,7 @@ export async function marcarProntaAcao(_: Resultado, f: FormData): Promise<Resul
     const eventoId = texto(f, 'eventoId');
     const ficha = await abrirFicha(db(), acesso, eventoId);
     if (!ficha.podeEditar) throw new Error('Você não pode alterar esta ficha.');
-    const pdf = await gerarPdfGrupo(paraGrupo(ficha));
+    const pdf = await gerarPdfGrupo(paraGrupo(ficha), await dadosDasPessoas(db(), acesso, ficha));
     const caminho = `fichas/${eventoId}/grupo/${randomUUID()}.pdf`;
     await enviarArquivoProducao(caminho, new Blob([pdf as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }), 'application/pdf');
     const r = await registrarPdfGrupo(db(), acesso, eventoId, caminho);

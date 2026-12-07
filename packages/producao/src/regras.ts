@@ -145,10 +145,22 @@ export interface Voo {
   codigo: string;
   /** Link do cartão de embarque (opcional). */
   cartao: string;
+  /** Pessoa cadastrada. Voo antigo não tem; então só vale o nome guardado. */
+  pessoaId?: string;
+}
+export interface Hospede {
+  /** Pessoa cadastrada; sem ela, o nome é texto livre. */
+  pessoaId?: string;
+  /** Nome guardado: vale quando não há pessoa ou quando ela foi para a lixeira. */
+  nome: string;
 }
 export interface Quarto {
+  /** single, duplo, triplo, quadruplo ou outro. */
   tipo: string;
-  hospedes: string;
+  /** Nome do quarto no tipo "outro" (aparece nos documentos). */
+  nomeOutro?: string;
+  vagas: number;
+  hospedes: Hospede[];
 }
 
 export const COLUNAS_VOO: { chave: keyof Voo; rotulo: string; dica?: string }[] = [
@@ -158,11 +170,12 @@ export const COLUNAS_VOO: { chave: keyof Voo; rotulo: string; dica?: string }[] 
   { chave: 'codigo', rotulo: 'Código de embarque', dica: 'ABC123' },
   { chave: 'cartao', rotulo: 'Link do cartão de embarque (opcional)', dica: 'https://…' },
 ];
-export const COLUNAS_QUARTO: { chave: keyof Quarto; rotulo: string }[] = [
-  { chave: 'tipo', rotulo: 'Quarto' },
-  { chave: 'hospedes', rotulo: 'Quem fica' },
-];
-export const nomeDoQuarto = (tipo: string) => TIPOS_DE_QUARTO.find((t) => t.valor === tipo)?.texto ?? tipo;
+/** Vagas do tipo de quarto; null no "outro" (cada quarto informa as suas) e em tipo desconhecido. */
+export const vagasDoTipo = (tipo: string): number | null => TIPOS_DE_QUARTO.find((t) => t.valor === tipo)?.vagas ?? null;
+/** Nome do quarto como aparece nos documentos: o "outro" usa o nome escolhido. */
+export const nomeDoQuarto = (tipo: string, nomeOutro?: string | null) =>
+  tipo === 'outro' && nomeOutro?.trim() ? nomeOutro.trim() : (TIPOS_DE_QUARTO.find((t) => t.valor === tipo)?.texto ?? tipo);
+export const VAGAS_MAXIMAS_OUTRO = 50;
 
 const texto200 = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 200) : '');
 
@@ -173,20 +186,104 @@ function linhas<T extends object>(colunas: { chave: keyof T }[], brutas: unknown
     .filter((l) => colunas.some((c) => (l as Record<string, string>)[c.chave as string]));
 }
 
+const ID_PESSOA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Id de pessoa do JSON. Na leitura, id estragado some; na gravação, vira erro. */
+function idDePessoa(bruto: unknown, estrito: boolean): string | undefined {
+  if (bruto === undefined || bruto === null || bruto === '') return undefined;
+  if (typeof bruto === 'string' && ID_PESSOA.test(bruto)) return bruto.toLowerCase();
+  if (estrito) throw new Error('Pessoa inválida. Escolha de novo na lista.');
+  return undefined;
+}
+
+function voosDe(brutas: unknown, estrito: boolean): Voo[] {
+  if (!Array.isArray(brutas)) return [];
+  const colunas = COLUNAS_VOO.map((c) => c.chave);
+  return brutas.flatMap((b) => {
+    const l = Object.fromEntries(colunas.map((c) => [c, texto200((b as Record<string, unknown>)?.[c as string])])) as unknown as Voo;
+    const pessoaId = idDePessoa((b as Record<string, unknown>)?.pessoaId, estrito);
+    if (!colunas.some((c) => l[c]) && !pessoaId) return [];
+    if (pessoaId) {
+      if (!l.nome && estrito) throw new Error('Voo: informe o nome da pessoa.');
+      l.pessoaId = pessoaId;
+    }
+    return [l];
+  });
+}
+
+/** O que os documentos usam de uma pessoa cadastrada. CPF já vem formatado (ou mascarado) e só vai para o documento interno. */
+export interface PessoaNoDocumento {
+  nome: string;
+  cpf: string | null;
+  nascimento: string | null;
+}
+export type PessoasDoDocumento = Record<string, PessoaNoDocumento>;
+
+/** Nome do voo ou do hóspede: o da pessoa cadastrada, quando ela existe e não está na lixeira; senão, o nome guardado. */
+export const nomeAtual = (item: { pessoaId?: string; nome: string }, pessoas: PessoasDoDocumento = {}): string =>
+  (item.pessoaId && pessoas[item.pessoaId]?.nome) || item.nome;
+
 /** Valida a lista de voos do show. Devolve o JSON gravado, ou null se não sobrou linha. */
 export function validarVoos(brutas: unknown): string | null {
-  const v = linhas<Voo>(COLUNAS_VOO, brutas);
+  const v = voosDe(brutas, true);
   for (const l of v) {
     if (l.cartao && !/^https:\/\/\S+$/i.test(l.cartao)) throw new Error('Cartão de embarque: use um link que comece com https://.');
   }
   return v.length ? JSON.stringify(v) : null;
 }
 
-export function validarQuartos(brutas: unknown): string | null {
-  const q = linhas<Quarto>(COLUNAS_QUARTO, brutas);
-  for (const l of q) {
-    if (!TIPOS_DE_QUARTO.some((t) => t.valor === l.tipo)) throw new Error('Quarto: escolha uma das opções (single, duplo, triplo ou quádruplo).');
+/** Texto de vagas: "1 vaga", "2 vagas". */
+export const textoDeVagas = (n: number) => `${n} ${n === 1 ? 'vaga' : 'vagas'}`;
+
+/**
+ * Quarto vindo do JSON, no formato novo ou no antigo (`hospedes` em texto: vira um hóspede).
+ * Na leitura é tolerante; na gravação (`estrito`) valida tipo, vagas e hóspedes.
+ */
+function quartoDe(b: unknown, estrito: boolean): Quarto | null {
+  const r = (b ?? {}) as Record<string, unknown>;
+  const tipo = texto200(r.tipo);
+  const brutos = Array.isArray(r.hospedes) ? r.hospedes : typeof r.hospedes === 'string' && r.hospedes.trim() ? [{ nome: r.hospedes }] : [];
+  const hospedes: Hospede[] = brutos.flatMap((h) => {
+    const nome = texto200(typeof h === 'string' ? h : (h as Record<string, unknown>)?.nome);
+    const pessoaId = typeof h === 'string' ? undefined : idDePessoa((h as Record<string, unknown>)?.pessoaId, estrito);
+    if (!nome && !pessoaId) return [];
+    if (!nome && estrito) throw new Error('Quarto: informe o nome de cada hóspede.');
+    return [pessoaId ? { pessoaId, nome } : { nome }];
+  });
+  if (!tipo && !hospedes.length) return null;
+  const fixo = vagasDoTipo(tipo);
+  if (estrito && !TIPOS_DE_QUARTO.some((t) => t.valor === tipo)) {
+    throw new Error('Quarto: escolha uma das opções (single, duplo, triplo, quádruplo ou outro).');
   }
+  let vagas: number;
+  let nomeOutro: string | undefined;
+  if (fixo !== null) vagas = fixo;
+  else {
+    const n = typeof r.vagas === 'string' && r.vagas.trim() ? Number(r.vagas) : r.vagas;
+    const valida = typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= VAGAS_MAXIMAS_OUTRO;
+    if (estrito && tipo === 'outro' && !valida) throw new Error(`Quarto outro: informe as vagas (número inteiro de 1 a ${VAGAS_MAXIMAS_OUTRO}).`);
+    vagas = valida ? (n as number) : Math.max(1, hospedes.length);
+    if (tipo === 'outro') {
+      nomeOutro = texto200(r.nomeOutro);
+      if (!nomeOutro) {
+        if (estrito && r.vagas !== undefined) throw new Error('Quarto outro: informe o nome do quarto.');
+        nomeOutro = 'Outro';
+      }
+    }
+  }
+  if (estrito && hospedes.length > vagas) throw new Error(`Esse quarto tem ${textoDeVagas(vagas)}`);
+  return { tipo, ...(nomeOutro ? { nomeOutro } : {}), vagas, hospedes };
+}
+
+const quartosDe = (brutos: unknown, estrito: boolean): Quarto[] =>
+  (Array.isArray(brutos) ? brutos : []).flatMap((b) => {
+    const q = quartoDe(b, estrito);
+    return q ? [q] : [];
+  });
+
+/** Valida a room list e devolve o JSON no formato novo (ou null se não sobrou quarto). Aceita também o formato antigo. */
+export function validarQuartos(brutas: unknown): string | null {
+  const q = quartosDe(brutas, true);
   return q.length ? JSON.stringify(q) : null;
 }
 
@@ -198,8 +295,9 @@ function lerJson(valor: string | null | undefined): unknown {
     return [];
   }
 }
-export const lerVoos = (valor: string | null | undefined): Voo[] => linhas<Voo>(COLUNAS_VOO, lerJson(valor));
-export const lerQuartos = (valor: string | null | undefined): Quarto[] => linhas<Quarto>(COLUNAS_QUARTO, lerJson(valor));
+export const lerVoos = (valor: string | null | undefined): Voo[] => voosDe(lerJson(valor), false);
+/** Lê a room list gravada, no formato novo ou no antigo (sem migração). */
+export const lerQuartos = (valor: string | null | undefined): Quarto[] => quartosDe(lerJson(valor), false);
 
 /** Flight list da Configuração (nome e origem) vira a lista do show, com voo e código em branco. */
 export const voosDaConfiguracao = (config: unknown): Voo[] =>
@@ -270,7 +368,7 @@ export function minutaHotel(m: DadosMinuta): string {
   const entrada = m.entrada ? dataBR(m.entrada) : falta;
   const hospedes = [{ nome: m.nomeDocumentos, funcao: 'artista' }, ...m.hospedes];
   const quartos = m.quartos.length
-    ? [`Quartos (${m.quartos.length}):`, ...m.quartos.map((q) => `- ${nomeDoQuarto(q.tipo)}: ${q.hospedes || falta}`)]
+    ? [`Quartos (${m.quartos.length}):`, ...m.quartos.map((q) => `- ${nomeDoQuarto(q.tipo, q.nomeOutro)}: ${q.hospedes.map((h) => h.nome).join(', ') || falta}`)]
     : [`Quartos: ${falta}`, '', `Hóspedes (${hospedes.length}):`, ...hospedes.map((h) => `- ${h.nome} (${h.funcao})`)];
   const linhas = [
     `Pedido de reserva: ${m.hotel ?? `hotel ${falta}`}`,

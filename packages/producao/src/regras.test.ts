@@ -10,6 +10,7 @@ import {
   linkWaze,
   linkWhatsApp,
   minutaHotel,
+  nomeDoQuarto,
   normalizarTelefone,
   OBRIGATORIOS,
   SECOES,
@@ -17,6 +18,7 @@ import {
   validarQuartos,
   validarVoos,
   voosDaConfiguracao,
+  type Quarto,
 } from './regras';
 
 describe('telefone', () => {
@@ -135,7 +137,7 @@ describe('hospedagem e riders', () => {
       { tipo: 'duplo', hospedes: 'Roadie Exemplo, Filmmaker Exemplo' },
       { tipo: '', hospedes: '' },
     ]);
-    expect(lerQuartos(json)).toEqual([{ tipo: 'duplo', hospedes: 'Roadie Exemplo, Filmmaker Exemplo' }]);
+    expect(lerQuartos(json)).toEqual([{ tipo: 'duplo', vagas: 2, hospedes: [{ nome: 'Roadie Exemplo, Filmmaker Exemplo' }] }]);
     expect(() => validarQuartos([{ tipo: 'suite', hospedes: 'X' }])).toThrow(/opç/);
   });
 
@@ -181,7 +183,7 @@ describe('minuta de hotel', () => {
     entrada: '2026-12-05',
     saida: '2026-12-06',
     chegada: '15:00',
-    quartos: [] as { tipo: string; hospedes: string }[],
+    quartos: [] as Quarto[],
     alimentacao: 'Café da manhã',
     hospedes: [
       { nome: 'Roadie Exemplo', funcao: 'Roadie' },
@@ -193,8 +195,8 @@ describe('minuta de hotel', () => {
     const t = minutaHotel({
       ...base,
       quartos: [
-        { tipo: 'single', hospedes: 'Artista Exemplo' },
-        { tipo: 'duplo', hospedes: 'Roadie Exemplo, Filmmaker Exemplo' },
+        { tipo: 'single', vagas: 1, hospedes: [{ nome: 'Artista Exemplo' }] },
+        { tipo: 'duplo', vagas: 2, hospedes: [{ nome: 'Roadie Exemplo' }, { nome: 'Filmmaker Exemplo' }] },
       ],
     });
     expect(t).toContain('Quartos (2):');
@@ -223,5 +225,58 @@ describe('minuta de hotel', () => {
     expect(t).toContain('Quartos: a confirmar');
     expect(t).not.toContain('Alimentação');
     expect(t).not.toMatch(/R\$/);
+  });
+});
+
+describe('room list com pessoas (formato novo e antigo)', () => {
+  it('o formato antigo continua lendo: vagas pelo tipo e o texto vira um hóspede', () => {
+    const antigo = JSON.stringify([
+      { tipo: 'duplo', hospedes: 'Roadie Exemplo, Filmmaker Exemplo' },
+      { tipo: 'single', hospedes: '' },
+    ]);
+    expect(lerQuartos(antigo)).toEqual([
+      { tipo: 'duplo', vagas: 2, hospedes: [{ nome: 'Roadie Exemplo, Filmmaker Exemplo' }] },
+      { tipo: 'single', vagas: 1, hospedes: [] },
+    ]);
+  });
+
+  it('quarto outro com 5 vagas aceita 5 pessoas e recusa 6', () => {
+    const hospedes = (n: number) => Array.from({ length: n }, (_, i) => ({ nome: `Pessoa ${i + 1}` }));
+    const json = validarQuartos([{ tipo: 'outro', nomeOutro: 'Suíte família', vagas: 5, hospedes: hospedes(5) }]);
+    expect(lerQuartos(json)).toEqual([{ tipo: 'outro', nomeOutro: 'Suíte família', vagas: 5, hospedes: hospedes(5) }]);
+    expect(() => validarQuartos([{ tipo: 'outro', nomeOutro: 'Suíte família', vagas: 5, hospedes: hospedes(6) }])).toThrow('Esse quarto tem 5 vagas');
+  });
+
+  it('usa o singular quando o quarto tem 1 vaga e recusa vagas inválidas no outro', () => {
+    expect(() => validarQuartos([{ tipo: 'single', hospedes: [{ nome: 'A' }, { nome: 'B' }] }])).toThrow('Esse quarto tem 1 vaga');
+    expect(() => validarQuartos([{ tipo: 'duplo', hospedes: [{ nome: 'A' }, { nome: 'B' }, { nome: 'C' }] }])).toThrow('Esse quarto tem 2 vagas');
+    expect(() => validarQuartos([{ tipo: 'outro', nomeOutro: 'Chalé', vagas: 0, hospedes: [] }])).toThrow(/vagas/i);
+    expect(() => validarQuartos([{ tipo: 'outro', nomeOutro: 'Chalé', vagas: 2.5, hospedes: [] }])).toThrow(/vagas/i);
+    expect(() => validarQuartos([{ tipo: 'outro', nomeOutro: '', vagas: 2, hospedes: [] }])).toThrow(/nome/i);
+  });
+
+  it('sem limite de quartos; a escrita sempre usa o formato novo; a vaga do tipo fixo vem do tipo', () => {
+    const muitos = Array.from({ length: 30 }, () => ({ tipo: 'triplo', vagas: 99, hospedes: [] as unknown[] }));
+    const lidos = lerQuartos(validarQuartos(muitos));
+    expect(lidos).toHaveLength(30);
+    expect(lidos[0]).toEqual({ tipo: 'triplo', vagas: 3, hospedes: [] });
+    const gravado = JSON.parse(validarQuartos([{ tipo: 'duplo', hospedes: 'Texto antigo' }])!);
+    expect(gravado).toEqual([{ tipo: 'duplo', vagas: 2, hospedes: [{ nome: 'Texto antigo' }] }]);
+  });
+
+  it('o nome do quarto outro vem do rótulo escolhido', () => {
+    expect(nomeDoQuarto('outro', 'Chalé')).toBe('Chalé');
+    expect(nomeDoQuarto('duplo')).toBe('Duplo');
+  });
+});
+
+describe('flight list com pessoas', () => {
+  const ID = '3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f';
+  it('guarda a pessoa do voo e lê voo antigo sem pessoaId', () => {
+    const json = validarVoos([{ nome: 'Artista Exemplo', origem: 'GRU', pessoaId: ID }]);
+    expect(lerVoos(json)).toEqual([{ nome: 'Artista Exemplo', origem: 'GRU', voo: '', codigo: '', cartao: '', pessoaId: ID }]);
+    const antigo = JSON.stringify([{ nome: 'Artista', origem: 'GRU', voo: 'LA 1', codigo: 'ABC', cartao: '' }]);
+    expect(lerVoos(antigo)).toEqual([{ nome: 'Artista', origem: 'GRU', voo: 'LA 1', codigo: 'ABC', cartao: '' }]);
+    expect(() => validarVoos([{ nome: 'X', pessoaId: 'não-é-id' }])).toThrow(/pessoa/i);
   });
 });

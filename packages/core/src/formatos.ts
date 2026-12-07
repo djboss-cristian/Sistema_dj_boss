@@ -36,6 +36,12 @@ export function cpfValido(cpf: string): boolean {
   return cpf[9] === String(d1) && cpf[10] === String(d2);
 }
 
+/** 12345678909 vira 123.456.789-09 */
+export function formatarCpf(cpf: string): string {
+  const d = cpf.replace(/\D/g, '');
+  return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9, 11)}`;
+}
+
 /** 12345678909 vira ***.456.789-** */
 export function mascararCpf(cpf: string): string {
   const d = cpf.replace(/\D/g, '');

@@ -50,13 +50,20 @@ export type DefinicaoItem =
   /** Número inteiro com padrão (prazos em dias, raio em km). */
   | (ItemBase & { tipo: 'numero'; padrao: number; min: number; max: number; unidade: string });
 
-/** Tipos de quarto da room list. */
-export const TIPOS_DE_QUARTO = [
-  { valor: 'single', texto: 'Single' },
-  { valor: 'duplo', texto: 'Duplo' },
-  { valor: 'triplo', texto: 'Triplo' },
-  { valor: 'quadruplo', texto: 'Quádruplo' },
+/**
+ * Tipos de quarto da room list e as vagas de cada um. No tipo "outro" as vagas são
+ * informadas em cada quarto (número inteiro, a partir de 1) e o nome vem do próprio quarto.
+ */
+export const TIPOS_DE_QUARTO: { valor: string; texto: string; vagas: number | null }[] = [
+  { valor: 'single', texto: 'Single', vagas: 1 },
+  { valor: 'duplo', texto: 'Duplo', vagas: 2 },
+  { valor: 'triplo', texto: 'Triplo', vagas: 3 },
+  { valor: 'quadruplo', texto: 'Quádruplo', vagas: 4 },
+  { valor: 'outro', texto: 'Outro', vagas: null },
 ];
+
+/** Tipos com vagas fixas: os modelos e a Configuração só usam estes. */
+export const TIPOS_DE_QUARTO_FIXOS = TIPOS_DE_QUARTO.filter((t) => t.vagas !== null);
 
 /** Faixa do tempo sem uso, em minutos (a menor opção que a pessoa pode escolher é 15; o teto é 8 horas). */
 const LIMITE_SESSAO_MIN = 15;
@@ -281,7 +288,7 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     tipo: 'lista',
     ajuda: 'Quartos que a equipe fixa costuma usar. A ficha de cada show já traz esta lista e cada show ajusta o que mudar.',
     colunas: [
-      { chave: 'tipo', rotulo: 'Quarto', opcoes: TIPOS_DE_QUARTO },
+      { chave: 'tipo', rotulo: 'Quarto', opcoes: TIPOS_DE_QUARTO_FIXOS },
       { chave: 'hospedes', rotulo: 'Quem fica', dica: 'Ex.: Roadie, Filmmaker' },
     ],
   },

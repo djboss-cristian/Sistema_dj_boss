@@ -9,7 +9,7 @@ import { dataHora } from '@djboss/core';
 import { formatarReais } from '@djboss/financeiro';
 import type { FichaCompleta, FichaGrupo } from './ficha';
 import { LOGO_ALTURA, LOGO_LARGURA, LOGO_PNG_BASE64 } from './logo';
-import { campoVisivel, dataBR, formatarTelefone, lerQuartos, lerVoos, linkSite, linkWaze, linkWhatsApp, nomeDoQuarto } from './regras';
+import { campoVisivel, dataBR, formatarTelefone, lerQuartos, lerVoos, linkSite, linkWaze, linkWhatsApp, nomeAtual, nomeDoQuarto, type PessoasDoDocumento } from './regras';
 
 type CampoDoc = FichaGrupo['secoes'][number]['campos'][number];
 
@@ -31,6 +31,12 @@ function comBlocos<T extends CampoDoc>(campos: T[]): T[] {
 
 const textoDoVoo = (v: { voo: string; codigo: string }) =>
   [v.voo && `Voo: ${v.voo}`, v.codigo && `Código de embarque: ${v.codigo}`].filter(Boolean).join('   ');
+
+/** CPF e nascimento da pessoa cadastrada, só para o documento interno. */
+function dadosPessoais(pessoaId: string | undefined, pessoas: PessoasDoDocumento): string {
+  const p = pessoaId ? pessoas[pessoaId] : undefined;
+  return [p?.cpf && `CPF ${p.cpf}`, p?.nascimento && `Nascimento ${dataBR(p.nascimento)}`].filter(Boolean).join(', ');
+}
 
 /** Valor como aparece no documento (opção pelo nome, data DD/MM/AAAA, telefone com máscara). */
 function valorExibido(c: CampoDoc): string | null {
@@ -158,7 +164,11 @@ class Pagina {
   }
 }
 
-export async function gerarPdfGrupo(f: FichaGrupo): Promise<Uint8Array> {
+/**
+ * PDF do grupo. `pessoas` só troca o nome pelo da pessoa cadastrada: o CPF e o nascimento
+ * nunca entram neste documento, que sai da empresa.
+ */
+export async function gerarPdfGrupo(f: FichaGrupo, pessoas: PessoasDoDocumento = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(seguro(`Ficha de produção: ${f.show.nome}`));
   doc.setAuthor(seguro(f.nomeExibicao));
@@ -208,7 +218,7 @@ export async function gerarPdfGrupo(f: FichaGrupo): Promise<Uint8Array> {
       if (c.tipo === 'lista_voos') {
         for (const v of lerVoos(c.valor)) {
           p.garantir(40);
-          p.escrever(`${v.nome}${v.origem ? ` (${v.origem})` : ''}`, { tamanho: 9.5, negrito: true });
+          p.escrever(`${nomeAtual(v, pessoas)}${v.origem ? ` (${v.origem})` : ''}`, { tamanho: 9.5, negrito: true });
           const det = textoDoVoo(v);
           if (det) p.escrever(det, { tamanho: 9.5, x: xRecuo });
           if (v.cartao) {
@@ -223,7 +233,7 @@ export async function gerarPdfGrupo(f: FichaGrupo): Promise<Uint8Array> {
       if (c.tipo === 'lista_quartos') {
         p.garantir(30);
         p.escrever(`${c.rotulo}:`, { tamanho: 9.5, negrito: true, cor: COR.suave });
-        for (const q of lerQuartos(c.valor)) p.escrever(`${nomeDoQuarto(q.tipo)}: ${q.hospedes}`, { tamanho: 9.5, x: xRecuo });
+        for (const q of lerQuartos(c.valor)) p.escrever(`${nomeDoQuarto(q.tipo, q.nomeOutro)}: ${q.hospedes.map((h) => nomeAtual(h, pessoas)).join(', ')}`, { tamanho: 9.5, x: xRecuo });
         p.y -= 3;
         continue;
       }
@@ -286,7 +296,11 @@ export async function gerarPdfGrupo(f: FichaGrupo): Promise<Uint8Array> {
 // .docx (editável)
 // ---------------------------------------------------------------------------
 
-export async function gerarDocx(f: FichaCompleta): Promise<Uint8Array> {
+/**
+ * .docx interno. Com `pessoaId`, nome, CPF e nascimento vêm da pessoa cadastrada (`pessoas`, montado na
+ * hora de gerar). Pessoa fora de `pessoas` (lixeira) fica com o nome guardado e sem CPF.
+ */
+export async function gerarDocx(f: FichaCompleta, pessoas: PessoasDoDocumento = {}): Promise<Uint8Array> {
   const p = (texto: string, o: { negrito?: boolean; cor?: string; tamanho?: number } = {}) =>
     new Paragraph({ children: [new TextRun({ text: texto, bold: o.negrito, color: o.cor, size: o.tamanho })] });
   const comLink = (antes: string, l: { texto: string; url: string } | null) =>
@@ -329,14 +343,21 @@ export async function gerarDocx(f: FichaCompleta): Promise<Uint8Array> {
       if (c.tipo === 'lista_voos') {
         corpo.push(p(`${c.rotulo}:`, { negrito: true }));
         for (const v of lerVoos(c.valor)) {
-          const linha = `${v.nome}${v.origem ? ` (${v.origem})` : ''}${textoDoVoo(v) ? `. ${textoDoVoo(v)}` : ''}`;
+          const pessoal = dadosPessoais(v.pessoaId, pessoas);
+          const linha = `${nomeAtual(v, pessoas)}${v.origem ? ` (${v.origem})` : ''}${textoDoVoo(v) ? `. ${textoDoVoo(v)}` : ''}${pessoal ? `. ${pessoal}` : ''}`;
           corpo.push(comLink(linha, v.cartao ? { texto: 'Cartão de embarque', url: v.cartao } : null));
         }
         continue;
       }
       if (c.tipo === 'lista_quartos') {
         corpo.push(p(`${c.rotulo}:`, { negrito: true }));
-        for (const q of lerQuartos(c.valor)) corpo.push(p(`${nomeDoQuarto(q.tipo)}: ${q.hospedes}`));
+        for (const q of lerQuartos(c.valor)) {
+          const quem = q.hospedes.map((h) => {
+            const pessoal = dadosPessoais(h.pessoaId, pessoas);
+            return `${nomeAtual(h, pessoas)}${pessoal ? ` (${pessoal})` : ''}`;
+          });
+          corpo.push(p(`${nomeDoQuarto(q.tipo, q.nomeOutro)}: ${quem.join(', ')}`));
+        }
         continue;
       }
       if (c.tipo === 'texto_longo') {

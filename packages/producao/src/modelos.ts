@@ -44,7 +44,8 @@ export function validarConteudo(tipo: TipoModelo, bruto: unknown): unknown {
   if (tipo === 'room_list') {
     const json = validarQuartos(bruto);
     if (!json) throw new Error('Informe ao menos uma linha de quarto.');
-    return lerQuartos(json);
+    // O modelo guarda o formato simples da tela (quarto e quem fica, em texto); a ficha converte ao aplicar.
+    return lerQuartos(json).map((q) => ({ tipo: q.tipo, hospedes: q.hospedes.map((h) => h.nome).join(', ') }));
   }
   if (tipo === 'flight_list') {
     const linhas = (Array.isArray(bruto) ? bruto : [])

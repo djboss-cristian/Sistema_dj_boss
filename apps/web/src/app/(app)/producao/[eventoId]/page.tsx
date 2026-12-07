@@ -8,7 +8,6 @@ import { TIPOS_DE_QUARTO } from '@djboss/financeiro';
 import {
   abrirFicha,
   campoVisivel,
-  COLUNAS_VOO,
   formatarTelefone,
   FUNCOES_CONTATO,
   lerQuartos,
@@ -20,13 +19,14 @@ import {
   minutaDoShow,
   NOMES_STATUS_CAMPO,
   nomeDoQuarto,
+  opcoesDePessoas,
   valoresDaSecao,
   type CampoDaFicha,
   type FichaCompleta,
+  type OpcaoDePessoa,
   type SecaoDaFicha,
   type StatusCampo,
   type TipoModelo,
-  type Voo,
 } from '@djboss/producao';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
@@ -48,6 +48,7 @@ import {
   salvarSecaoAcao,
 } from '../acoes';
 import { BotaoCopiar, EnviarAnexo, LinkDoGrupo, SeletorModelo } from '../cliente';
+import { EditorDeQuartos, EditorDeVoos } from './listas';
 
 export const metadata: Metadata = { title: 'Ficha de produção' };
 
@@ -139,64 +140,23 @@ function EntradaDoCampo({ c }: { c: CampoDaFicha }) {
   );
 }
 
-const VOO_VAZIO: Voo = { nome: '', origem: '', voo: '', codigo: '', cartao: '' };
+type Opcoes = OpcaoDePessoa[];
 
-/** Flight list do show: vem da Configuração; aqui entram voo, código de embarque e link do cartão. */
-function TabelaVoos({ c }: { c: CampoDaFicha }) {
-  const linhas = [...lerVoos(c.valor), VOO_VAZIO, VOO_VAZIO];
-  return (
-    <fieldset className="grid gap-2">
-      <legend className="rotulo">{c.rotulo}</legend>
-      <input type="hidden" name={`${c.chave}_linhas`} value={linhas.length} />
-      {linhas.map((v, i) => (
-        <div key={i} className="grid gap-2 rounded-xl border border-borda p-2 sm:grid-cols-2">
-          {COLUNAS_VOO.map((col) => (
-            <input
-              key={col.chave}
-              name={`${c.chave}_${i}_${col.chave}`}
-              defaultValue={v[col.chave]}
-              className={`campo ${col.chave === 'cartao' ? 'sm:col-span-2' : ''}`}
-              placeholder={col.dica ? `${col.rotulo}: ${col.dica}` : col.rotulo}
-              aria-label={`${col.rotulo}, linha ${i + 1}`}
-              inputMode={col.chave === 'cartao' ? 'url' : undefined}
-            />
-          ))}
-        </div>
-      ))}
-      <p className="ajuda">Linha em branco é ignorada. O link do cartão de embarque é opcional e precisa começar com https://.</p>
-    </fieldset>
-  );
+/** Flight list do show: uma pessoa por voo. */
+function TabelaVoos({ c, opcoes }: { c: CampoDaFicha; opcoes: Opcoes }) {
+  return <EditorDeVoos chave={c.chave} rotulo={c.rotulo} inicial={lerVoos(c.valor)} opcoes={opcoes} />;
 }
 
-/** Room list do show: vem da Configuração; cada show ajusta quem fica em cada quarto. */
-function TabelaQuartos({ c }: { c: CampoDaFicha }) {
-  const linhas = [...lerQuartos(c.valor), { tipo: '', hospedes: '' }, { tipo: '', hospedes: '' }];
-  return (
-    <fieldset className="grid gap-2">
-      <legend className="rotulo">{c.rotulo}</legend>
-      <input type="hidden" name={`${c.chave}_linhas`} value={linhas.length} />
-      {linhas.map((q, i) => (
-        <div key={i} className="grid gap-2 sm:grid-cols-[10rem_1fr]">
-          <select name={`${c.chave}_${i}_tipo`} defaultValue={q.tipo} className="campo" aria-label={`Quarto, linha ${i + 1}`}>
-            <option value="">Quarto…</option>
-            {TIPOS_DE_QUARTO.map((t) => (
-              <option key={t.valor} value={t.valor}>
-                {t.texto}
-              </option>
-            ))}
-          </select>
-          <input name={`${c.chave}_${i}_hospedes`} defaultValue={q.hospedes} className="campo" placeholder="Quem fica" aria-label={`Quem fica, linha ${i + 1}`} />
-        </div>
-      ))}
-      <p className="ajuda">Linha em branco é ignorada.</p>
-    </fieldset>
-  );
+/** Room list do show: quartos de qualquer tipo, com as pessoas de cada um. */
+function TabelaQuartos({ c, opcoes }: { c: CampoDaFicha; opcoes: Opcoes }) {
+  const inicial = lerQuartos(c.valor).map((q) => ({ tipo: q.tipo, nomeOutro: q.nomeOutro ?? '', vagas: q.vagas, hospedes: q.hospedes }));
+  return <EditorDeQuartos chave={c.chave} rotulo={c.rotulo} inicial={inicial} opcoes={opcoes} tipos={TIPOS_DE_QUARTO} />;
 }
 
 /** Campo editável: obrigatório (horário, local, hotel) tem status próprio; os demais confirmam ao preencher. */
-function CampoEditavel({ c }: { c: CampoDaFicha }) {
-  if (c.tipo === 'lista_voos') return <TabelaVoos c={c} />;
-  if (c.tipo === 'lista_quartos') return <TabelaQuartos c={c} />;
+function CampoEditavel({ c, opcoes }: { c: CampoDaFicha; opcoes: Opcoes }) {
+  if (c.tipo === 'lista_voos') return <TabelaVoos c={c} opcoes={opcoes} />;
+  if (c.tipo === 'lista_quartos') return <TabelaQuartos c={c} opcoes={opcoes} />;
   if (c.obrigatorio) {
     return (
       <div className={`grid gap-2 rounded-xl border p-3 sm:grid-cols-[1fr_10rem] ${COR_CAMPO[c.status]}`}>
@@ -265,7 +225,7 @@ function CampoLeitura({ c }: { c: CampoDaFicha }) {
         <ul className="mt-1 grid gap-1">
           {lerQuartos(c.valor).map((q, i) => (
             <li key={i}>
-              <span className="font-semibold">{nomeDoQuarto(q.tipo)}:</span> {q.hospedes}
+              <span className="font-semibold">{nomeDoQuarto(q.tipo, q.nomeOutro)}:</span> {q.hospedes.map((h) => h.nome).join(', ') || 'sem hóspedes'}
             </li>
           ))}
         </ul>
@@ -316,7 +276,7 @@ function CaixaTexto({ f, s, c, modelos }: { f: FichaCompleta; s: SecaoDaFicha; c
 }
 
 /** Seção como cartão: status da seção, campos, contatos, checklist, anexos, observações e responsável. */
-function CartaoSecao({ f, s, pessoas, minuta, modelos }: { f: FichaCompleta; s: SecaoDaFicha; pessoas: { id: string; nome: string }[]; minuta: string | null; modelos: Modelos }) {
+function CartaoSecao({ f, s, pessoas, opcoes, minuta, modelos }: { f: FichaCompleta; s: SecaoDaFicha; pessoas: { id: string; nome: string }[]; opcoes: Opcoes; minuta: string | null; modelos: Modelos }) {
   const editar = f.podeEditar;
   const pendentes = s.status === 'nao_se_aplica' ? 0 : s.campos.filter((c) => c.obrigatorio && c.status === 'pendente').length;
   const feitos = s.checklist.filter((i) => i.feito).length;
@@ -374,7 +334,7 @@ function CartaoSecao({ f, s, pessoas, minuta, modelos }: { f: FichaCompleta; s: 
           {campos.map((c) => (
             <div key={c.chave} className={`grid gap-2 ${c.soSe ? 'so-aereo' : ''}`}>
               {c.bloco && <h3 className="mt-2 font-bold">{c.bloco}</h3>}
-              <CampoEditavel c={c} />
+              <CampoEditavel c={c} opcoes={opcoes} />
             </div>
           ))}
           <div className="grid gap-3 sm:grid-cols-2">
@@ -559,6 +519,8 @@ export default async function PaginaFicha({ params }: { params: Promise<{ evento
   }
   const pessoas = f.podeEditar ? await pessoasDoSistema(db(), acesso) : [];
   const modelos: Modelos = f.podeEditar ? await listarTodosOsModelos(db(), acesso) : {};
+  // Só id e nome das pessoas: o CPF nunca vai para o navegador.
+  const opcoes = f.podeEditar ? await opcoesDePessoas(db(), acesso, eventoId) : [];
   const minuta = await minutaDoShow(db(), acesso, eventoId);
   const podeDocx = f.podeEditar || tem(acesso, 'financeiro', 'ver');
   const doc = f.documento;
@@ -672,7 +634,7 @@ export default async function PaginaFicha({ params }: { params: Promise<{ evento
       {/* Seções na ordem do PDF */}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {f.secoes.map((s) => (
-          <CartaoSecao key={s.tipo} f={f} s={s} pessoas={pessoas} minuta={s.tipo === 'hospedagem' ? minuta : null} modelos={modelos} />
+          <CartaoSecao key={s.tipo} f={f} s={s} pessoas={pessoas} opcoes={opcoes} minuta={s.tipo === 'hospedagem' ? minuta : null} modelos={modelos} />
         ))}
       </div>
     </>

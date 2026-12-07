@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { and, asc, desc, eq, gte, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { vivo, type Db } from '@djboss/db';
 import {
@@ -17,7 +17,7 @@ import {
   pessoa,
   usuario,
 } from '@djboss/db/schema';
-import { AcessoNegado, ehAdministrador, executarComo, exigir, tem, type Acesso } from '@djboss/core';
+import { AcessoNegado, ehAdministrador, executarComo, exigir, formatarCpf, mascararCpf, tem, type Acesso } from '@djboss/core';
 import { ITENS_CONFIGURACAO, lerConfiguracao, validar } from '@djboss/financeiro';
 import {
   CAMPOS,
@@ -25,7 +25,9 @@ import {
   contarPendentes,
   expiracaoDoLink,
   lerQuartos,
+  lerVoos,
   minutaHotel,
+  nomeAtual,
   normalizarTelefone,
   SECOES,
   SECOES_INTERNAS,
@@ -34,6 +36,7 @@ import {
   validarVoos,
   voosDaConfiguracao,
   type DefinicaoCampo,
+  type PessoasDoDocumento,
   type StatusCampo,
   type TipoSecao,
 } from './regras';
@@ -440,6 +443,19 @@ function valorDoCampo(def: DefinicaoCampo, bruto: unknown): string | null {
   }
 }
 
+/** Pessoas ligadas a voos e quartos: ids de pessoas que não existem são recusados (as da lixeira continuam valendo). */
+async function conferirPessoas(db: Db, defs: DefinicaoCampo[], novos: { chave: string; valor: string | null }[]): Promise<void> {
+  const ids = new Set<string>();
+  for (const n of novos) {
+    const tipo = defs.find((d) => d.chave === n.chave)?.tipo;
+    if (tipo === 'lista_voos') lerVoos(n.valor).forEach((v) => v.pessoaId && ids.add(v.pessoaId));
+    if (tipo === 'lista_quartos') lerQuartos(n.valor).forEach((q) => q.hospedes.forEach((h) => h.pessoaId && ids.add(h.pessoaId)));
+  }
+  if (!ids.size) return;
+  const achadas = await db.select({ id: pessoa.id }).from(pessoa).where(inArray(pessoa.id, [...ids]));
+  if (achadas.length !== ids.size) throw new Error('Pessoa não encontrada. Escolha de novo na lista.');
+}
+
 export interface DadosSecao {
   /** Status da seção. */
   status?: StatusCampo;
@@ -462,6 +478,7 @@ export async function salvarSecao(db: Db, a: Acesso, eventoId: string, tipo: Tip
     const anterior = anteriores.find((x) => x.chave === chave)?.valor ?? null;
     return { chave, valor, status: statusAutomatico(def, valor, informado, anterior) };
   });
+  await conferirPessoas(db, defs, novos);
   if (dados.responsavelId) {
     const [u] = await db.select({ id: usuario.id }).from(usuario).where(and(eq(usuario.id, dados.responsavelId), eq(usuario.ativo, true)));
     if (!u) throw new Error('Responsável não encontrado.');
@@ -798,6 +815,8 @@ export async function minutaDoShow(db: Db, a: Acesso, eventoId: string): Promise
   const f = await abrirFicha(db, a, eventoId);
   const h = f.secoes.find((s) => s.tipo === 'hospedagem')!;
   const v = (chave: string) => h.campos.find((c) => c.chave === chave)?.valor ?? null;
+  // A minuta vai para o hotel: só nomes, sem CPF.
+  const pessoas = await dadosDasPessoas(db, a, f);
   return minutaHotel({
     nomeDocumentos: await textoDaConfiguracao(db, 'nome_documentos'),
     nomeExibicao: f.nomeExibicao,
@@ -806,8 +825,98 @@ export async function minutaDoShow(db: Db, a: Acesso, eventoId: string): Promise
     entrada: v('entrada'),
     saida: v('saida'),
     chegada: v('chegada'),
-    quartos: lerQuartos(v('quartos_lista')),
+    quartos: lerQuartos(v('quartos_lista')).map((q) => ({ ...q, hospedes: q.hospedes.map((x) => ({ ...x, nome: nomeAtual(x, pessoas) })) })),
     alimentacao: v('alimentacao'),
     hospedes: f.equipe,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Pessoas cadastradas nos voos e nos quartos
+// ---------------------------------------------------------------------------
+
+/** Administrador e Produção (editar) veem o CPF inteiro; os demais, mascarado. */
+const veCpfInteiro = (a: Acesso) => ehAdministrador(a) || tem(a, 'producao', 'editar');
+
+/**
+ * Dados atuais das pessoas citadas nos voos e nos quartos da ficha, na hora de gerar o documento.
+ * Pessoa na lixeira não entra: o documento volta ao nome guardado e sem CPF.
+ * O CPF vem formatado, e mascarado para quem não edita a Produção.
+ */
+export async function dadosDasPessoas(db: Db, a: Acesso, f: FichaCompleta): Promise<PessoasDoDocumento> {
+  const ids = new Set<string>();
+  for (const s of f.secoes) {
+    for (const c of s.campos) {
+      if (c.tipo === 'lista_voos') lerVoos(c.valor).forEach((v) => v.pessoaId && ids.add(v.pessoaId));
+      if (c.tipo === 'lista_quartos') lerQuartos(c.valor).forEach((q) => q.hospedes.forEach((h) => h.pessoaId && ids.add(h.pessoaId)));
+    }
+  }
+  if (!ids.size) return {};
+  const linhas = await db
+    .select({ id: pessoa.id, nome: pessoa.nomeCompleto, cpf: pessoa.cpf, nascimento: pessoa.nascimento })
+    .from(pessoa)
+    .where(and(inArray(pessoa.id, [...ids]), isNull(pessoa.apagadoEm)));
+  const inteiro = veCpfInteiro(a);
+  return Object.fromEntries(
+    linhas.map((l) => [
+      l.id,
+      { nome: l.nome, cpf: l.cpf ? (inteiro ? formatarCpf(l.cpf) : mascararCpf(l.cpf)) : null, nascimento: inteiro ? l.nascimento : null },
+    ]),
+  );
+}
+
+export interface OpcaoDePessoa {
+  /** Pessoa cadastrada; null para quem só tem nome (convidado da equipe ou usuário sem ficha). */
+  pessoaId: string | null;
+  /** Nome que a lista guarda. */
+  nome: string;
+  /** Texto do seletor. */
+  rotulo: string;
+  grupo: 'equipe' | 'outras';
+}
+
+/**
+ * Quem pode entrar nas listas de voo e de quarto: primeiro a equipe do show, depois as demais pessoas
+ * cadastradas. Sem CPF e sem outros dados da ficha: só id e nome.
+ */
+export async function opcoesDePessoas(db: Db, a: Acesso, eventoId: string): Promise<OpcaoDePessoa[]> {
+  const p = await permissao(db, a, eventoId);
+  if (!p.podeEditar) throw new AcessoNegado();
+  const rotuloDe = (completo: string, artistico: string | null) => (artistico && artistico !== completo ? `${completo} (${artistico})` : completo);
+  const equipe = await db
+    .select({
+      nomeLivre: eventoEquipe.nome,
+      nomeUsuario: usuario.nome,
+      pessoaId: pessoa.id,
+      nomeCompleto: pessoa.nomeCompleto,
+      nomeArtistico: pessoa.nomeArtistico,
+    })
+    .from(eventoEquipe)
+    .leftJoin(usuario, eq(usuario.id, eventoEquipe.usuarioId))
+    // Usuário com login mapeia pela ficha de pessoa ligada a ele (pessoa.usuarioId).
+    .leftJoin(pessoa, and(isNull(pessoa.apagadoEm), or(eq(pessoa.id, eventoEquipe.pessoaId), eq(pessoa.usuarioId, eventoEquipe.usuarioId))))
+    .where(eq(eventoEquipe.eventoId, eventoId))
+    .orderBy(asc(eventoEquipe.criadoEm));
+  const saida: OpcaoDePessoa[] = [];
+  const usadas = new Set<string>();
+  for (const e of equipe) {
+    if (e.pessoaId) {
+      if (usadas.has(e.pessoaId)) continue;
+      usadas.add(e.pessoaId);
+      saida.push({ pessoaId: e.pessoaId, nome: e.nomeCompleto!, rotulo: rotuloDe(e.nomeCompleto!, e.nomeArtistico), grupo: 'equipe' });
+      continue;
+    }
+    const nome = e.nomeUsuario ?? e.nomeLivre;
+    if (nome) saida.push({ pessoaId: null, nome, rotulo: nome, grupo: 'equipe' });
+  }
+  const outras = await db
+    .select({ id: pessoa.id, nomeCompleto: pessoa.nomeCompleto, nomeArtistico: pessoa.nomeArtistico })
+    .from(pessoa)
+    .where(isNull(pessoa.apagadoEm))
+    .orderBy(asc(pessoa.nomeCompleto));
+  for (const o of outras) {
+    if (usadas.has(o.id)) continue;
+    saida.push({ pessoaId: o.id, nome: o.nomeCompleto, rotulo: rotuloDe(o.nomeCompleto, o.nomeArtistico), grupo: 'outras' });
+  }
+  return saida;
 }

@@ -68,7 +68,7 @@ describe('modelos de documento', () => {
     const show1 = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Show Um', vendedorId: c.vendedor.usuarioId });
     await abrirFicha(c.db, c.dono, show1);
     expect(await valorDoCampo(show1, 'rider_camarim')).toBe('Água sem gás');
-    expect(JSON.parse((await valorDoCampo(show1, 'quartos_lista'))!)).toEqual([{ tipo: 'duplo', hospedes: 'Roadie Exemplo' }]);
+    expect(JSON.parse((await valorDoCampo(show1, 'quartos_lista'))!)).toEqual([{ tipo: 'duplo', vagas: 2, hospedes: [{ nome: 'Roadie Exemplo' }] }]);
 
     await arquivarModelo(c.db, c.dono, rider);
     await arquivarModelo(c.db, c.dono, quartos);
