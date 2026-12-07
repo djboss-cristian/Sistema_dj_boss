@@ -58,3 +58,8 @@ export function agruparPorMes<T extends { data: string }>(itens: T[]): { mes: st
   }
   return grupos;
 }
+
+/** Status que vale ao trocar de vista: cruzar a fronteira da cascata (entrar ou sair) descarta o filtro. */
+export function statusAoTrocarDeVista<S extends string>(de: Vista, para: Vista, status: S | undefined): S | undefined {
+  return (de === 'cascata') !== (para === 'cascata') ? undefined : status;
+}

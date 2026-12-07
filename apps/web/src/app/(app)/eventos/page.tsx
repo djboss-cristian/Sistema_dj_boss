@@ -8,7 +8,7 @@ import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
 import { dataBR, diaMes, mesPorExtenso } from '@/lib/formatar';
 import { obterAcesso } from '@/lib/sessao';
-import { agruparPorMes, diasEntre, nomeDiaSemana, periodo, type Vista } from './calendario';
+import { agruparPorMes, diasEntre, nomeDiaSemana, periodo, statusAoTrocarDeVista, type Vista } from './calendario';
 import { COR_STATUS, LegendaStatus, LinhaShow, SeloEvento } from './componentes';
 import { SeletorVista } from './seletor-vista';
 
@@ -51,6 +51,8 @@ export default async function PaginaAgenda({ searchParams }: { searchParams: Pro
 
   const link = (mudar: Record<string, string>) => {
     const q = new URLSearchParams({ vista, data: ancora, ...(statusUrl && { status: statusUrl }), ...(cidade && { cidade }), ...(pessoaId && { pessoa: pessoaId }), ...mudar });
+    // Valor vazio tira o parâmetro da URL.
+    for (const [k, v] of [...q]) if (v === '') q.delete(k);
     return `/eventos?${q}`;
   };
   const porDia = new Map<string, EventoNaAgenda[]>();
@@ -116,7 +118,7 @@ export default async function PaginaAgenda({ searchParams }: { searchParams: Pro
               ['dia', 'Dia'],
               ['cascata', 'Cascata'],
             ] as [Vista, string][]
-          ).map(([v, t]) => ({ vista: v, texto: t, href: link({ vista: v }) }))}
+          ).map(([v, t]) => ({ vista: v, texto: t, href: link({ vista: v, status: statusAoTrocarDeVista(vista, v, statusUrl) ?? '' }) }))}
         />
       </div>
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agruparPorMes } from './calendario';
+import { agruparPorMes, statusAoTrocarDeVista } from './calendario';
 
 describe('agruparPorMes', () => {
   it('lista vazia devolve []', () => {
@@ -25,5 +25,19 @@ describe('agruparPorMes', () => {
       { data: '2026-12-05', id: 'y' },
     ]);
     expect(r[0]!.itens.map((i) => i.id)).toEqual(['x', 'y']);
+  });
+});
+
+describe('statusAoTrocarDeVista', () => {
+  it('entrar na cascata ou sair dela descarta o status', () => {
+    expect(statusAoTrocarDeVista('cascata', 'mes', 'verde')).toBeUndefined();
+    expect(statusAoTrocarDeVista('cascata', 'semana', 'todos')).toBeUndefined();
+    expect(statusAoTrocarDeVista('mes', 'cascata', 'amarelo')).toBeUndefined();
+    expect(statusAoTrocarDeVista('dia', 'cascata', undefined)).toBeUndefined();
+  });
+  it('entre mês, semana e dia mantém o status; dentro da cascata também', () => {
+    expect(statusAoTrocarDeVista('mes', 'semana', 'cinza')).toBe('cinza');
+    expect(statusAoTrocarDeVista('dia', 'mes', undefined)).toBeUndefined();
+    expect(statusAoTrocarDeVista('cascata', 'cascata', 'todos')).toBe('todos');
   });
 });
