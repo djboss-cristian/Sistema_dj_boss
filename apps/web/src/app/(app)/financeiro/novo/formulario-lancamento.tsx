@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { ListaComCriacao } from '@/components/lista-com-criacao';
 import { criarCategoriaRapida, salvarLancamento, sugerirCategoriaAcao } from '../acoes';
 import { ehFalhaDeRede, guardarNaFila } from './fila';
+import { aplicarAtalho, type Atalho } from './atalhos';
 import { podeGuardarOffline, type Modo, type PayloadLancamento, type Repeticao } from './tipos';
 
 type Opcao = { valor: string; texto: string };
@@ -91,7 +92,12 @@ export function FormularioLancamento(d: DadosFormulario) {
     const pedido = ++pedidoSugestao.current;
     if (modo === 'transferencia' || escolheuCategoria.current || texto.trim().length < 3) return;
     espera.current = setTimeout(async () => {
-      const r = await sugerirCategoriaAcao(texto, modo);
+      let r: Awaited<ReturnType<typeof sugerirCategoriaAcao>>;
+      try {
+        r = await sugerirCategoriaAcao(texto, modo);
+      } catch {
+        return; // sem internet: a sugestão é só um adianto
+      }
       if (!r || pedido !== pedidoSugestao.current || escolheuCategoria.current) return;
       const tipo = modo === 'receita' ? 'receita' : 'despesa';
       const cat = d.categorias.find((c) => c.id === r.categoriaId && c.tipo === tipo);
@@ -102,11 +108,15 @@ export function FormularioLancamento(d: DadosFormulario) {
     }, 400);
   }
 
-  function trocarModo(m: Modo) {
-    setModo(m);
-    zerarCategoria();
-    setResultado({});
-    if (m !== 'despesa' && forma === 'cartao_credito') setForma('pix');
+  function usarAtalho(a: Atalho) {
+    const r = aplicarAtalho({ modo, forma, repeticao }, a);
+    if (r.limparCategoria) {
+      setModo(r.modo);
+      zerarCategoria();
+      setResultado({});
+    }
+    setForma(r.forma);
+    setRepeticao(r.repeticao);
   }
 
   function montar(f: FormData): PayloadLancamento {
@@ -181,24 +191,17 @@ export function FormularioLancamento(d: DadosFormulario) {
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {(
             [
-              ['receita', 'Receita', modo === 'receita', () => trocarModo('receita')],
-              ['despesa', 'Despesa', modo === 'despesa' && !cartao, () => {
-                trocarModo('despesa');
-                setForma('pix');
-              }],
-              ['cartao', 'Compra no cartão', cartao, () => {
-                if (modo !== 'despesa') trocarModo('despesa');
-                setRepeticao('unica');
-                setForma('cartao_credito');
-              }],
-              ['transferencia', 'Transferência', modo === 'transferencia', () => trocarModo('transferencia')],
-            ] as [string, string, boolean, () => void][]
-          ).map(([chave, texto, ativo, aoClicar]) => (
+              ['receita', 'Receita', modo === 'receita'],
+              ['despesa', 'Despesa', modo === 'despesa' && !cartao],
+              ['cartao', 'Compra no cartão', cartao],
+              ['transferencia', 'Transferência', modo === 'transferencia'],
+            ] as [Atalho, string, boolean][]
+          ).map(([chave, texto, ativo]) => (
             <button
               key={chave}
               type="button"
               aria-pressed={ativo}
-              onClick={aoClicar}
+              onClick={() => usarAtalho(chave)}
               className={`botao-secundario min-h-14 px-2 text-base font-semibold ${ativo ? 'border-couro bg-couro text-sobre-couro' : ''}`}
             >
               {texto}
