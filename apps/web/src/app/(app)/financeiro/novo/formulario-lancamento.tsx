@@ -2,9 +2,11 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { ListaComCriacao } from '@/components/lista-com-criacao';
-import { criarCategoriaRapida, salvarLancamento, sugerirCategoriaAcao } from '../acoes';
+import { MODOS_RATEIO, NOMES_MODO_RATEIO, type ModoRateio } from '@djboss/financeiro/rateio-calculo';
+import { criarCategoriaRapida, criarCentroCustoRapido, salvarLancamento, sugerirCategoriaAcao, sugerirCentroCustoAcao, sugerirRateioAcao } from '../acoes';
 import { ehFalhaDeRede, guardarNaFila } from './fila';
 import { aplicarAtalho, type Atalho } from './atalhos';
+import { calcularPartes, centavosDoTexto, type LinhaRateio, type TipoManual } from './rateio-logica';
 import { podeGuardarOffline, type Modo, type PayloadLancamento, type Repeticao } from './tipos';
 
 type Opcao = { valor: string; texto: string };
@@ -23,9 +25,15 @@ export interface DadosFormulario {
   categorias: { id: string; nome: string; tipo: 'receita' | 'despesa'; subcategorias: { id: string; nome: string }[] }[];
   formas: Opcao[];
   /** Shows que podem receber o lançamento (custo ou receita do show). */
-  shows: { id: string; rotulo: string }[];
+  shows: { id: string; rotulo: string; cacheCentavos?: number | null }[];
+  /** Centros de custo além dos shows (Carro, Estúdio, turnê). */
+  centros?: { id: string; nome: string }[];
   eventoInicial?: string;
+  /** Show do dia (ou da véspera), já no formato da lista: "evento:<id>". */
+  destinoSugerido?: string;
 }
+
+const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 const REPETICOES: { valor: Repeticao; texto: string; ajuda: string }[] = [
   { valor: 'unica', texto: 'Só desta vez', ajuda: 'Uma despesa avulsa.' },
@@ -58,6 +66,21 @@ export function FormularioLancamento(d: DadosFormulario) {
   const [forma, setForma] = useState(d.cartaoInicial && d.modoInicial === 'despesa' ? 'cartao_credito' : d.repeticaoInicial === 'unica' ? 'pix' : 'boleto');
   const [jaPago, setJaPago] = useState(false);
   const [divisao, setDivisao] = useState<Linha[]>([]);
+  /** Centro de custo: "evento:<id>" (cada show é um centro de custo), "centro:<id>" ou vazio. */
+  const destinoInicial = d.eventoInicial ? `evento:${d.eventoInicial}` : (d.destinoSugerido ?? '');
+  const [destino, setDestino] = useState(destinoInicial);
+  const [destinoFoiSugerido, setDestinoFoiSugerido] = useState(!d.eventoInicial && Boolean(d.destinoSugerido));
+  const escolheuDestino = useRef(Boolean(d.eventoInicial));
+  const pedidoDestino = useRef(0);
+  const [centrosCriados, setCentrosCriados] = useState<{ id: string; nome: string }[]>([]);
+  const [valorTexto, setValorTexto] = useState('');
+  const [dataTexto, setDataTexto] = useState(d.hoje);
+  // "Dividir entre shows": vem sugerido, em partes iguais, e dá para mudar tudo.
+  const [dividir, setDividir] = useState(false);
+  const [linhasRateio, setLinhasRateio] = useState<LinhaRateio[]>([]);
+  const [modoRateio, setModoRateio] = useState<ModoRateio>('igual');
+  const [tipoManual, setTipoManual] = useState<TipoManual>('valor');
+  const [buscandoShows, setBuscandoShows] = useState(false);
   const [chave, setChave] = useState(novaChave);
   const [resultado, setResultado] = useState<{ erro?: string; ok?: string; id?: string; offline?: boolean }>({});
   const [enviando, iniciar] = useTransition();
@@ -119,8 +142,52 @@ export function FormularioLancamento(d: DadosFormulario) {
     setRepeticao(r.repeticao);
   }
 
+  /** A data mudou: sugere o show do dia (ou da véspera), se a pessoa ainda não escolheu. */
+  function aoMudarData(data: string) {
+    setDataTexto(data);
+    if (escolheuDestino.current || modo === 'transferencia' || !d.shows.length || !/^\d{4}-\d{2}-\d{2}$/.test(data)) return;
+    const pedido = ++pedidoDestino.current;
+    sugerirCentroCustoAcao(data)
+      .then((r) => {
+        if (pedido !== pedidoDestino.current || escolheuDestino.current) return;
+        setDestino(r);
+        setDestinoFoiSugerido(Boolean(r));
+      })
+      .catch(() => {}); // sem internet: a sugestão é só um adianto
+  }
+
+  async function abrirDivisao() {
+    setDividir(true);
+    setModoRateio('igual');
+    setBuscandoShows(true);
+    let sugeridos: Awaited<ReturnType<typeof sugerirRateioAcao>> = [];
+    try {
+      sugeridos = await sugerirRateioAcao(dataTexto);
+    } catch {
+      // sem internet: escolha os shows na lista abaixo
+    }
+    const linhas: LinhaRateio[] = sugeridos.map((s) => ({ ...s, marcado: true, quantidade: '' }));
+    const atual = destino.startsWith('evento:') ? destino.slice(7) : '';
+    const show = d.shows.find((s) => s.id === atual);
+    if (show && !linhas.some((l) => l.eventoId === show.id)) {
+      linhas.push({ eventoId: show.id, rotulo: show.rotulo, cacheCentavos: show.cacheCentavos ?? null, marcado: true, quantidade: '' });
+    }
+    setLinhasRateio(linhas);
+    setBuscandoShows(false);
+  }
+
+  function adicionarShowNaDivisao(id: string) {
+    const show = d.shows.find((s) => s.id === id);
+    if (!show || linhasRateio.some((l) => l.eventoId === id)) return;
+    setLinhasRateio([...linhasRateio, { eventoId: show.id, rotulo: show.rotulo, cacheCentavos: show.cacheCentavos ?? null, marcado: true, quantidade: '' }]);
+  }
+
+  const divisaoAtiva = dividir && modo === 'despesa' && !recorrente;
+  const partes = calcularPartes(centavosDoTexto(valorTexto), linhasRateio, modoRateio, tipoManual);
+
   function montar(f: FormData): PayloadLancamento {
     const t = (k: string) => String(f.get(k) ?? '').trim();
+    const ligado = modo !== 'transferencia' && !recorrente && !divisaoAtiva;
     return {
       chaveOffline: chave,
       modo,
@@ -143,7 +210,15 @@ export function FormularioLancamento(d: DadosFormulario) {
       mesBalao: '',
       observacoes: t('observacoes'),
       etiquetas: t('etiquetas'),
-      eventoId: modo !== 'transferencia' && !recorrente ? t('eventoId') : '',
+      eventoId: ligado && destino.startsWith('evento:') ? destino.slice(7) : '',
+      centroCustoId: ligado && destino.startsWith('centro:') ? destino.slice(7) : '',
+      rateio: divisaoAtiva
+        ? {
+            modo: modoRateio,
+            tipoManual,
+            destinos: linhasRateio.filter((l) => l.marcado).map((l) => ({ eventoId: l.eventoId, quantidade: l.quantidade })),
+          }
+        : null,
       divisao: modo === 'despesa' && !recorrente ? divisao : [],
     };
   }
@@ -154,11 +229,23 @@ export function FormularioLancamento(d: DadosFormulario) {
     setJaPago(false);
     setDivisao([]);
     setChave(novaChave());
+    pedidoDestino.current++;
+    escolheuDestino.current = false;
+    setDestino(d.destinoSugerido ?? '');
+    setDestinoFoiSugerido(Boolean(d.destinoSugerido));
+    setValorTexto('');
+    setDataTexto(d.hoje);
+    setDividir(false);
+    setLinhasRateio([]);
   }
 
   function aoEnviar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const payload = montar(new FormData(e.currentTarget));
+    if (payload.rateio && !payload.rateio.destinos.length) {
+      setResultado({ erro: 'Marque ao menos um show para dividir, ou feche a divisão.' });
+      return;
+    }
     const guardar = () => {
       guardarNaFila(d.usuarioId, payload);
       limpar();
@@ -240,8 +327,9 @@ export function FormularioLancamento(d: DadosFormulario) {
             inputMode="decimal"
             className="campo text-lg font-semibold"
             placeholder="0,00"
-            required={modo !== 'despesa' || cartao || repeticao === 'parcelada'}
+            required={modo !== 'despesa' || cartao || repeticao === 'parcelada' || divisaoAtiva}
             autoComplete="off"
+            onChange={(e) => setValorTexto(e.target.value)}
           />
           {modo === 'despesa' && !cartao && repeticao !== 'parcelada' && (
             <span className="ajuda mt-1 block">Ainda não sabe? Deixe vazio: fica como pendente de valor.</span>
@@ -249,7 +337,7 @@ export function FormularioLancamento(d: DadosFormulario) {
         </label>
         <label className="block">
           <span className="rotulo">{rotuloData}</span>
-          <input name="data" type="date" defaultValue={d.hoje} required className="campo" />
+          <input name="data" type="date" defaultValue={d.hoje} required className="campo" onChange={(e) => aoMudarData(e.target.value)} />
           {recorrente && <span className="ajuda mt-1 block">O dia desta data vale para os outros meses.</span>}
         </label>
       </div>
@@ -294,19 +382,153 @@ export function FormularioLancamento(d: DadosFormulario) {
         </div>
       )}
 
-      {modo !== 'transferencia' && !recorrente && d.shows.length > 0 && (
-        <label className="block">
-          <span className="rotulo">Show</span>
-          <select name="eventoId" defaultValue={d.eventoInicial ?? ''} className="campo">
-            <option value="">Nenhum</option>
-            {d.shows.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.rotulo}
-              </option>
-            ))}
-          </select>
-          <span className="ajuda mt-1 block">Ligue o custo ao show para ele entrar na margem do show.</span>
-        </label>
+      {modo !== 'transferencia' && !recorrente && !divisaoAtiva && (d.shows.length > 0 || modo === 'despesa' || (d.centros?.length ?? 0) > 0) && (
+        <ListaComCriacao
+          rotulo="Centro de custo"
+          nome="destino"
+          itens={[
+            ...d.shows.map((s) => ({ id: `evento:${s.id}`, nome: s.rotulo })),
+            ...[...(d.centros ?? []), ...centrosCriados.filter((c) => !d.centros?.some((x) => x.id === c.id))].map((c) => ({ id: `centro:${c.id}`, nome: c.nome })),
+          ]}
+          valor={destino}
+          vazioTexto="Nenhum"
+          onChange={(id) => {
+            escolheuDestino.current = true;
+            pedidoDestino.current++;
+            setDestinoFoiSugerido(false);
+            setDestino(id);
+          }}
+          criar={
+            modo === 'despesa'
+              ? async (nome) => {
+                  const r = await criarCentroCustoRapido(nome);
+                  if (r.id) setCentrosCriados((c) => [...c, { id: r.id!.slice(7), nome }]);
+                  return r;
+                }
+              : undefined
+          }
+          ajuda={
+            destinoFoiSugerido && destino
+              ? 'Sugerido: show do dia (ou da véspera). Troque se for outro.'
+              : 'Cada show é um centro de custo. Ligue o custo ao show para ele entrar na margem do show; digite para criar outro (Carro, Estúdio).'
+          }
+        />
+      )}
+
+      {modo === 'despesa' && !recorrente && d.shows.length > 0 && (
+        <div className="rounded-xl border border-borda p-4">
+          {!dividir ? (
+            <div className="grid gap-1">
+              <button type="button" onClick={abrirDivisao} className="botao-secundario w-full sm:w-auto sm:justify-self-start">
+                Dividir entre shows
+              </button>
+              <span className="ajuda">Para um gasto de vários shows, como o hotel de um fim de semana. Cada show fica com a parte dele na margem.</span>
+            </div>
+          ) : (
+            <fieldset className="grid gap-3">
+              <legend className="rotulo">Dividir entre shows</legend>
+              {buscandoShows ? (
+                <p className="ajuda">Buscando os shows perto desta data…</p>
+              ) : (
+                <>
+                  <label className="block">
+                    <span className="rotulo">Como dividir</span>
+                    <select value={modoRateio} onChange={(e) => setModoRateio(e.target.value as ModoRateio)} className="campo">
+                      {MODOS_RATEIO.map((m) => (
+                        <option key={m} value={m}>
+                          {NOMES_MODO_RATEIO[m]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {modoRateio === 'manual' && (
+                    <div className="flex flex-wrap gap-4" role="radiogroup" aria-label="Manual em">
+                      {(
+                        [
+                          ['valor', 'Em R$'],
+                          ['percentual', 'Em %'],
+                        ] as [TipoManual, string][]
+                      ).map(([v, texto]) => (
+                        <label key={v} className="flex min-h-11 items-center gap-2">
+                          <input type="radio" name="tipoManualRateio" checked={tipoManual === v} onChange={() => setTipoManual(v)} className="size-5 accent-couro" />
+                          {texto}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  {linhasRateio.length === 0 ? (
+                    <p className="ajuda">Nenhum show perto desta data. Adicione abaixo.</p>
+                  ) : (
+                    <ul className="grid gap-2">
+                      {linhasRateio.map((l, i) => {
+                        const posicao = linhasRateio.slice(0, i).filter((x) => x.marcado).length;
+                        const valor = l.marcado ? partes.valores[posicao] : null;
+                        return (
+                          <li key={l.eventoId} className="grid gap-2 rounded-lg bg-superficie-2 p-3">
+                            <div className="flex items-start justify-between gap-3">
+                              <label className="flex min-h-11 min-w-0 items-center gap-3">
+                                <input
+                                  type="checkbox"
+                                  checked={l.marcado}
+                                  onChange={(e) => setLinhasRateio(linhasRateio.map((x, j) => (j === i ? { ...x, marcado: e.target.checked } : x)))}
+                                  className="size-5 shrink-0 accent-couro"
+                                />
+                                <span className="min-w-0">
+                                  <span className="block font-semibold">{l.rotulo}</span>
+                                  {modoRateio === 'cache' && (
+                                    <span className="block text-sm text-texto-suave">Cachê: {l.cacheCentavos == null ? 'sem cachê' : reais(l.cacheCentavos)}</span>
+                                  )}
+                                </span>
+                              </label>
+                              <span className="shrink-0 pt-2 font-semibold" aria-live="polite">
+                                {l.marcado ? (valor == null ? '—' : reais(valor)) : 'fora'}
+                              </span>
+                            </div>
+                            {modoRateio === 'manual' && l.marcado && (
+                              <input
+                                aria-label={`${tipoManual === 'valor' ? 'Valor' : 'Percentual'} de ${l.rotulo}`}
+                                inputMode="decimal"
+                                placeholder={tipoManual === 'valor' ? '0,00' : '%'}
+                                value={l.quantidade}
+                                onChange={(e) => setLinhasRateio(linhasRateio.map((x, j) => (j === i ? { ...x, quantidade: e.target.value } : x)))}
+                                className="campo"
+                              />
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {d.shows.some((s) => !linhasRateio.some((l) => l.eventoId === s.id)) && (
+                    <label className="block">
+                      <span className="rotulo">Adicionar outro show</span>
+                      <select value="" onChange={(e) => adicionarShowNaDivisao(e.target.value)} className="campo">
+                        <option value="">Escolha um show</option>
+                        {d.shows
+                          .filter((s) => !linhasRateio.some((l) => l.eventoId === s.id))
+                          .map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.rotulo}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+                  {partes.aviso ? (
+                    <p className="text-sm font-semibold text-amarelo" aria-live="polite">
+                      {partes.aviso}
+                    </p>
+                  ) : (
+                    <p className="ajuda">A soma das partes bate com o valor. Cada show fica com a parte dele na margem.</p>
+                  )}
+                </>
+              )}
+              <button type="button" onClick={() => setDividir(false)} className="botao-secundario w-full sm:w-auto sm:justify-self-start">
+                Não dividir
+              </button>
+            </fieldset>
+          )}
+        </div>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2">

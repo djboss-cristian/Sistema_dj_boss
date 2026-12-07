@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { tem } from '@djboss/core';
 import { contratanteDoShow, opcoesDeCliente } from '@djboss/crm';
 import {
+  gastosDoShow,
   listarParcelas,
   margemDoEvento,
   NOMES_DESLOCAMENTO,
@@ -58,6 +59,8 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
   const editar = e.podeEditar;
   const aberto = e.status !== 'cinza';
   const margem = e.financeiro && aberto ? await margemDoEvento(db(), acesso, id) : null;
+  const gastos = e.financeiro ? await gastosDoShow(db(), acesso, id) : [];
+  const totalGastos = gastos.reduce((s, g) => s + (g.valorCentavos ?? 0), 0);
   const pessoas = editar || veTodosOsShows(acesso) ? await pessoasDoSistema(db(), acesso) : [];
   const vendedor = pessoas.find((p) => p.id === e.vendedorId)?.nome;
   const verCache = e.cacheCentavos != null || veTodosOsShows(acesso) || e.vendedorId === acesso.usuarioId;
@@ -333,6 +336,39 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                       : 'Imposto estimado pela alíquota da Configuração.'}
                   </p>
                 </div>
+              )}
+
+              <h3 className="mt-5 text-base font-bold">Gastos do show</h3>
+              {gastos.length === 0 ? (
+                <p className="ajuda mt-1">Nenhum gasto neste show ainda.</p>
+              ) : (
+                <>
+                  <p className="ajuda">Os lançados direto no show e a parte dele nos gastos divididos entre shows.</p>
+                  <ul className="mt-2 divide-y divide-borda">
+                    {gastos.map((g) => (
+                      <li key={`${g.origem}-${g.lancamentoId}`}>
+                        <Link href={`/financeiro/lancamentos/${g.lancamentoId}`} className="flex flex-wrap items-center justify-between gap-2 py-2 hover:underline">
+                          <span className="min-w-0">
+                            <span className="block">{g.descricao}</span>
+                            <span className="block text-sm text-texto-suave">
+                              {g.categoria ? `${g.categoria} · ` : ''}
+                              {g.origem === 'rateio' ? 'Parte do gasto dividido' : 'Direto no show'}
+                            </span>
+                          </span>
+                          {g.valorCentavos == null ? (
+                            <span className="text-sm font-semibold text-amarelo">Sem valor</span>
+                          ) : (
+                            <Valor centavos={g.valorCentavos} sinal="-" className="font-semibold" />
+                          )}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 flex justify-between gap-3 border-t border-borda pt-2 font-bold">
+                    <span>Total dos gastos</span>
+                    <Valor centavos={totalGastos} sinal="-" />
+                  </p>
+                </>
               )}
 
               <h3 className="mt-5 text-base font-bold">Lançamentos ligados</h3>

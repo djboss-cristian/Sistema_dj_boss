@@ -9,6 +9,7 @@ import {
   criarConta,
   criarDespesaRecorrente,
   criarLancamento,
+  criarCentroCusto,
   criarTransferencia,
   definirOrcamento,
   desativarCartao,
@@ -30,6 +31,8 @@ import { escopoAtual } from '@/lib/escopo';
 import { numero, rodar, texto, type Resultado } from '@/lib/acao';
 import { enviarComprovante, TAMANHO_MAXIMO, TIPOS_ACEITOS } from '@/lib/armazenamento';
 import { obterAcesso } from '@/lib/sessao';
+import { sugerirCentroCusto, sugerirRateio } from '@djboss/eventos';
+import { destinosDoRateio } from './novo/rateio-logica';
 import type { PayloadLancamento, RespostaLancamento } from './novo/tipos';
 
 const revalidarFinanceiro = () => revalidatePath('/', 'layout');
@@ -147,6 +150,7 @@ export async function salvarLancamento(p: PayloadLancamento): Promise<RespostaLa
           : { integrante: d.integrante, valorCentavos: paraCentavos(d.quantidade) },
       );
     const cartao = forma === 'cartao_credito';
+    const rateio = p.modo === 'despesa' && p.rateio?.destinos.length ? p.rateio : null;
     const { ids, jaExistia } = await criarLancamento(db(), acesso, {
       tipo: p.modo,
       descricao: p.descricao,
@@ -162,8 +166,10 @@ export async function salvarLancamento(p: PayloadLancamento): Promise<RespostaLa
       dataCompra: cartao ? p.data : undefined,
       parcelas: cartao ? inteiro(p.parcelas) : undefined,
       formaPagamento: forma,
-      tipoDespesa: p.modo === 'despesa' ? (p.repeticao === 'por_evento' || p.eventoId ? 'por_evento' : 'eventual') : undefined,
-      eventoId: p.eventoId || null,
+      tipoDespesa: p.modo === 'despesa' ? (p.repeticao === 'por_evento' || p.eventoId || rateio ? 'por_evento' : 'eventual') : undefined,
+      eventoId: rateio ? null : p.eventoId || null,
+      centroCustoId: rateio ? null : p.centroCustoId || null,
+      rateio: rateio ? { modo: rateio.modo, destinos: destinosDoRateio(rateio) } : undefined,
       observacoes: p.observacoes,
       etiquetas: p.etiquetas.split(','),
       divisao: divisao.length ? divisao : undefined,
@@ -172,10 +178,43 @@ export async function salvarLancamento(p: PayloadLancamento): Promise<RespostaLa
     criado.id = ids[0];
     if (jaExistia) return 'Este lançamento já tinha sido registrado.';
     if (valorCentavos == null) return 'Lançado como pendente de valor. Ele só entra nos totais quando você informar o valor.';
-    return ids.length > 1 ? `Compra lançada em ${ids.length} parcelas, uma em cada fatura.` : 'Lançamento registrado.';
+    const dividido = rateio ? ` Dividido entre ${rateio.destinos.length} ${rateio.destinos.length === 1 ? 'show' : 'shows'}.` : '';
+    return ids.length > 1
+      ? `Compra lançada em ${ids.length} parcelas, uma em cada fatura.${dividido}`
+      : `Lançamento registrado.${dividido}`;
   });
   if (r.ok) revalidarFinanceiro();
   return { ...r, ...criado };
+}
+
+// ---------------------------------------------------------------------------
+// Centro de custo e "Dividir entre shows" no formulário de despesa
+// ---------------------------------------------------------------------------
+
+/** Cria um centro de custo pela caixinha "+". O id volta com o prefixo da lista (centro:). */
+export async function criarCentroCustoRapido(nome: string): Promise<{ id?: string; erro?: string }> {
+  const r = await rodar(async () => {
+    const id = await criarCentroCusto(db(), await obterAcesso(), nome);
+    return id;
+  });
+  if (r.erro) return { erro: r.erro };
+  revalidarFinanceiro();
+  return { id: `centro:${r.ok}` };
+}
+
+/** Shows sugeridos para dividir um gasto da data (sexta a domingo da semana e os vizinhos). */
+export async function sugerirRateioAcao(data: string): Promise<{ eventoId: string; rotulo: string; cacheCentavos: number | null }[]> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return [];
+  return sugerirRateio(db(), await obterAcesso(), data);
+}
+
+/** Show sugerido para o gasto da data (o do dia ou o da véspera), já no formato da lista (evento:). */
+export async function sugerirCentroCustoAcao(data: string): Promise<string> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return '';
+  const s = await sugerirCentroCusto(db(), await obterAcesso(), data);
+  if (s?.eventoId) return `evento:${s.eventoId}`;
+  if (s?.centroCustoId) return `centro:${s.centroCustoId}`;
+  return '';
 }
 
 // ---------------------------------------------------------------------------

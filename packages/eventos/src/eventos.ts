@@ -845,14 +845,18 @@ export async function pessoasDoSistema(db: Db, a: Acesso): Promise<{ id: string;
 }
 
 /** Shows que podem receber custos no Novo lançamento: os não cancelados, do mais recente ao mais antigo. */
-export async function showsParaLancamento(db: Db, a: Acesso, hoje: string): Promise<{ id: string; rotulo: string }[]> {
+export async function showsParaLancamento(
+  db: Db,
+  a: Acesso,
+  hoje: string,
+): Promise<{ id: string; rotulo: string; cacheCentavos: number | null }[]> {
   exigir(a, 'financeiro', 'editar');
   const linhas = await db
     .select()
     .from(evento)
     .where(and(ne(evento.status, 'cinza'), vivo(evento), gte(evento.data, somarDias(hoje, -120)), lte(evento.data, somarDias(hoje, 180))))
     .orderBy(asc(evento.data));
-  return linhas.map((e) => ({ id: e.id, rotulo: rotuloEvento(e) }));
+  return linhas.map((e) => ({ id: e.id, rotulo: rotuloEvento(e), cacheCentavos: e.cacheCentavos }));
 }
 
 // ---------------------------------------------------------------------------

@@ -5,12 +5,13 @@ import {
   listarCaixas,
   listarCartoes,
   listarCategorias,
+  listarCentrosCusto,
   listarContas,
   NOMES_FORMA,
   nomeDoEscopo,
   tiposDoEscopo,
 } from '@djboss/financeiro';
-import { showsParaLancamento } from '@djboss/eventos';
+import { showsParaLancamento, sugerirCentroCusto } from '@djboss/eventos';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
 import { escopoAtual } from '@/lib/escopo';
@@ -32,16 +33,20 @@ export default async function PaginaNovo({ searchParams }: { searchParams: Promi
   const modo = (['despesa', 'receita', 'transferencia'] as Modo[]).includes(sp.tipo as Modo) ? (sp.tipo as Modo) : 'despesa';
   const hoje = hojeEmSaoPaulo();
   const escopo = await escopoAtual();
-  const [todosCaixas, contas, cartoes, categorias, shows] = await Promise.all([
+  const [todosCaixas, contas, cartoes, categorias, shows, centros, sugestao] = await Promise.all([
     listarCaixas(db(), acesso),
     listarContas(db(), acesso),
     listarCartoes(db(), acesso),
     listarCategorias(db(), acesso, escopo),
     escopo === 'pj' ? showsParaLancamento(db(), acesso, hoje) : Promise.resolve([]),
+    listarCentrosCusto(db(), acesso),
+    escopo === 'pj' ? sugerirCentroCusto(db(), acesso, hoje) : Promise.resolve(null),
   ]);
   // Só o caixa escolhido (PJ ou PF): as categorias e os cartões dele.
   const caixas = todosCaixas.filter((c) => tiposDoEscopo(escopo).includes(c.tipo));
   const evento = typeof sp.evento === 'string' && shows.some((s) => s.id === sp.evento) ? sp.evento : undefined;
+  // Show do dia (ou da véspera) já vem sugerido; o pedido pela URL (?evento=) vale mais.
+  const sugerido = sugestao?.eventoId && shows.some((s) => s.id === sugestao.eventoId) ? `evento:${sugestao.eventoId}` : '';
 
   return (
     <>
@@ -67,7 +72,9 @@ export default async function PaginaNovo({ searchParams }: { searchParams: Promi
             categorias={categorias}
             formas={FORMAS_PAGAMENTO.map((f) => ({ valor: f, texto: NOMES_FORMA[f] }))}
             shows={shows}
+            centros={centros.map((c) => ({ id: c.id, nome: c.nome }))}
             eventoInicial={evento}
+            destinoSugerido={evento ? undefined : sugerido || undefined}
           />
         )}
       </div>

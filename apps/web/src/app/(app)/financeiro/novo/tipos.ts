@@ -1,3 +1,5 @@
+import type { RateioDoFormulario } from './rateio-logica';
+
 /** O que o formulário de lançamento envia. Também é o que fica guardado no aparelho quando está sem conexão. */
 export type Modo = 'despesa' | 'receita' | 'transferencia';
 export type Repeticao = 'unica' | 'por_evento' | 'fixa_mensal' | 'fixa_prazo' | 'parcelada' | 'balao_anual';
@@ -29,6 +31,10 @@ export interface PayloadLancamento {
   etiquetas: string;
   /** Show ligado (custo ou receita do show). Itens antigos da fila não têm. */
   eventoId?: string;
+  /** Centro de custo (Carro, Estúdio...), no lugar do show. Itens antigos da fila não têm. */
+  centroCustoId?: string;
+  /** "Dividir entre shows": as partes substituem o show direto. */
+  rateio?: RateioDoFormulario | null;
   divisao: { integrante: string; tipo: 'percentual' | 'valor'; quantidade: string }[];
 }
 
