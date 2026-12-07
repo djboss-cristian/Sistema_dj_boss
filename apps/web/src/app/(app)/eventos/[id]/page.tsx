@@ -6,11 +6,13 @@ import { contratanteDoShow, opcoesDeCliente } from '@djboss/crm';
 import {
   ajudaVersusViagem,
   ehGastoDeViagem,
+  equipeDoShow,
   gastosDoShow,
   listarParcelas,
   margemDoEvento,
   NOMES_DESLOCAMENTO,
   obterEvento,
+  opcoesDaEquipe,
   pessoasDoSistema,
   TIPOS_DESLOCAMENTO,
   veTodosOsShows,
@@ -22,7 +24,7 @@ import { BotaoApagar } from '@/components/apagar';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
-import { dataBR } from '@/lib/formatar';
+import { dataBR, valorParaCampo } from '@/lib/formatar';
 import { obterAcesso } from '@/lib/sessao';
 import { SeloStatus, Valor } from '../../financeiro/componentes';
 import {
@@ -31,11 +33,13 @@ import {
   cancelarEventoAcao,
   definirParcelasAcao,
   editarEventoAcao,
+  lancarValorDaEquipeAcao,
   removerDeslocamentoAcao,
   removerEquipeAcao,
 } from '../acoes';
 import { CamposPagamento } from '../../crm/negociacao/[id]/pagamento';
 import { VendaDoShow } from '../../crm/venda-do-show';
+import { CamposEquipe } from '../campos-equipe';
 import { CamposEvento } from '../campos-evento';
 import { horario, SeloEvento } from '../componentes';
 
@@ -48,6 +52,17 @@ const CLASSE: Record<ClasseMargem, { texto: string; cor: string }> = {
   ressalva: { texto: 'Com ressalva', cor: 'border-amarelo/60 bg-amarelo/10 text-amarelo' },
   nao_vale: { texto: 'Não vale', cor: 'border-vermelho/60 bg-vermelho/10 text-vermelho' },
 };
+
+const SELO_EQUIPE: Record<'previsto' | 'pago' | 'cancelado' | 'pendente', { texto: string; cor: string }> = {
+  previsto: { texto: 'Previsto', cor: 'border-borda text-texto-suave' },
+  pago: { texto: 'Pago', cor: 'border-verde/60 bg-verde/10 text-verde' },
+  cancelado: { texto: 'Cancelado', cor: 'border-vermelho/60 bg-vermelho/10 text-vermelho' },
+  pendente: { texto: 'Valor pendente', cor: 'border-amarelo/60 bg-amarelo/10 text-amarelo' },
+};
+
+function SeloEquipe({ status }: { status: keyof typeof SELO_EQUIPE }) {
+  return <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${SELO_EQUIPE[status].cor}`}>{SELO_EQUIPE[status].texto}</span>;
+}
 
 const porcentagem = (bp: number) => `${(bp / 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 const dataHoraBR = (ts: string) => `${dataBR(ts.slice(0, 10))} ${ts.slice(11, 16)}`;
@@ -65,6 +80,9 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
   const totalGastos = gastos.reduce((s, g) => s + (g.valorCentavos ?? 0), 0);
   const viagem = e.financeiro && (e.ajudaCustoCentavos ?? 0) > 0 ? await ajudaVersusViagem(db(), acesso, id) : null;
   const pessoas = editar || veTodosOsShows(acesso) ? await pessoasDoSistema(db(), acesso) : [];
+  const equipe = await equipeDoShow(db(), acesso, id);
+  const opcoesEquipe = editar ? await opcoesDaEquipe(db(), acesso) : null;
+  const lancaFinanceiro = tem(acesso, 'financeiro', 'editar');
   const vendedor = pessoas.find((p) => p.id === e.vendedorId)?.nome;
   const verCache = e.cacheCentavos != null || veTodosOsShows(acesso) || e.vendedorId === acesso.usuarioId;
   const verFicha = await podeVerFicha(db(), acesso, id);
@@ -154,40 +172,56 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
 
           <section className="painel" aria-label="Equipe">
             <h2 className="text-lg font-bold">Equipe</h2>
-            {e.equipe.length === 0 ? (
+            {equipe.length === 0 ? (
               <p className="ajuda mt-1">Ninguém escalado ainda.</p>
             ) : (
               <ul className="mt-2 divide-y divide-borda">
-                {e.equipe.map((p) => (
-                  <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                    <span>
-                      <span className="font-semibold">{p.nome}</span> <span className="text-texto-suave">· {p.funcao}</span>
-                      {!p.usuarioId && <span className="ml-1 text-xs text-texto-suave">(sem acesso ao sistema)</span>}
-                    </span>
-                    {editar && (
-                      <Formulario acao={removerEquipeAcao} rotulo="Remover" rotuloEnviando="Removendo…" variante="secundario" limparAoSalvar={false} className="flex items-center gap-2">
+                {equipe.map((p) => (
+                  <li key={p.id ?? `fin-${p.lancamentoId}`} className="grid gap-2 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="min-w-0">
+                        <span className="font-semibold">{p.nome}</span> <span className="text-texto-suave">· {p.funcao}</span>
+                        {p.origem === 'equipe' && !p.usuarioId && !p.pessoaId && (
+                          <span className="ml-1 text-xs text-texto-suave">(sem acesso ao sistema)</span>
+                        )}
+                        {p.origem === 'financeiro' && <span className="ml-1 text-xs text-texto-suave">(lançado no financeiro)</span>}
+                      </span>
+                      <span className="flex flex-wrap items-center gap-2">
+                        {p.valorCentavos != null && <Valor centavos={p.valorCentavos} sinal="-" className="font-semibold" />}
+                        {p.status && <SeloEquipe status={p.status} />}
+                        {p.origem === 'financeiro' && p.lancamentoId && (
+                          <Link href={`/financeiro/lancamentos/${p.lancamentoId}`} className="text-sm font-semibold underline">
+                            Abrir
+                          </Link>
+                        )}
+                        {editar && p.id && (
+                          <Formulario acao={removerEquipeAcao} rotulo="Remover" rotuloEnviando="Removendo…" variante="secundario" limparAoSalvar={false} className="flex items-center gap-2">
+                            <input type="hidden" name="id" value={p.id} />
+                          </Formulario>
+                        )}
+                      </span>
+                    </div>
+                    {lancaFinanceiro && p.id && (p.status === 'pendente' || p.status === 'cancelado') && (
+                      <Formulario acao={lancarValorDaEquipeAcao} rotulo="Lançar despesa" limparAoSalvar={false} className="flex flex-wrap items-end gap-2">
                         <input type="hidden" name="id" value={p.id} />
+                        <Campo rotulo="Valor (R$)" nome="valor" required inputMode="decimal" defaultValue={valorParaCampo(p.valorCentavos)} />
                       </Formulario>
                     )}
                   </li>
                 ))}
               </ul>
             )}
-            {editar && (
+            {e.financeiro && equipe.some((p) => p.status === 'pendente') && (
+              <p className="ajuda mt-2">Valor pendente: a produção escalou com valor, mas a despesa ainda não foi lançada.</p>
+            )}
+            {editar && opcoesEquipe && (
               <details className="mt-3">
                 <summary className="cursor-pointer font-semibold">Escalar alguém</summary>
                 <Formulario acao={adicionarEquipeAcao} rotulo="Escalar" className="mt-3 grid gap-4 sm:grid-cols-2">
                   <input type="hidden" name="eventoId" value={e.id} />
-                  <Escolha
-                    rotulo="Pessoa do sistema"
-                    nome="usuarioId"
-                    defaultValue=""
-                    opcoes={[{ valor: '', texto: 'Outra pessoa (digitar nome)' }, ...pessoas.map((p) => ({ valor: p.id, texto: p.nome }))]}
-                    ajuda="Quem tem acesso vê este show na agenda dela."
-                  />
-                  <Campo rotulo="Nome (se não está no sistema)" nome="nome" />
-                  <Campo rotulo="Função" nome="funcao" required placeholder="Ex.: Roadie, filmmaker, motorista" />
+                  <CamposEquipe usuarios={pessoas} pessoas={opcoesEquipe.pessoas} funcoes={opcoesEquipe.funcoes} mostrarValor={lancaFinanceiro} />
                 </Formulario>
+                {!lancaFinanceiro && <p className="ajuda mt-2">O valor de quem você escalar é combinado pelo financeiro.</p>}
               </details>
             )}
           </section>

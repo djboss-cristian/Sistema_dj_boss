@@ -1,7 +1,7 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { salvarMinhaPreferencia } from '@djboss/core';
+import { salvarMinhaPreferencia, tem } from '@djboss/core';
 import {
   adicionarDeslocamento,
   adicionarEquipe,
@@ -10,6 +10,7 @@ import {
   criarEvento,
   definirParcelas,
   editarEvento,
+  lancarValorDaEquipe,
   removerDeslocamento,
   removerEquipe,
   TIPOS_DESLOCAMENTO,
@@ -91,13 +92,27 @@ export async function cancelarEventoAcao(_: Resultado, f: FormData): Promise<Res
 
 export async function adicionarEquipeAcao(_: Resultado, f: FormData): Promise<Resultado> {
   return rodar(async () => {
-    await adicionarEquipe(db(), await obterAcesso(), texto(f, 'eventoId'), {
-      usuarioId: texto(f, 'usuarioId'),
-      nome: texto(f, 'usuarioId') ? '' : texto(f, 'nome'),
+    const acesso = await obterAcesso();
+    const quem = texto(f, 'quem');
+    const valor = texto(f, 'valor');
+    const comValor = valor !== '' && tem(acesso, 'financeiro', 'editar');
+    await adicionarEquipe(db(), acesso, texto(f, 'eventoId'), {
+      usuarioId: quem.startsWith('u:') ? quem.slice(2) : '',
+      pessoaId: quem.startsWith('p:') ? quem.slice(2) : '',
+      nome: quem ? '' : texto(f, 'nome'),
       funcao: texto(f, 'funcao'),
+      valorCentavos: comValor ? paraCentavos(valor) : null,
     });
     revalidar();
-    return 'Pessoa escalada.';
+    return comValor ? 'Pessoa escalada. A despesa prevista entrou no financeiro.' : 'Pessoa escalada.';
+  });
+}
+
+export async function lancarValorDaEquipeAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await lancarValorDaEquipe(db(), await obterAcesso(), texto(f, 'id'), paraCentavos(texto(f, 'valor')));
+    revalidar();
+    return 'Despesa prevista lançada.';
   });
 }
 

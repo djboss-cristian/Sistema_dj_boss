@@ -2,7 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { criarFuncao, criarGrupo, criarPessoa, darAcesso, editarPessoa, moverPessoa, type DadosPessoa } from '@djboss/core';
+import { criarFuncao, criarGrupo, criarPessoa, darAcesso, editarPessoa, moverPessoa, tem, type Acesso, type DadosPessoa } from '@djboss/core';
+import { garantirSubcategoriaDaFuncao } from '@djboss/financeiro';
 import { db } from '@/lib/db';
 import { rodar, texto, type Resultado } from '@/lib/acao';
 import { enviarArquivoProducao } from '@/lib/armazenamento';
@@ -78,10 +79,21 @@ export async function moverPessoaAcao(_: Resultado, f: FormData): Promise<Result
   });
 }
 
+/**
+ * Função nova (ou renomeada) vira subcategoria de Equipe no financeiro, para a despesa da equipe do show.
+ * Não trava a função: se falhar, a subcategoria é criada quando a primeira despesa da função for lançada.
+ */
+async function sincronizarSubcategoria(acesso: Acesso, nome: string): Promise<void> {
+  if (!tem(acesso, 'financeiro', 'editar')) return;
+  await garantirSubcategoriaDaFuncao(db(), acesso, nome).catch(() => null);
+}
+
 /** Cria a função direto do campo da ficha ("caixinha com +"). */
 export async function criarFuncaoRapida(nome: string): Promise<{ id?: string; erro?: string }> {
   const r = await rodar(async () => {
-    const id = await criarFuncao(db(), await obterAcesso(), nome);
+    const acesso = await obterAcesso();
+    const id = await criarFuncao(db(), acesso, nome);
+    await sincronizarSubcategoria(acesso, nome);
     revalidatePath('/pessoas', 'layout');
     return id;
   });
