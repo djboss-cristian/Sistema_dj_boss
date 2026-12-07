@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { criarBancoDeTeste, mensagemDeErro } from '@djboss/db/teste';
-import { evento, usuario } from '@djboss/db/schema';
+import { evento, filtroSalvo, usuario } from '@djboss/db/schema';
 import type { Db } from '@djboss/db';
 import { AcessoNegado, carregarAcesso, criarUsuario, definirPermissao, type Acesso } from '@djboss/core';
 import { criarCliente, criarEtiqueta, definirEtiquetas, listarClientes } from './clientes';
@@ -183,6 +183,17 @@ describe('filtros combinados e salvos', () => {
     await expect(apagarFiltro(db, bruno, f!.id)).rejects.toThrow(AcessoNegado);
     await apagarFiltro(db, ana, f!.id);
     expect(await listarFiltros(db, ana)).toEqual([]);
+  });
+
+  it('filtros de outra tela (Explorar gastos) não aparecem no CRM nem travam o nome', async () => {
+    await db.insert(filtroSalvo).values({ usuarioId: ana.usuarioId, nome: 'Pix de março (exemplo)', tela: 'explorar', criterios: { de: '2027-03-01', ate: '2027-03-31', escopo: 'pj' } });
+    expect(await listarFiltros(db, ana)).toEqual([]);
+    const id = await salvarFiltro(db, ana, 'Pix de março (exemplo)', { uf: 'PR' });
+    expect((await listarFiltros(db, ana)).map((f) => f.nome)).toEqual(['Pix de março (exemplo)']);
+    const [outro] = await db.select().from(filtroSalvo).where(eq(filtroSalvo.tela, 'explorar'));
+    await expect(apagarFiltro(db, ana, outro!.id)).rejects.toThrow(AcessoNegado);
+    await apagarFiltro(db, ana, id);
+    await db.delete(filtroSalvo).where(eq(filtroSalvo.id, outro!.id));
   });
 
   it('critérios inválidos são recusados', async () => {

@@ -253,6 +253,13 @@
       "when": 1796340000000,
       "tag": "0035_cartao_limite_debito",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796341000000,
+      "tag": "0036_filtro_salvo_tela",
+      "breakpoints": true
     }
   ]
 }

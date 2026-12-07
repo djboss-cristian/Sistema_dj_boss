@@ -528,17 +528,23 @@ export const envioPublico = pgTable(
 // CRM e simulador (Fase 5, bloco C): filtros salvos, localização das cidades, simulador
 // ---------------------------------------------------------------------------
 
-/** Filtro combinado salvo com nome. É de quem salvou: ninguém mais vê. */
+/** Filtro combinado salvo com nome. É de quem salvou: ninguém mais vê. Cada tela ('crm', 'explorar') guarda e lista só os seus. */
 export const filtroSalvo = pgTable(
   'filtro_salvo',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     usuarioId: uuid('usuario_id').notNull().references(() => usuario.id),
+    /** Tela dona do filtro: 'crm' (padrão, o que já existia) ou 'explorar' (Explorar gastos). */
+    tela: text('tela').notNull().default('crm'),
     nome: text('nome').notNull(),
     criterios: jsonb('criterios').notNull(),
     criadoEm: criadoEm(),
   },
-  (t) => [unique('filtro_salvo_nome').on(t.usuarioId, t.nome), check('filtro_salvo_nome_vazio', sql`length(trim(${t.nome})) > 0`)],
+  (t) => [
+    unique('filtro_salvo_nome').on(t.usuarioId, t.tela, t.nome),
+    check('filtro_salvo_nome_vazio', sql`length(trim(${t.nome})) > 0`),
+    check('filtro_salvo_tela', sql`${t.tela} in ('crm', 'explorar')`),
+  ],
 );
 
 /**
