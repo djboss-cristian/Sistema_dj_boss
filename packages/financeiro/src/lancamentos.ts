@@ -406,7 +406,7 @@ export async function marcarComoPago(
         atualizadoEm: new Date(),
       })
       .where(eq(lancamento.id, id));
-    if (valor !== l.valorCentavos) await reajustarRateio(tx, id, valor);
+    if (valor !== l.valorCentavos) await reajustarRateio(tx, id, l.valorCentavos, valor);
   });
 }
 
@@ -454,7 +454,7 @@ export async function editarLancamento(db: Db, acesso: Acesso, id: string, dados
       })
       .where(eq(lancamento.id, id));
     // O valor mudou: as partes do rateio acompanham, na mesma proporção.
-    if (d.valorCentavos != null && d.valorCentavos !== l.valorCentavos) await reajustarRateio(tx, id, d.valorCentavos);
+    if (d.valorCentavos != null && d.valorCentavos !== l.valorCentavos) await reajustarRateio(tx, id, l.valorCentavos, d.valorCentavos);
   });
 }
 

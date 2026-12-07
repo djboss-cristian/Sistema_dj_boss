@@ -196,20 +196,26 @@ export async function gravarRateio(
   }
 }
 
-/** O valor do lançamento mudou: as partes são redivididas na mesma proporção. */
-export async function reajustarRateio(tx: Db, lancamentoId: string, novoValorCentavos: number): Promise<void> {
+/**
+ * O valor do lançamento mudou (antigo → novo): cada parte acompanha na proporção dela sobre o valor ANTIGO.
+ * Se as partes somavam o valor antigo (o normal), passam a somar exatamente o novo. Se não somavam
+ * (ex.: parte de um show expurgado, de um gasto já cancelado), a fatia que faltava continua de fora:
+ * nenhuma parte cresce além da proporção que tinha.
+ */
+export async function reajustarRateio(tx: Db, lancamentoId: string, valorAntigoCentavos: number | null, novoValorCentavos: number): Promise<void> {
   const partes = await tx
     .select({ id: lancamentoRateio.id, valorCentavos: lancamentoRateio.valorCentavos })
     .from(lancamentoRateio)
     .where(eq(lancamentoRateio.lancamentoId, lancamentoId))
     .orderBy(asc(lancamentoRateio.ordem));
   if (!partes.length) return;
-  const novos = dividirValor(
-    novoValorCentavos,
-    partes.length,
-    partes.map((p) => p.valorCentavos),
-  );
-  if (novos.some((v) => v <= 0)) throw new Error('O valor novo é pequeno demais para as partes da divisão entre shows.');
+  const soma = partes.reduce((s, p) => s + p.valorCentavos, 0);
+  const antigo = valorAntigoCentavos ?? soma;
+  // A fatia sem dono (antigo − soma) entra como peso e depois é descartada; a sobra dos centavos vai para a primeira parte.
+  const fora = Math.max(0, antigo - soma);
+  const pesos = [...partes.map((p) => p.valorCentavos), fora];
+  const novos = dividirValor(novoValorCentavos, pesos.length, pesos);
+  if (novos.slice(0, partes.length).some((v) => v <= 0)) throw new Error('O valor novo é pequeno demais para as partes da divisão entre shows.');
   for (let i = 0; i < partes.length; i++) {
     await tx.update(lancamentoRateio).set({ valorCentavos: novos[i]! }).where(eq(lancamentoRateio.id, partes[i]!.id));
   }

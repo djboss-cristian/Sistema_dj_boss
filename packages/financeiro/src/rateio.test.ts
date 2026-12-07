@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { AcessoNegado, apagar, expurgar, restaurar } from '@djboss/core';
 import { evento, lancamento, lancamentoRateio } from '@djboss/db/schema';
 import {
@@ -187,6 +187,22 @@ describe('definirRateio', () => {
     await definirRateio(c.db, c.financeiro, id, [{ eventoId: sexta, valorCentavos: 60000 }, { eventoId: sabado, valorCentavos: 30000 }], 'manual');
     await editarLancamento(c.db, c.financeiro, id, { valorCentavos: 120000 });
     expect(await partes(id)).toEqual([80000, 40000]);
+  });
+
+  it('reajuste: partes iguais acompanham o valor novo e somam exato', async () => {
+    const id = await despesa('Hotel redividido (exemplo)', 90000);
+    await definirRateio(c.db, c.financeiro, id, [{ eventoId: sexta }, { eventoId: sabado }, { eventoId: domingo }], 'igual');
+    await editarLancamento(c.db, c.financeiro, id, { valorCentavos: 100000 });
+    expect(await partes(id)).toEqual([33334, 33333, 33333]);
+  });
+
+  it('reajuste: parte que não somava o valor antigo não cresce além da proporção dela', async () => {
+    const id = await despesa('Hotel 200 (exemplo)', 20000);
+    await definirRateio(c.db, c.financeiro, id, [{ eventoId: sexta }, { eventoId: sabado }], 'igual');
+    // Como depois do expurgo de um show de um gasto cancelado: sobra só uma parte de 100 num gasto de 200.
+    await c.db.delete(lancamentoRateio).where(and(eq(lancamentoRateio.lancamentoId, id), eq(lancamentoRateio.eventoId, sabado)));
+    await editarLancamento(c.db, c.financeiro, id, { valorCentavos: 21000 });
+    expect(await partes(id)).toEqual([10500]);
   });
 
   it('o vendedor não divide nem vê rateio; quem só vê o financeiro não divide', async () => {

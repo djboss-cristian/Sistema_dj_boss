@@ -218,6 +218,14 @@ export async function apagar(db: Db, a: Acesso, tipo: TipoLixeira, id: string): 
       if (ligados.some((l) => l.repasseId)) {
         throw new Error('Este show já tem recebimento registrado. Cancele o recebimento antes de apagar.');
       }
+      // Gasto dividido entre shows: as partes precisam continuar somando o valor do gasto.
+      const [dividido] = await tx
+        .select({ descricao: lancamento.descricao })
+        .from(lancamentoRateio)
+        .innerJoin(lancamento, eq(lancamento.id, lancamentoRateio.lancamentoId))
+        .where(and(eq(lancamentoRateio.eventoId, id), isNull(lancamento.apagadoEm), ne(lancamento.status, 'cancelado')))
+        .limit(1);
+      if (dividido) throw new Error(`Este show está na divisão de "${dividido.descricao}". Tire o show da divisão antes de apagar.`);
       lancamentos = await comAjustes(
         tx,
         ligados.map((l) => l.id),
@@ -335,6 +343,16 @@ async function conferirPais(db: Db, lote: string): Promise<void> {
     .where(and(doLote(lancamento), emOutroLote(evento, lote)))
     .limit(1);
   if (show) throw new Error(`Restaure antes o show ${show.nome} (${dataBr(show.data)}).`);
+
+  // Gasto dividido: o show de cada parte precisa estar vivo (as partes somam o valor do gasto).
+  const [showDaParte] = await db
+    .select({ nome: evento.nome, data: evento.data })
+    .from(lancamento)
+    .innerJoin(lancamentoRateio, eq(lancamentoRateio.lancamentoId, lancamento.id))
+    .innerJoin(evento, eq(evento.id, lancamentoRateio.eventoId))
+    .where(and(doLote(lancamento), ne(lancamento.status, 'cancelado'), emOutroLote(evento, lote)))
+    .limit(1);
+  if (showDaParte) throw new Error(`Restaure antes o show ${showDaParte.nome} (${dataBr(showDaParte.data)}).`);
 
   const [modelo] = await db
     .select({ descricao: despesaModelo.descricao })
@@ -524,7 +542,8 @@ async function expurgarLote(tx: Db, lote: string): Promise<ArquivoParaRemover[]>
 
   // Shows
   if (E.length) {
-    // A parte do rateio que caía no show sai; o gasto (vivo) continua, com as partes dos outros shows.
+    // Só gasto cancelado (ou na lixeira) pode ter parte num show apagado: apagar e restaurar travam o resto.
+    // A parte sai; o gasto continua, com as partes dos outros shows.
     await apagarOnde(tx, lancamentoRateio, inArray(lancamentoRateio.eventoId, E));
     await apagarOnde(tx, eventoEquipe, inArray(eventoEquipe.eventoId, E));
     await apagarOnde(tx, deslocamento, inArray(deslocamento.eventoId, E));

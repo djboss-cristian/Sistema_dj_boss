@@ -111,19 +111,47 @@ describe('margem e gastos do show com rateio', () => {
     expect((await margemDoEvento(c.db, c.financeiro, sexta))!.custosCentavos).toBe(30000);
   });
 
-  it('a parte de um show na lixeira não conta em lugar nenhum e sai no expurgo', async () => {
+  it('apagar um show que está na divisão de um gasto vivo é recusado (as partes têm que somar o gasto)', async () => {
+    const a = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'A (exemplo)', data: '2027-04-02' });
+    const b = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'B (exemplo)', data: '2027-04-03' });
+    const id = await despesa('Hotel pago (exemplo)', 20000, { pago: true, dataPagamento: '2027-04-03' });
+    await definirRateio(c.db, c.financeiro, id, [{ eventoId: a }, { eventoId: b }], 'igual');
+    await expect(apagar(c.db, c.dono, 'evento', b)).rejects.toThrow('Este show está na divisão de "Hotel pago (exemplo)". Tire o show da divisão antes de apagar.');
+    // Previsto também trava.
+    const previsto = await despesa('Hotel previsto (exemplo)', 20000);
+    await definirRateio(c.db, c.financeiro, id, [{ eventoId: a }], 'igual');
+    await definirRateio(c.db, c.financeiro, previsto, [{ eventoId: a }, { eventoId: b }], 'igual');
+    await expect(apagar(c.db, c.dono, 'evento', b)).rejects.toThrow(/divisão de "Hotel previsto/);
+    // Tirando o show da divisão, apaga.
+    await definirRateio(c.db, c.financeiro, previsto, [{ eventoId: a }], 'igual');
+    await apagar(c.db, c.dono, 'evento', b);
+    expect((await gastosDoShow(c.db, c.financeiro, a)).map((g) => g.valorCentavos)).toEqual([20000, 20000]);
+  });
+
+  it('show que só tem parte de gasto cancelado pode ser apagado; no expurgo a parte sai e não conta em lugar nenhum', async () => {
     const extra = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Extra (exemplo)', data: '2027-03-06', inicio: '01:00', fim: '02:00' });
     const id = await despesa('Som extra (exemplo)', 20000);
     await definirRateio(c.db, c.financeiro, id, [{ eventoId: extra }, { eventoId: domingo }], 'igual');
+    await cancelarLancamento(c.db, c.financeiro, id, 'Teste');
     const { lote } = await apagar(c.db, c.dono, 'evento', extra);
-    // O gasto continua vivo e a parte do domingo continua contando.
-    expect((await margemDoEvento(c.db, c.financeiro, domingo))!.custosCentavos).toBe(40000);
+    expect((await margemDoEvento(c.db, c.financeiro, domingo))!.custosCentavos).toBe(30000);
     await expect(gastosDoShow(c.db, c.financeiro, extra)).rejects.toThrow(/não encontrado/i);
     expect((await sugerirRateio(c.db, c.financeiro, '2027-03-06')).map((s) => s.eventoId)).not.toContain(extra);
     await expurgar(c.db, c.dono, lote);
     const resto = await c.db.select().from(lancamentoRateio).where(eq(lancamentoRateio.lancamentoId, id));
     expect(resto.map((r) => r.eventoId)).toEqual([domingo]);
-    expect((await margemDoEvento(c.db, c.financeiro, domingo))!.custosCentavos).toBe(40000);
+  });
+
+  it('gasto na lixeira com parte num show que foi apagado depois só volta com o show de volta', async () => {
+    const x = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'X (exemplo)', data: '2027-04-10' });
+    const id = await despesa('Hotel X (exemplo)', 20000);
+    await definirRateio(c.db, c.financeiro, id, [{ eventoId: x }, { eventoId: domingo }], 'igual');
+    const { lote: loteGasto } = await apagar(c.db, c.financeiro, 'lancamento', id);
+    const { lote: loteShow } = await apagar(c.db, c.dono, 'evento', x);
+    await expect(restaurar(c.db, c.financeiro, loteGasto)).rejects.toThrow('Restaure antes o show X (exemplo) (10/04/2027).');
+    await restaurar(c.db, c.dono, loteShow);
+    await restaurar(c.db, c.financeiro, loteGasto);
+    expect((await gastosDoShow(c.db, c.financeiro, x)).map((g) => g.valorCentavos)).toEqual([10000]);
   });
 
   it('o vendedor e a produção não veem os gastos do show', async () => {
