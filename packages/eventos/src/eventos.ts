@@ -547,13 +547,15 @@ const DIAS_DE_RESERVA_NA_COPIA = 7;
  * Copia um show para uma nova data, pelo mesmo caminho de criarEvento (acesso, carteira do vendedor e auditoria).
  * Vem: nome, local, cidade, contratante, valor total e ajuda de custo (para quem vê o cachê), comissão (só com
  * Financeiro) e a equipe, sem despesas: o valor da equipe só vem com Financeiro (editar) e fica pendente.
- * O show novo é reserva (amarelo) com prazo em 7 dias. Parcelas, ficha de produção, lançamentos, rateios,
+ * O show novo é reserva (amarelo) com prazo em 7 dias (ou na nova data, se vier antes); data passada é recusada. Parcelas, ficha de produção, lançamentos, rateios,
  * deslocamentos, observações e o código do System One não são copiados.
  */
 export async function duplicarEvento(db: Db, a: Acesso, id: string, novaData: string): Promise<string> {
   exigir(a, 'eventos', 'editar');
   const origem = await carregarVisivel(db, a, id);
   const dataNova = validar(z.object({ novaData: data('Informe a data do novo show.') }), { novaData: novaData?.trim() }).novaData;
+  const hoje = hojeEmSaoPaulo();
+  if (dataNova < hoje) throw new Error('A data do novo show já passou.');
   const comCache = veCache(a, origem);
   const copiaValores = tem(a, 'financeiro', 'editar');
 
@@ -590,7 +592,7 @@ export async function duplicarEvento(db: Db, a: Acesso, id: string, novaData: st
       ...(comCache && origem.cacheCentavos != null && { cacheCentavos: origem.cacheCentavos, ajudaCustoCentavos: origem.ajudaCustoCentavos }),
       ...(veFinanceiroDoShow(a) && { comissaoBp: origem.comissaoBp }),
       status: 'amarelo',
-      prazoReserva: somarDias(hojeEmSaoPaulo(), DIAS_DE_RESERVA_NA_COPIA),
+      prazoReserva: [somarDias(hoje, DIAS_DE_RESERVA_NA_COPIA), dataNova].sort()[0],
       vendedorId: origem.vendedorId,
     });
     if (equipe.length) {

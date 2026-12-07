@@ -122,6 +122,17 @@ describe('duplicar show', () => {
     await expect(duplicarEvento(c.db, c.dono, origem, '12/11/2027')).rejects.toThrow('Informe a data do novo show.');
   });
 
+  it('o prazo da reserva nunca passa da nova data; data passada é recusada; hoje vale', async () => {
+    const origem = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Show do prazo', data: '2027-05-29' });
+    const perto = await duplicarEvento(c.db, c.dono, origem, somarDias(hoje(), 3));
+    expect((await linhaEvento(perto)).prazoReserva).toBe(somarDias(hoje(), 3));
+    const hojeId = await duplicarEvento(c.db, c.dono, origem, hoje());
+    expect((await linhaEvento(hojeId)).prazoReserva).toBe(hoje());
+    const longe = await duplicarEvento(c.db, c.dono, origem, somarDias(hoje(), 30));
+    expect((await linhaEvento(longe)).prazoReserva).toBe(somarDias(hoje(), 7));
+    await expect(duplicarEvento(c.db, c.dono, origem, somarDias(hoje(), -1))).rejects.toThrow('A data do novo show já passou.');
+  });
+
   it('pessoa na lixeira e usuário desligado ficam fora da equipe copiada', async () => {
     const origem = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Show da equipe velha', data: '2027-05-22' });
     await adicionarEquipe(c.db, c.dono, origem, { pessoaId: luz, funcao: 'Iluminador' });

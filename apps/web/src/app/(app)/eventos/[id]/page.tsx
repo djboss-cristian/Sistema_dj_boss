@@ -503,7 +503,7 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
               </p>
               <Formulario acao={duplicarEventoAcao} rotulo="Duplicar" rotuloEnviando="Duplicando…" limparAoSalvar={false} className="mt-3 grid gap-4">
                 <input type="hidden" name="id" value={e.id} />
-                <Campo rotulo="Data do novo show" nome="novaData" type="date" required />
+                <Campo rotulo="Data do novo show" nome="novaData" type="date" required min={hoje} />
               </Formulario>
             </details>
 
