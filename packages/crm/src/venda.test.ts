@@ -14,6 +14,7 @@ import {
   contratosDoShow,
   fecharVenda,
   lembretesDoCrm,
+  simulacaoDaNegociacao,
   marcarParceria,
   parceriasDaCarteira,
   posVendaPendentes,
@@ -25,6 +26,7 @@ import {
   sugerirProximaData,
 } from './venda';
 import { docxDeExemplo, textoDoDocx } from './teste-docx';
+import { salvarSimulacao } from '@djboss/simulador';
 
 let c: Awaited<ReturnType<typeof montarCenario>>;
 let casa: string;
@@ -286,5 +288,61 @@ describe('CRM desligado não quebra eventos, financeiro e produção', () => {
     const id = await criarEvento(c.db, c.dono, { nome: 'Show manual', data: '2027-08-07', cidade: 'Cidade Exemplo', cacheCentavos: 300000, status: 'verde' });
     const [e] = await c.db.select().from(evento).where(eq(evento.id, id));
     expect(e!.origem).toBe('manual');
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('fechar venda com a ajuda de custo da simulação', () => {
+  const entrada = (mais: Record<string, unknown> = {}) => ({
+    origem: 'Curitiba/PR',
+    destino: 'Ponta Grossa/PR',
+    distanciaKm: 230,
+    transporte: 'carro',
+    kmPorLitro: '9,5',
+    precoLitroCentavos: 619,
+    precoLitroData: '2026-12-01',
+    pessoas: 3,
+    alimentacaoPorPessoaCentavos: 6_000,
+    cacheCentavos: 800_000,
+    data: '2027-07-10',
+    ...mais,
+  });
+
+  it('a simulação da casa sugere a ajuda e o show nasce com a mesma ajudaCustoCentavos', async () => {
+    const casaSim = await criarCliente(c.db, c.vendedor, { nome: 'Casa Simulada Exemplo', cidade: 'Ponta Grossa', uf: 'PR' });
+    const negSim = await criarNegociacao(c.db, c.vendedor, { clienteId: casaSim, titulo: 'Show simulado', valorCentavos: 800_000 });
+    expect(await simulacaoDaNegociacao(c.db, c.vendedor, negSim)).toBeNull();
+    await salvarSimulacao(c.db, c.vendedor, { titulo: 'Ponta Grossa antiga', clienteId: casaSim, entrada: entrada({ ajudaCustoCentavos: 50_000 }) });
+    await salvarSimulacao(c.db, c.vendedor, { titulo: 'Ponta Grossa em julho', clienteId: casaSim, entrada: entrada({ ajudaCustoCentavos: 150_000 }) });
+
+    const s = await simulacaoDaNegociacao(c.db, c.vendedor, negSim);
+    expect(s).toMatchObject({ titulo: 'Ponta Grossa em julho', cacheCentavos: 800_000, ajudaCustoCentavos: 150_000 });
+    // Outra carteira não enxerga a simulação nem a negociação.
+    await expect(simulacaoDaNegociacao(c.db, c.vendedor2, negSim)).rejects.toThrow(AcessoNegado);
+
+    const r = await fecharVenda(c.db, c.vendedor, negSim, {
+      ...VENDA,
+      data: '2027-07-10',
+      cidade: 'Ponta Grossa',
+      cacheCentavos: 800_000,
+      ajudaCustoCentavos: s!.ajudaCustoCentavos,
+      parcelas: [],
+    });
+    const [e] = await c.db.select().from(evento).where(eq(evento.id, r.eventoId));
+    expect(e).toMatchObject({ cacheCentavos: 800_000, ajudaCustoCentavos: 150_000 });
+    // A comissão da agência incide só sobre o artístico (800.000 − 150.000), como no simulador.
+    const ls = await c.db.select().from(lancamento).where(and(eq(lancamento.eventoId, r.eventoId), ne(lancamento.status, 'cancelado')));
+    expect(ls.find((l) => l.origemEvento === 'comissao')!.valorCentavos).toBe(130_000);
+  });
+
+  it('ajuda maior ou igual ao valor total é recusada e não cria o show', async () => {
+    const casaSim = await criarCliente(c.db, c.vendedor, { nome: 'Casa Ajuda Grande Exemplo', cidade: 'Castro', uf: 'PR' });
+    const n = await criarNegociacao(c.db, c.vendedor, { clienteId: casaSim, titulo: 'Ajuda demais' });
+    await expect(
+      fecharVenda(c.db, c.vendedor, n, { ...VENDA, data: '2027-07-17', cacheCentavos: 300_000, ajudaCustoCentavos: 300_000, parcelas: [] }),
+    ).rejects.toThrow(/ajuda/i);
+    const [neg2] = await c.db.select().from(negociacao).where(eq(negociacao.id, n));
+    expect(neg2!.eventoId).toBeNull();
   });
 });

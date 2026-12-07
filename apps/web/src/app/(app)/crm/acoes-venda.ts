@@ -24,6 +24,7 @@ export async function fecharVendaAcao(_: Resultado, f: FormData): Promise<Result
       uf: texto(f, 'uf'),
       local: texto(f, 'local'),
       cacheCentavos: paraCentavos(texto(f, 'cache')),
+      ajudaCustoCentavos: texto(f, 'ajuda') ? paraCentavos(texto(f, 'ajuda')) : 0,
       parcelas: parcelasDoFormulario(f),
     });
     revalidar();

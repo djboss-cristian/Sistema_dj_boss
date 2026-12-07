@@ -5,9 +5,10 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, lt, lte, ne, notExists, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { vivo, type Db } from '@djboss/db';
-import { cliente, contrato, evento, eventoParcela, hold, modeloContrato, negociacao, negociacaoHistorico, posVenda, usuario } from '@djboss/db/schema';
+import { cliente, contrato, evento, eventoParcela, hold, modeloContrato, negociacao, negociacaoHistorico, posVenda, simulacao, usuario } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, exigir, tem, type Acesso } from '@djboss/core';
 import { esquemaParcelas, inserirEventoDeVenda, type ParcelaDoShow } from '@djboss/eventos';
+import { podeUsarSimulador, validarEntrada } from '@djboss/simulador';
 import { clienteDaCarteira, daCarteira } from './clientes';
 import { valoresDoContrato, type ValoresContrato } from './contrato';
 import { negociacaoDaCarteira } from './funil';
@@ -56,6 +57,13 @@ const esquemaVenda = z.object({
   uf: textoOpcional,
   local: textoOpcional,
   cacheCentavos: z.number('Informe o cachê.').int('Cachê inválido.').positive('Informe o cachê.'),
+  /** Ajuda de custo dentro do valor total (vem da simulação). A comissão não incide sobre ela. */
+  ajudaCustoCentavos: z
+    .number('Ajuda de custo inválida.')
+    .int('Ajuda de custo inválida.')
+    .min(0, 'A ajuda de custo não pode ser negativa.')
+    .nullish()
+    .transform((v) => v ?? 0),
   parcelas: esquemaParcelas.default([]),
   observacoes: textoOpcional,
 });
@@ -95,6 +103,7 @@ export async function fecharVenda(db: Db, a: Acesso, negociacaoId: string, dados
         local: d.local,
         clienteId: n.clienteId,
         cacheCentavos: d.cacheCentavos,
+        ajudaCustoCentavos: d.ajudaCustoCentavos,
         status: 'verde',
         vendedorId: c!.carteiraVendedorId,
         observacoes: d.observacoes,
@@ -133,6 +142,38 @@ export async function fecharVenda(db: Db, a: Acesso, negociacaoId: string, dados
       .where(and(eq(hold.negociacaoId, negociacaoId), eq(hold.situacao, 'ativo')));
     return { eventoId, criado: true };
   });
+}
+
+export interface SimulacaoDaVenda {
+  id: string;
+  titulo: string;
+  data: string;
+  cacheCentavos: number;
+  ajudaCustoCentavos: number;
+}
+
+/**
+ * Simulação mais recente do cliente da negociação, para o formulário de fechar venda trazer a ajuda
+ * de custo simulada (o show nasce com a mesma conta do simulador). Sem simulação, ou sem acesso ao
+ * simulador: null.
+ */
+export async function simulacaoDaNegociacao(db: Db, a: Acesso, negociacaoId: string): Promise<SimulacaoDaVenda | null> {
+  const n = await negociacaoDaCarteira(db, a, negociacaoId);
+  if (!podeUsarSimulador(a)) return null;
+  const [s] = await db
+    .select()
+    .from(simulacao)
+    .where(eq(simulacao.clienteId, n.clienteId))
+    .orderBy(desc(sql`coalesce(${simulacao.atualizadoEm}, ${simulacao.criadoEm})`))
+    .limit(1);
+  if (!s) return null;
+  let ajudaCustoCentavos = 0;
+  try {
+    ajudaCustoCentavos = validarEntrada(s.entrada).ajudaCustoCentavos;
+  } catch {
+    // Entrada antiga que não valida mais: sem ajuda sugerida (o campo continua editável).
+  }
+  return { id: s.id, titulo: s.titulo, data: s.data, cacheCentavos: s.cacheCentavos, ajudaCustoCentavos };
 }
 
 // ---------------------------------------------------------------------------

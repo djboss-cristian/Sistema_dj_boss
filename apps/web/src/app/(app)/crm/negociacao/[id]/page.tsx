@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ehAdministrador } from '@djboss/core';
-import { ETAPAS, ETAPAS_ABERTAS, obterNegociacao, ORIGENS } from '@djboss/crm';
+import { ETAPAS, ETAPAS_ABERTAS, obterNegociacao, ORIGENS, simulacaoDaNegociacao } from '@djboss/crm';
 import { hojeEmSaoPaulo } from '@djboss/financeiro';
 import { BotaoApagar } from '@/components/apagar';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
@@ -38,6 +38,8 @@ export default async function PaginaNegociacao({ params }: { params: Promise<{ i
   const hoje = hojeEmSaoPaulo();
   const origem = ORIGENS.find((o) => o.valor === n.origem)?.texto ?? n.origem;
   const local = d.cliente.cidade ? `${d.cliente.cidade}${d.cliente.uf ? `/${d.cliente.uf}` : ''}` : null;
+  // A ajuda de custo da simulação mais recente da casa vai junto ao fechar a venda (mesma conta do simulador).
+  const simulada = !n.eventoId && editar ? await simulacaoDaNegociacao(db(), acesso, n.id).catch(() => null) : null;
 
   return (
     <>
@@ -125,7 +127,19 @@ export default async function PaginaNegociacao({ params }: { params: Promise<{ i
                       <Campo rotulo="UF" nome="uf" maxLength={2} defaultValue={d.cliente.uf ?? ''} />
                     </div>
                     <Campo rotulo="Local (opcional)" nome="local" placeholder="Ex.: salão principal" />
-                    <CamposPagamento cacheInicial={reaisCampo(n.valorCentavos)} dataInicial={n.dataDesejada ?? ''} />
+                    <CamposPagamento cacheInicial={reaisCampo(n.valorCentavos ?? simulada?.cacheCentavos ?? null)} dataInicial={n.dataDesejada ?? ''} />
+                    <Campo
+                      rotulo="Ajuda de custo (opcional)"
+                      nome="ajuda"
+                      inputMode="decimal"
+                      placeholder="0,00"
+                      defaultValue={reaisCampo(simulada?.ajudaCustoCentavos ?? null)}
+                      ajuda={
+                        simulada
+                          ? `Dentro do valor total; a comissão não incide sobre ela. Veio da simulação “${simulada.titulo}”.`
+                          : 'Dentro do valor total; a comissão não incide sobre ela.'
+                      }
+                    />
                   </Formulario>
                 </div>
               </section>
