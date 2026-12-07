@@ -126,7 +126,8 @@ async function faturaPaga(tx: Db, faturaId: string): Promise<boolean> {
 
 /**
  * A fatura do cartão que já estava aberta no início do controle vira um lançamento único,
- * "Fatura anterior ao controle", na fatura que vence nessa data. Ela é paga junto com a fatura,
+ * "Fatura anterior ao controle", na fatura que vence nessa data, com a compra em
+ * min(fechamento − 1, início − 1). Ela é paga junto com a fatura,
  * como qualquer compra. Gravar de novo no mesmo cartão atualiza o valor e o vencimento.
  */
 export async function registrarFaturaAnterior(
@@ -152,7 +153,11 @@ export async function registrarFaturaAnterior(
     await tx.insert(fatura).values({ cartaoId: k.id, mesReferencia, fechamento, vencimento: venc }).onConflictDoNothing();
     const [f] = await tx.select().from(fatura).where(and(eq(fatura.cartaoId, k.id), eq(fatura.mesReferencia, mesReferencia)));
     if (await faturaPaga(tx, f!.id)) throw new Error('Esta fatura já foi paga. Cancele o pagamento dela antes.');
-    const dataCompra = somarDias(f!.fechamento, -1);
+    // A compra é anterior ao controle: a véspera do fechamento ou a véspera do início, o que vier antes
+    // (a fatura aberta no início pode fechar depois dele e não deve cair no 1º mês controlado).
+    const inicio = await lerInicio(tx, escopo);
+    const vesperaFechamento = somarDias(f!.fechamento, -1);
+    const dataCompra = inicio && somarDias(inicio, -1) < vesperaFechamento ? somarDias(inicio, -1) : vesperaFechamento;
 
     const [atual] = await tx
       .select()

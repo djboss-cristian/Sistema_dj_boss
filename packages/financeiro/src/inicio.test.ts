@@ -122,4 +122,15 @@ describe('fatura anterior ao controle', () => {
     const fl = await fluxoDeCaixa(c.db, c.dono, { caixaId: c.caixas.pj, de: '2027-01-01', ate: '2027-01-01', hoje: '2027-01-02' });
     expect(fl.meses[0]!.saidasPrevistas).toBe(65000);
   });
+
+  it('a compra fica antes do início do controle, mesmo quando a fatura fecha depois dele', async () => {
+    // Início PJ em 05/01/2027; a fatura que vence em 10/02 fecha em 03/02. A data da compra é a
+    // menor entre o fechamento − 1 (02/02) e o início − 1 (04/01): não cai no 1º mês controlado.
+    const id = await registrarFaturaAnterior(c.db, c.dono, c.cartaoPj, 70000, '2027-02-10');
+    const [l] = await c.db.select().from(lancamento).where(eq(lancamento.id, id));
+    expect(l).toMatchObject({ dataCompra: '2027-01-04', vencimento: '2027-02-10', valorCentavos: 70000 });
+    expect(l!.competencia.startsWith('2027-01')).toBe(true);
+    // Volta para a fatura de janeiro (o resto do arquivo conta com ela).
+    await registrarFaturaAnterior(c.db, c.dono, c.cartaoPj, 65000, '2027-01-10');
+  });
 });
