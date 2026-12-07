@@ -204,7 +204,7 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                     {lancaFinanceiro && p.id && (p.status === 'pendente' || p.status === 'cancelado') && (
                       <Formulario acao={lancarValorDaEquipeAcao} rotulo="Lançar despesa" limparAoSalvar={false} className="flex flex-wrap items-end gap-2">
                         <input type="hidden" name="id" value={p.id} />
-                        <Campo rotulo="Valor (R$)" nome="valor" required inputMode="decimal" defaultValue={valorParaCampo(p.valorCentavos)} />
+                        <Campo rotulo="Valor (R$)" nome="valor" required inputMode="decimal" defaultValue={valorParaCampo(p.valorSugeridoCentavos)} />
                       </Formulario>
                     )}
                   </li>
@@ -212,7 +212,7 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
               </ul>
             )}
             {e.financeiro && equipe.some((p) => p.status === 'pendente') && (
-              <p className="ajuda mt-2">Valor pendente: a produção escalou com valor, mas a despesa ainda não foi lançada.</p>
+              <p className="ajuda mt-2">Valor pendente: a pessoa está na equipe, mas a despesa ainda não foi lançada no financeiro.</p>
             )}
             {editar && opcoesEquipe && (
               <details className="mt-3">

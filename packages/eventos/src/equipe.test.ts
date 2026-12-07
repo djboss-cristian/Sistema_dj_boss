@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { apagar, carregarAcesso, criarFuncao, criarPessoa, criarUsuario, definirPermissao, expurgar, type Acesso } from '@djboss/core';
+import { apagar, carregarAcesso, criarFuncao, criarPessoa, criarUsuario, darAcesso, definirPermissao, expurgar, type Acesso } from '@djboss/core';
+import { perfilAcesso } from '@djboss/db/schema';
 import { mensagemDeErro } from '@djboss/db/teste';
 import { categoria, eventoEquipe, lancamento, subcategoria } from '@djboss/db/schema';
 import { criarLancamento, definirRateio, garantirSubcategoriaDaFuncao, marcarComoPago } from '@djboss/financeiro';
-import { adicionarEquipe, criarEvento, equipeDoShow, lancarValorDaEquipe, obterEvento, removerEquipe } from './eventos';
+import { adicionarEquipe, criarEvento, equipeDoShow, lancarValorDaEquipe, listarEventos, obterEvento, opcoesDaEquipe, removerEquipe } from './eventos';
 import { montarCenario, SHOW_VERDE } from './teste-apoio';
 
 // Dados fictícios. Show de sábado 06/03/2027.
@@ -247,5 +248,66 @@ describe('função vira subcategoria de Equipe', () => {
     await expect(garantirSubcategoriaDaFuncao(c.db, c.vendedor, 'Roadie')).rejects.toThrow();
     // A categoria Equipe segue sendo do sistema.
     expect((await c.db.select().from(categoria).where(eq(categoria.id, equipe)))[0]!.nome).toBe('Equipe');
+  });
+});
+
+describe('fix round 1', () => {
+  it('Produção escala sem valor: o financeiro vê "Valor pendente" com a sugestão da função e lança', async () => {
+    const show = await novoShow('Show escalado pela produção');
+    await adicionarEquipe(c.db, c.dono, show, { usuarioId: prodEditor.usuarioId, funcao: 'Produção' });
+    // Mesmo caminho da tela: sem Financeiro, a ação não manda valor.
+    const id = await adicionarEquipe(c.db, prodEditor, show, { pessoaId: luz, funcao: 'Iluminador', valorCentavos: null });
+    expect((await linha(id)).valorCentavos).toBeNull();
+    expect((await equipeDoShow(c.db, prodEditor, show)).find((x) => x.id === id)).toMatchObject({ status: null, valorSugeridoCentavos: null });
+    const doDono = (await equipeDoShow(c.db, c.dono, show)).find((x) => x.id === id)!;
+    expect(doDono).toMatchObject({ status: 'pendente', valorCentavos: null, valorSugeridoCentavos: 35000 });
+    await lancarValorDaEquipe(c.db, c.dono, id, doDono.valorSugeridoCentavos);
+    const e = await linha(id);
+    expect(e.lancamentoId).not.toBeNull();
+    expect(await lanc(e.lancamentoId!)).toMatchObject({ status: 'previsto', valorCentavos: 35000, eventoId: show, observacoes: 'Pix: luz@exemplo.test' });
+    expect((await equipeDoShow(c.db, c.dono, show)).find((x) => x.id === id)!.status).toBe('previsto');
+  });
+
+  it('pessoa com acesso ao sistema entra como usuário (vê o show), com pix e função da ficha, e não repete', async () => {
+    const funcaoRoadie = await criarFuncao(c.db, c.dono, 'Roadie', 20000);
+    const p = await criarPessoa(c.db, c.dono, { nomeCompleto: 'Roadie Com Login', email: 'roadie.login@exemplo.test', funcaoId: funcaoRoadie, pix: 'roadie@exemplo.test',
+      cpf: '52998224725', nascimento: '1990-01-01', whatsapp: '5511987654321', endereco: 'Rua Exemplo, 1' });
+    const [perfil] = await c.db.select().from(perfilAcesso).where(eq(perfilAcesso.nome, 'Produção'));
+    const { usuarioId } = await darAcesso(c.db, c.dono, p, perfil!.id);
+    const show = await novoShow('Show do roadie com login', '2027-03-13');
+
+    // A ficha com login não aparece em "Pessoas cadastradas".
+    const opcoes = await opcoesDaEquipe(c.db, c.dono);
+    expect(opcoes.pessoas.some((x) => x.id === p)).toBe(false);
+    expect(opcoes.pessoas.some((x) => x.id === luz)).toBe(true);
+
+    const id = await adicionarEquipe(c.db, c.dono, show, { pessoaId: p, funcao: '', valorCentavos: 20000 });
+    const e = await linha(id);
+    expect(e).toMatchObject({ usuarioId, pessoaId: null, nome: null, funcao: 'Roadie' });
+    expect((await lanc(e.lancamentoId!)).observacoes).toBe('Pix: roadie@exemplo.test');
+    const ela = await carregarAcesso(c.db, usuarioId);
+    expect((await listarEventos(c.db, ela, { de: '2027-03-13', ate: '2027-03-13' })).map((x) => x.id)).toContain(show);
+
+    // A mesma pessoa de novo, pelos dois caminhos: recusado.
+    await expect(adicionarEquipe(c.db, c.dono, show, { pessoaId: p, funcao: 'Roadie' })).rejects.toThrow('Essa pessoa já está na equipe deste show.');
+    await expect(adicionarEquipe(c.db, c.dono, show, { usuarioId, funcao: 'Roadie' })).rejects.toThrow('Essa pessoa já está na equipe deste show.');
+    // Removida, pode voltar.
+    await removerEquipe(c.db, c.dono, id);
+    await adicionarEquipe(c.db, c.dono, show, { usuarioId, funcao: 'Roadie' });
+  });
+
+  it('pessoa cadastrada sem login também não repete', async () => {
+    const show = await novoShow('Show sem repetição', '2027-03-20');
+    await adicionarEquipe(c.db, c.dono, show, { pessoaId: luz, funcao: 'Iluminador' });
+    await expect(adicionarEquipe(c.db, c.dono, show, { pessoaId: luz, funcao: 'Iluminador' })).rejects.toThrow('Essa pessoa já está na equipe deste show.');
+  });
+
+  it('despesa na lixeira: lançar de novo é recusado', async () => {
+    const show = await novoShow('Show da despesa na lixeira', '2027-03-27');
+    const id = await adicionarEquipe(c.db, c.dono, show, { nome: 'Avulso Lixeira', funcao: 'Roadie', valorCentavos: 12000 });
+    const antiga = (await linha(id)).lancamentoId!;
+    await apagar(c.db, c.financeiro, 'lancamento', antiga);
+    await expect(lancarValorDaEquipe(c.db, c.dono, id, 12000)).rejects.toThrow('Restaure a despesa na lixeira antes.');
+    expect((await linha(id)).lancamentoId).toBe(antiga);
   });
 });
