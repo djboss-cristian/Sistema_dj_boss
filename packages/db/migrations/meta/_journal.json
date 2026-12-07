@@ -288,6 +288,13 @@
       "when": 1796345000000,
       "tag": "0040_comissao_venda_regra_opcional",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796346000000,
+      "tag": "0041_bloco_b_automacao",
+      "breakpoints": true
     }
   ]
 }

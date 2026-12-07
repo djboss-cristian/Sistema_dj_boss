@@ -740,6 +740,67 @@ export const fatura = pgTable(
   (t) => [unique().on(t.cartaoId, t.mesReferencia)],
 );
 
+/** Situação do cupom fiscal enviado por foto (Bloco B). */
+export const situacaoCupomEnum = pgEnum('situacao_cupom', ['para_confirmar', 'confirmado', 'descartado']);
+
+/** Foto de cupom lida pela IA. Nada entra no Financeiro sem o ok de quem tem `financeiro: editar`. */
+export const cupom = pgTable(
+  'cupom',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    caminho: text('caminho').notNull().unique(),
+    /** Impede ler a mesma foto duas vezes. Fica nulo depois de descartado. */
+    hashOriginal: text('hash_original').unique(),
+    /** Gerada no aparelho: o reenvio offline não duplica. */
+    chaveOffline: text('chave_offline').unique(),
+    situacao: situacaoCupomEnum('situacao').notNull().default('para_confirmar'),
+    /** Nulo quando o cupom não foi lido. */
+    leitura: jsonb('leitura'),
+    lidoEm: timestamp('lido_em', { withTimezone: true }),
+    modelo: text('modelo'),
+    tokensUsados: integer('tokens_usados').notNull().default(0),
+    erroLeitura: text('erro_leitura'),
+    naoJuntar: boolean('nao_juntar').notNull().default(false),
+    enviadoPor: uuid('enviado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+    confirmadoPor: uuid('confirmado_por').references(() => usuario.id),
+    confirmadoEm: timestamp('confirmado_em', { withTimezone: true }),
+  },
+);
+
+/** Dinheiro entregue a uma pessoa para gastar (não é despesa). Os gastos são despesas em dinheiro ligadas a ele. */
+export const adiantamento = pgTable(
+  'adiantamento',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    pessoaId: uuid('pessoa_id').notNull().references(() => pessoa.id),
+    caixaId: uuid('caixa_id').notNull().references(() => caixa.id),
+    contaId: uuid('conta_id').notNull().references(() => conta.id),
+    valorCentavos: centavos('valor_centavos').notNull(),
+    data: date('data', { mode: 'string' }).notNull(),
+    descricao: text('descricao').notNull(),
+    eventoId: uuid('evento_id').references((): AnyPgColumn => evento.id),
+    centroCustoId: uuid('centro_custo_id').references((): AnyPgColumn => centroCusto.id),
+    acertoTipo: text('acerto_tipo'),
+    acertoValorCentavos: centavos('acerto_valor_centavos'),
+    acertoData: date('acerto_data', { mode: 'string' }),
+    acertoContaId: uuid('acerto_conta_id').references(() => conta.id),
+    acertadoEm: timestamp('acertado_em', { withTimezone: true }),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+    apagadoEm: timestamp('apagado_em', { withTimezone: true }),
+    apagadoPor: uuid('apagado_por').references(() => usuario.id),
+    loteLixeira: uuid('lote_lixeira'),
+  },
+  (t) => [
+    index('adiantamento_lote_lixeira').on(t.loteLixeira).where(sql`${t.loteLixeira} is not null`),
+    check('adiantamento_valor', sql`${t.valorCentavos} > 0`),
+    check('adiantamento_show_ou_centro', sql`${t.eventoId} is null or ${t.centroCustoId} is null`),
+    check('adiantamento_acerto_tipo', sql`${t.acertoTipo} is null or ${t.acertoTipo} in ('devolucao', 'complemento')`),
+    check('adiantamento_acerto_valor', sql`${t.acertoValorCentavos} is null or ${t.acertoValorCentavos} >= 0`),
+  ],
+);
+
 export const lancamento = pgTable(
   'lancamento',
   {
@@ -790,6 +851,12 @@ export const lancamento = pgTable(
     antesDoControle: boolean('antes_do_controle').notNull().default(false),
     /** Gerada no aparelho: o reenvio do mesmo lançamento offline não duplica. */
     chaveOffline: text('chave_offline').unique(),
+    /** Cupom (foto) que originou ou foi juntado a este lançamento. */
+    cupomId: uuid('cupom_id').references(() => cupom.id),
+    /** Reembolso: pessoa que pagou do próprio bolso. A despesa fica prevista até o reembolso ser pago. */
+    pagoPorPessoaId: uuid('pago_por_pessoa_id').references(() => pessoa.id),
+    /** Gasto feito com um adiantamento (despesa em dinheiro, sem conta). */
+    adiantamentoId: uuid('adiantamento_id').references(() => adiantamento.id),
     observacoes: text('observacoes'),
     motivoCancelamento: text('motivo_cancelamento'),
     canceladoEm: timestamp('cancelado_em', { withTimezone: true }),
@@ -848,6 +915,13 @@ export const lancamento = pgTable(
     uniqueIndex('lancamento_modelo_competencia')
       .on(t.despesaModeloId, t.competencia)
       .where(sql`${t.despesaModeloId} is not null`),
+    check('lancamento_pago_por', sql`${t.pagoPorPessoaId} is null or (${t.tipo} = 'despesa' and ${t.cartaoId} is null)`),
+    check(
+      'lancamento_adiantamento',
+      sql`${t.adiantamentoId} is null or (${t.tipo} = 'despesa' and ${t.formaPagamento} = 'dinheiro' and ${t.contaId} is null)`,
+    ),
+    index('lancamento_cupom').on(t.cupomId).where(sql`${t.cupomId} is not null`),
+    index('lancamento_adiantamento_idx').on(t.adiantamentoId).where(sql`${t.adiantamentoId} is not null`),
     check('lancamento_origem_evento', sql`${t.origemEvento} is null or ${t.eventoId} is not null`),
     check('lancamento_show_ou_centro', sql`${t.eventoId} is null or ${t.centroCustoId} is null`),
     index('lancamento_centro_custo').on(t.centroCustoId).where(sql`${t.centroCustoId} is not null`),
@@ -1355,6 +1429,8 @@ export const transacaoBancaria = pgTable(
     lancamentoId: uuid('lancamento_id').references(() => lancamento.id),
     /** Crédito do banco que é o depósito do recebimento de quarta (Fase 6). */
     repasseId: uuid('repasse_id').references(() => repasse.id),
+    /** Movimento do banco conciliado com um adiantamento (entrega ou acerto), não com um lançamento. */
+    adiantamentoId: uuid('adiantamento_id').references(() => adiantamento.id),
     importadoPor: uuid('importado_por').notNull().references(() => usuario.id),
     importadoEm: criadoEm('importado_em'),
   },
@@ -1364,6 +1440,27 @@ export const transacaoBancaria = pgTable(
     index('transacao_bancaria_data').on(t.data),
     uniqueIndex('transacao_bancaria_repasse').on(t.repasseId).where(sql`${t.repasseId} is not null`),
   ],
+);
+
+/** Junção de lançamentos com um movimento do banco, um pix de cachê ou um cupom. Guarda o estado anterior para desfazer. */
+export const juncao = pgTable(
+  'juncao',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tipo: text('tipo').notNull(),
+    transacaoId: uuid('transacao_id').references(() => transacaoBancaria.id),
+    cupomId: uuid('cupom_id').references(() => cupom.id),
+    lancamentoIds: uuid('lancamento_ids').array().notNull(),
+    criadosIds: uuid('criados_ids').array().notNull().default(sql`'{}'::uuid[]`),
+    estadoAnterior: jsonb('estado_anterior').notNull(),
+    automatica: boolean('automatica').notNull(),
+    criadoEm: criadoEm(),
+    /** Nulo quando a junção é automática. */
+    criadoPor: uuid('criado_por').references(() => usuario.id),
+    desfeitaEm: timestamp('desfeita_em', { withTimezone: true }),
+    desfeitaPor: uuid('desfeita_por').references(() => usuario.id),
+  },
+  (t) => [check('juncao_tipo', sql`${t.tipo} in ('transacao', 'pix_cache', 'cupom')`)],
 );
 
 // ---------------------------------------------------------------------------
