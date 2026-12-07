@@ -106,7 +106,8 @@ export interface AjusteDaVenda {
 }
 
 /**
- * Ajusta a regra e/ou a base da comissão de uma venda. Vale para o dono da carteira do show (ou o dono).
+ * Ajusta a regra e/ou a base da comissão de uma venda. A regra vale para o dono da carteira do show (ou o dono);
+ * a base, só para o administrador.
  * Mudar só a base não congela a regra: forma e valor ficam nulos e a venda segue o padrão do vendedor.
  */
 export async function ajustarComissaoDaVenda(db: Db, a: Acesso, eventoId: string, dados: AjusteDaVenda): Promise<void> {
@@ -118,6 +119,8 @@ export async function ajustarComissaoDaVenda(db: Db, a: Acesso, eventoId: string
     .where(and(eq(evento.id, eventoId), vivo(evento), ehAdministrador(a) ? undefined : daMinhaCarteira(a.usuarioId)));
   if (!r) throw new AcessoNegado('Esta venda não está na sua carteira.');
   if (r.status !== 'verde') throw new Error('Só shows confirmados têm comissão.');
+  // A base (artístico ou total) é decisão do dono: o vendedor vê, mas não muda.
+  if (dados.base !== undefined && !ehAdministrador(a)) throw new AcessoNegado('Só o dono muda a base da comissão.');
   const b = esquemaBase.safeParse(dados.base);
   if (!b.success) throw new Error(b.error.issues.map((i) => i.message).join(' '));
   const base = b.data ? { base: b.data } : {};
@@ -132,6 +135,13 @@ export async function ajustarComissaoDaVenda(db: Db, a: Acesso, eventoId: string
       .values({ eventoId, forma: null, valor: null, ...mudanca, definidoPor: a.usuarioId })
       .onConflictDoUpdate({ target: comissaoVenda.eventoId, set: { ...mudanca, definidoPor: a.usuarioId, definidoEm: sql`now()` } }),
   );
+}
+
+/** Base da comissão do vendedor nesta venda, para o administrador mudar na página do show. */
+export async function baseDaVendaDoShow(db: Db, a: Acesso, eventoId: string): Promise<BaseComissao> {
+  if (!ehAdministrador(a)) throw new AcessoNegado('Só o dono muda a base da comissão.');
+  const [r] = await db.select({ base: comissaoVenda.base }).from(comissaoVenda).where(eq(comissaoVenda.eventoId, eventoId));
+  return r?.base ?? BASE_PADRAO;
 }
 
 export type PeriodoVendas = '3m' | '6m' | 'tudo';

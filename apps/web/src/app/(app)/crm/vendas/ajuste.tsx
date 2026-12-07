@@ -32,6 +32,7 @@ export function AjusteComissao({
   forma: formaInicial,
   valor: valorInicial,
   ajustada,
+  podeMudarBase,
 }: {
   eventoId: string;
   totalCentavos: number;
@@ -41,6 +42,8 @@ export function AjusteComissao({
   valor: string;
   /** A venda tem regra própria (e não a padrão do vendedor). */
   ajustada: boolean;
+  /** Só o administrador muda a base; o vendedor vê a base, sem poder trocar. */
+  podeMudarBase: boolean;
 }) {
   const [base, setBase] = useState(baseInicial);
   const [forma, setForma] = useState(formaInicial);
@@ -54,6 +57,7 @@ export function AjusteComissao({
     <Formulario acao={ajustarComissaoAcao} rotulo="Salvar ajuste" variante="secundario" limparAoSalvar={false}>
       <input type="hidden" name="eventoId" value={eventoId} />
       <input type="hidden" name="regraMudou" value={regraMudou && !voltar ? '1' : '0'} />
+      {podeMudarBase ? (
       <fieldset>
         <legend className="rotulo">Base da comissão</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -68,6 +72,12 @@ export function AjusteComissao({
         </div>
         <p className="ajuda">Use o valor total quando a data foi vendida por terceiros.</p>
       </fieldset>
+      ) : (
+        <p className="text-sm">
+          Base da comissão: {base === 'total' ? 'valor total' : 'cachê artístico'}{' '}
+          <span className="tabular-nums text-texto-suave">({reais(valorDaBase(base, totalCentavos, ajudaCentavos))})</span>. Só o dono muda a base.
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
           <span className="rotulo">Forma</span>

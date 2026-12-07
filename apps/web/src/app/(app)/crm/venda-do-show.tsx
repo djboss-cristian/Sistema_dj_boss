@@ -1,10 +1,11 @@
 import Link from 'next/link';
-import { tem, type Acesso } from '@djboss/core';
-import { modeloDeContratoAtivo, vendaDoShow } from '@djboss/crm';
+import { ehAdministrador, tem, type Acesso } from '@djboss/core';
+import { baseDaVendaDoShow, modeloDeContratoAtivo, vendaDoShow, type BaseComissao } from '@djboss/crm';
 import { hojeEmSaoPaulo } from '@djboss/financeiro';
 import { Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
 import { dataBR } from '@/lib/formatar';
+import { ajustarComissaoAcao } from './acoes-comissao';
 import { gerarContratoAcao, registrarPosVendaAcao } from './acoes-venda';
 
 const quando = (d: Date) =>
@@ -23,6 +24,9 @@ export async function VendaDoShow({ acesso, eventoId }: { acesso: Acesso; evento
   const evento = { id: eventoId, data };
   const editar = tem(acesso, 'crm', 'editar');
   const passou = evento.data < hojeEmSaoPaulo();
+  const admin = ehAdministrador(acesso);
+  // A base da comissão do vendedor é decisão do dono: só ele vê o seletor, aqui na página do show.
+  const base: BaseComissao | null = admin && status === 'verde' ? await baseDaVendaDoShow(db(), acesso, eventoId).catch(() => null) : null;
 
   return (
     <>
@@ -59,13 +63,40 @@ export async function VendaDoShow({ acesso, eventoId }: { acesso: Acesso; evento
           ) : (
             <p className="mt-3 rounded-xl border border-amarelo bg-amarelo/10 p-3 text-sm">
               Sem modelo de contrato, nenhum contrato é gerado. O dono envia o modelo (.docx) em{' '}
-              <Link href="/configuracao?secao=documentos#modelo-contrato" className="font-semibold underline">
-                Configuração
-              </Link>
+              {admin ? (
+                <Link href="/configuracao?secao=documentos#modelo-contrato" className="font-semibold underline">
+                  Configuração
+                </Link>
+              ) : (
+                'Configuração'
+              )}
               .
             </p>
           ))}
       </section>
+
+      {base && (
+        <section className="painel" aria-labelledby="t-base-comissao">
+          <h2 id="t-base-comissao" className="text-lg font-bold">
+            Comissão do vendedor
+          </h2>
+          <p className="ajuda mb-2">Sobre o que a comissão do vendedor desta venda incide. Só o dono muda; o vendedor vê em Minhas vendas.</p>
+          <Formulario acao={ajustarComissaoAcao} rotulo="Salvar base" variante="secundario" limparAoSalvar={false}>
+            <input type="hidden" name="eventoId" value={evento.id} />
+            <fieldset className="flex flex-wrap gap-x-4 gap-y-1">
+              <legend className="rotulo">Base da comissão</legend>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="base" value="artistico" defaultChecked={base === 'artistico'} />
+                Cachê artístico
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="base" value="total" defaultChecked={base === 'total'} />
+                Valor total
+              </label>
+            </fieldset>
+          </Formulario>
+        </section>
+      )}
 
       <section className="painel" aria-labelledby="t-posvenda">
         <h2 id="t-posvenda" className="text-lg font-bold">

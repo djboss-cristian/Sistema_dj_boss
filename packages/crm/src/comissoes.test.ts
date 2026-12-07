@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 import { auditoria, lancamento, permissaoModulo } from '@djboss/db/schema';
+import { mensagemDeErro } from '@djboss/db/teste';
 import { AcessoNegado, carregarAcesso, definirPermissao, tem } from '@djboss/core';
 import { criarEvento, margemDoEvento } from '@djboss/eventos';
 import {
@@ -20,7 +21,7 @@ import {
 import { mesAMes, previsaoDeCaixa, relatorioDoPeriodo } from '../../relatorios/src';
 import { montarCenario } from '../../eventos/src/teste-apoio';
 import { criarCliente } from './clientes';
-import { ajustarComissaoDaVenda, baseDaComissao, calcularComissao, definirComissaoPadrao, minhasVendas } from './comissoes';
+import { ajustarComissaoDaVenda, baseDaComissao, baseDaVendaDoShow, calcularComissao, definirComissaoPadrao, minhasVendas } from './comissoes';
 import { criarMetaVendedor, marcarMetaComemorada, minhasMetas } from './metas-vendedor';
 
 let c: Awaited<ReturnType<typeof montarCenario>>;
@@ -188,8 +189,18 @@ describe('base da comissão do vendedor: cachê artístico ou valor total', () =
     expect(v).toMatchObject({ valorCentavos: 2_000_000, base: 'artistico', baseCentavos: 2_000_000, comissaoCentavos: 200_000 });
   });
 
-  it('a venda pode mudar para o valor total (90.000) e a mudança vai para a auditoria', async () => {
-    await ajustarComissaoDaVenda(c.db, c.vendedor2, showComAjuda, { forma: 'percentual', valor: 1000, base: 'total' });
+  it('só o administrador muda a base: o vendedor dono da carteira é recusado', async () => {
+    const erro = await mensagemDeErro(ajustarComissaoDaVenda(c.db, c.vendedor2, showComAjuda, { base: 'total' }));
+    expect(erro).toBe('Só o dono muda a base da comissão.');
+    await expect(
+      ajustarComissaoDaVenda(c.db, c.vendedor2, showComAjuda, { forma: 'percentual', valor: 1000, base: 'total' }),
+    ).rejects.toBeInstanceOf(AcessoNegado);
+    const r = await minhasVendas(c.db, c.vendedor2, { periodo: 'tudo', hoje: HOJE });
+    expect(r.vendas.find((x) => x.eventoId === showComAjuda)).toMatchObject({ base: 'artistico', ajustada: false });
+  });
+
+  it('a venda pode mudar para o valor total (90.000) pelo administrador e a mudança vai para a auditoria', async () => {
+    await ajustarComissaoDaVenda(c.db, c.dono, showComAjuda, { forma: 'percentual', valor: 1000, base: 'total' });
     const r = await minhasVendas(c.db, c.vendedor2, { periodo: 'tudo', hoje: HOJE });
     const v = r.vendas.find((x) => x.eventoId === showComAjuda)!;
     expect(v).toMatchObject({ base: 'total', baseCentavos: 900_000, comissaoCentavos: 90_000, ajustada: true });
@@ -198,9 +209,14 @@ describe('base da comissão do vendedor: cachê artístico ou valor total', () =
       .select()
       .from(auditoria)
       .where(and(eq(auditoria.tabela, 'comissao_venda'), sql`${auditoria.depois} ->> 'evento_id' = ${showComAjuda}`));
-    expect(log.some((l) => (l.depois as { base?: string } | null)?.base === 'total' && l.usuarioId === c.vendedor2.usuarioId)).toBe(true);
+    expect(log.some((l) => (l.depois as { base?: string } | null)?.base === 'total' && l.usuarioId === c.dono.usuarioId)).toBe(true);
 
-    // Um ajuste que não fala da base mantém a base gravada.
+    // Na página do show, o administrador vê a base da venda de qualquer vendedor; o vendedor não usa esse caminho.
+    expect(await baseDaVendaDoShow(c.db, c.dono, showComAjuda)).toBe('total');
+    expect(await baseDaVendaDoShow(c.db, c.dono, showOutro)).toBe('artistico');
+    await expect(baseDaVendaDoShow(c.db, c.vendedor2, showComAjuda)).rejects.toBeInstanceOf(AcessoNegado);
+
+    // O vendedor continua mudando a regra; um ajuste que não fala da base mantém a base gravada.
     await ajustarComissaoDaVenda(c.db, c.vendedor2, showComAjuda, { forma: 'percentual', valor: 500 });
     const depois = await minhasVendas(c.db, c.vendedor2, { periodo: 'tudo', hoje: HOJE });
     expect(depois.vendas.find((x) => x.eventoId === showComAjuda)).toMatchObject({ base: 'total', comissaoCentavos: 45_000 });
@@ -217,7 +233,7 @@ describe('base da comissão do vendedor: cachê artístico ou valor total', () =
     await expect(ajustarComissaoDaVenda(c.db, soVer, showComAjuda, { forma: 'percentual', valor: 1000, base: 'artistico' })).rejects.toBeInstanceOf(AcessoNegado);
     await expect(ajustarComissaoDaVenda(c.db, c.vendedor, showComAjuda, { forma: 'percentual', valor: 1000, base: 'artistico' })).rejects.toBeInstanceOf(AcessoNegado);
     await expect(
-      ajustarComissaoDaVenda(c.db, c.vendedor2, showComAjuda, { forma: 'percentual', valor: 1000, base: 'bruto' as never }),
+      ajustarComissaoDaVenda(c.db, c.dono, showComAjuda, { forma: 'percentual', valor: 1000, base: 'bruto' as never }),
     ).rejects.toThrow(/base/i);
     const r = await minhasVendas(c.db, c.vendedor2, { periodo: 'tudo', hoje: HOJE });
     expect(r.vendas.find((x) => x.eventoId === showComAjuda)!.base).toBe('total');
@@ -240,7 +256,7 @@ describe('mudar só a base não congela a regra da venda', () => {
       ajudaCustoCentavos: 180_000,
       status: 'verde',
     });
-    await ajustarComissaoDaVenda(c.db, vend3, show, { base: 'total' });
+    await ajustarComissaoDaVenda(c.db, c.dono, show, { base: 'total' });
     let v = (await minhasVendas(c.db, vend3, { periodo: 'tudo', hoje: HOJE })).vendas.find((x) => x.eventoId === show)!;
     expect(v).toMatchObject({ base: 'total', comissaoCentavos: 90_000, ajustada: false });
 
@@ -251,7 +267,7 @@ describe('mudar só a base não congela a regra da venda', () => {
 
   it('com regra própria, mudar a base mantém a regra; voltar ao padrão mantém a base', async () => {
     await ajustarComissaoDaVenda(c.db, c.vendedor2, show, { forma: 'fixo', valor: 50_000 });
-    await ajustarComissaoDaVenda(c.db, c.vendedor2, show, { base: 'artistico' });
+    await ajustarComissaoDaVenda(c.db, c.dono, show, { base: 'artistico' });
     let v = (await minhasVendas(c.db, c.vendedor2, { periodo: 'tudo', hoje: HOJE })).vendas.find((x) => x.eventoId === show)!;
     expect(v).toMatchObject({ base: 'artistico', regra: { forma: 'fixo', valor: 50_000 }, comissaoCentavos: 50_000, ajustada: true });
 

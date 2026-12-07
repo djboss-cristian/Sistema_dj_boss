@@ -6,6 +6,7 @@ import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
 import { NOME_BASE, textoDaRegra, valorDaRegraNoCampo } from '@/lib/comissao';
 import { diaMes, mesPorExtenso } from '@/lib/formatar';
+import { ehAdministrador } from '@djboss/core';
 import { exigirModulo } from '@/lib/sessao';
 import { Valor } from '../../financeiro/componentes';
 import { AbasCrm } from '../componentes';
@@ -45,7 +46,7 @@ function BlocoTotais({ titulo, t }: { titulo: string; t: Totais }) {
   );
 }
 
-function LinhaVenda({ v }: { v: MinhaVenda }) {
+function LinhaVenda({ v, podeMudarBase }: { v: MinhaVenda; podeMudarBase: boolean }) {
   return (
     <li className="py-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -83,6 +84,7 @@ function LinhaVenda({ v }: { v: MinhaVenda }) {
             forma={v.regra.forma}
             valor={valorDaRegraNoCampo(v.regra)}
             ajustada={v.ajustada}
+            podeMudarBase={podeMudarBase}
           />
         </div>
       </details>
@@ -121,7 +123,7 @@ export default async function PaginaMinhasVendas({ searchParams }: { searchParam
             <h2 id="t-vendas" className="text-xl font-bold">
               Shows vendidos
             </h2>
-            <p className="ajuda">Sua comissão padrão: {textoDaRegra(r.padrao)}. O dono define. Você pode ajustar uma venda e mudar a base dela para o valor total.</p>
+            <p className="ajuda">Sua comissão padrão: {textoDaRegra(r.padrao)}. O dono define. Você pode ajustar a comissão de uma venda; a base (cachê artístico ou valor total) só o dono muda.</p>
           </div>
           <nav aria-label="Período" className="flex flex-wrap gap-2">
             {PERIODOS.map((p) => (
@@ -149,7 +151,7 @@ export default async function PaginaMinhasVendas({ searchParams }: { searchParam
               <h3 className="font-bold text-texto-suave">{ano}</h3>
               <ul className="divide-y divide-borda">
                 {vendas.map((v) => (
-                  <LinhaVenda key={v.eventoId} v={v} />
+                  <LinhaVenda key={v.eventoId} v={v} podeMudarBase={ehAdministrador(acesso)} />
                 ))}
               </ul>
             </div>

@@ -8,7 +8,8 @@ import { obterAcesso } from '@/lib/sessao';
 
 export async function ajustarComissaoAcao(_: Resultado, f: FormData): Promise<Resultado> {
   return rodar(async () => {
-    const base = baseDoFormulario(f);
+    // A base só vem do formulário do administrador (o vendedor vê a base, sem o campo).
+    const base = f.has('base') ? baseDoFormulario(f) : undefined;
     const ajuste =
       f.get('voltarAoPadrao') === '1'
         ? { base, voltarAoPadrao: true }
@@ -18,6 +19,8 @@ export async function ajustarComissaoAcao(_: Resultado, f: FormData): Promise<Re
     await ajustarComissaoDaVenda(db(), await obterAcesso(), texto(f, 'eventoId'), ajuste);
     revalidatePath('/crm/vendas');
     revalidatePath('/crm/metas');
+    revalidatePath('/eventos/[id]', 'page');
+    revalidatePath('/crm/negociacao/[id]', 'page');
     return 'Comissão desta venda ajustada.';
   });
 }
