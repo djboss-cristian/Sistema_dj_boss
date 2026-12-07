@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { criarBancoDeTeste } from '@djboss/db/teste';
 import { dispositivo, usuario } from '@djboss/db/schema';
 import { eq } from 'drizzle-orm';
 import type { Db } from '@djboss/db';
 import {
   AcessoNegado,
+  agoraEmSaoPaulo,
   CONFIG_INATIVIDADE_PADRAO,
   OPCOES_INATIVIDADE,
   carregarAcesso,
@@ -115,6 +116,29 @@ describe('preferências da pessoa', () => {
 
   it('pessoa desligada não salva', async () => {
     await expect(salvarMinhaPreferencia(db, { ...ana, ativo: false }, 'densidade', 'compacta')).rejects.toBeInstanceOf(AcessoNegado);
+  });
+});
+
+describe('agoraEmSaoPaulo', () => {
+  it('meia-noite é 00:xx, nunca 24:xx (o silêncio atravessa a meia-noite)', () => {
+    expect(agoraEmSaoPaulo(new Date('2027-01-10T03:30:00Z'))).toBe('00:30');
+    expect(agoraEmSaoPaulo(new Date('2027-01-10T02:59:00Z'))).toBe('23:59');
+    expect(agoraEmSaoPaulo(new Date('2027-01-10T15:05:00Z'))).toBe('12:05');
+  });
+  it('pede o ciclo 00–23 explicitamente (hourCycle h23), sem depender do padrão do idioma', () => {
+    const original = Intl.DateTimeFormat;
+    const opcoes: Intl.DateTimeFormatOptions[] = [];
+    const espiao = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (loc?: string, o?: Intl.DateTimeFormatOptions) {
+      opcoes.push(o ?? {});
+      return new original(loc, o);
+    } as unknown as typeof Intl.DateTimeFormat);
+    try {
+      agoraEmSaoPaulo(new Date('2027-01-10T03:30:00Z'));
+    } finally {
+      espiao.mockRestore();
+    }
+    expect(opcoes[0]).toMatchObject({ hourCycle: 'h23' });
+    expect(opcoes[0]).not.toHaveProperty('hour12');
   });
 });
 

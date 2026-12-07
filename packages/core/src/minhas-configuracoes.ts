@@ -171,7 +171,7 @@ export function emSilencio(agoraHHMM: string, de: string, ate: string): boolean 
 
 /** Hora atual de São Paulo no formato HH:MM. */
 export function agoraEmSaoPaulo(quando: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-GB', { timeZone: FUSO, hour: '2-digit', minute: '2-digit', hour12: false }).format(quando);
+  return new Intl.DateTimeFormat('en-GB', { timeZone: FUSO, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(quando);
 }
 
 /**
