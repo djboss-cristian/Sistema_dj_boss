@@ -537,7 +537,7 @@ export interface ArquivoGerado {
 }
 
 /** Um PDF por tabela, com as páginas juntas num arquivo só. */
-async function pdfDeTabelas(tabelas: Tabela[], geradoEm: string): Promise<Uint8Array> {
+export async function pdfDeTabelas(tabelas: Tabela[], geradoEm: string): Promise<Uint8Array> {
   const unico = await PDFDocument.create();
   for (const t of tabelas) {
     const parte = await PDFDocument.load(await paraPdf(t, geradoEm));

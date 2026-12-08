@@ -8,3 +8,4 @@ export * from './consorcio';
 export * from './exportacao';
 export * from './rotina';
 export * from './gerador';
+export * from './dre-investidor';
