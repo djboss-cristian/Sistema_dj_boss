@@ -1,6 +1,7 @@
 'use server';
 import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
+import { after } from 'next/server';
 import { AcessoNegado, carregarAcesso, tem } from '@djboss/core';
 import { criarLeitorCupom } from '@djboss/assistente';
 import { avisoDeCupomLido, inscricoesAtivas, podeEnviarCupom, registrarCupom } from '@djboss/financeiro';
@@ -72,13 +73,16 @@ export async function enviarCupomAcao(f: FormData): Promise<RespostaCupom> {
     }
 
     if (r.lido) {
-      // O aviso não pode atrapalhar o envio: falha no push só fica no registro do servidor.
-      try {
-        const aviso = await avisoDeCupomLido(db(), acesso, r.cupomId);
-        if (aviso) await enviarPushPara(db(), await quemConfirma(db()), aviso);
-      } catch (e) {
-        console.error('Cupom: não foi possível enviar o aviso push.', e instanceof Error ? e.message : e);
-      }
+      // O push sai depois da resposta: quem enviou não espera. Falha só fica no registro do servidor.
+      const cupomId = r.cupomId;
+      after(async () => {
+        try {
+          const aviso = await avisoDeCupomLido(db(), acesso, cupomId);
+          if (aviso) await enviarPushPara(db(), await quemConfirma(db()), aviso);
+        } catch (e) {
+          console.error('Cupom: não foi possível enviar o aviso push.', e instanceof Error ? e.message : e);
+        }
+      });
     }
     revalidatePath('/financeiro', 'layout');
     return r.aviso ?? 'Cupom enviado. O financeiro confirma.';

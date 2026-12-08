@@ -10,6 +10,8 @@ export interface CandidatoTela {
   valorCentavos: number;
   data: string;
   exato: boolean;
+  /** Caixa do lançamento que já existe: ao juntar, o cupom fica nele. */
+  caixaId: string;
 }
 
 interface Opcao {
@@ -109,6 +111,16 @@ export function FormularioCupom({
 
   const mudarGrupo = (i: number, m: Partial<Grupo>) => setGrupos((gs) => gs.map((g, j) => (j === i ? { ...g, ...m } : g)));
 
+  /** Troca o caixa; conta, cartão e categorias do caixa anterior deixam de valer. */
+  function trocarCaixa(novo: string) {
+    if (novo === caixaId) return;
+    const mudaEscopo = caixas.find((c) => c.id === novo)?.escopo !== escopo;
+    setCaixaId(novo);
+    setContaId('');
+    setCartaoId('');
+    if (mudaEscopo) setGrupos((gs) => gs.map((g) => ({ ...g, categoriaId: '' })));
+  }
+
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,20rem)_1fr]">
       <figure className="painel self-start p-2 lg:sticky lg:top-20">
@@ -146,6 +158,7 @@ export function FormularioCupom({
                     aria-pressed={juntar === c.chave}
                     onClick={() => {
                       setJuntar(c.chave);
+                      trocarCaixa(c.caixaId);
                       // Um grupo só: já fecha com o valor do lançamento que existe.
                       if (grupos.length === 1) mudarGrupo(0, { valor: (c.valorCentavos / 100).toFixed(2).replace('.', ',') });
                     }}
@@ -195,12 +208,9 @@ export function FormularioCupom({
               <select
                 className="campo"
                 value={caixaId}
-                onChange={(e) => {
-                  setCaixaId(e.target.value);
-                  setContaId('');
-                  setCartaoId('');
-                  setGrupos((gs) => gs.map((g) => ({ ...g, categoriaId: '' })));
-                }}
+                onChange={(e) => trocarCaixa(e.target.value)}
+                disabled={!!escolhido}
+                aria-describedby={escolhido ? 'caixa-travado' : undefined}
                 required
               >
                 {caixas.map((c) => (
@@ -209,6 +219,11 @@ export function FormularioCupom({
                   </option>
                 ))}
               </select>
+              {escolhido && (
+                <span id="caixa-travado" className="ajuda mt-1 block">
+                  Mesmo caixa do lançamento que já existe.
+                </span>
+              )}
             </label>
             <label className="block">
               <span className="rotulo">Forma de pagamento</span>

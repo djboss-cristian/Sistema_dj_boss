@@ -106,7 +106,8 @@ export async function enviarFilaCupons(usuarioId: string): Promise<number> {
         }
       } catch (e) {
         if (ehFalhaDeRede(e)) break;
-        throw e;
+        // Outra falha: a foto continua guardada, com o motivo.
+        await marcarErro(c, 'Não foi possível enviar.');
       }
     }
   } finally {

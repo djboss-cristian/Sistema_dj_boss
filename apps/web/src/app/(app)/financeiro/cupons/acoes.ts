@@ -73,7 +73,12 @@ export async function descartarCupomAcao(_: Resultado, f: FormData): Promise<Res
     const cupomId = texto(f, 'cupomId');
     if (!ID.test(cupomId)) throw new Error('Cupom não encontrado.');
     const { caminho } = await descartarCupom(db(), acesso, cupomId);
-    await removerArquivos([{ bucket: BUCKET_COMPROVANTES, caminho }]);
+    // O cupom já foi descartado: falha ao apagar o arquivo só fica no registro, a tela segue.
+    try {
+      await removerArquivos([{ bucket: BUCKET_COMPROVANTES, caminho }]);
+    } catch (e) {
+      console.error('Cupom: não foi possível apagar a foto do armazenamento.', e instanceof Error ? e.message : e);
+    }
     revalidatePath('/', 'layout');
     return 'Cupom descartado.';
   });

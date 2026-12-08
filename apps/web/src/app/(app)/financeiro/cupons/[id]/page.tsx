@@ -12,6 +12,7 @@ import {
   listarCentrosCusto,
   listarContas,
   NOMES_FORMA,
+  obterLancamento,
   sugestaoDoCupom,
   type Candidato,
 } from '@djboss/financeiro';
@@ -33,7 +34,10 @@ export default async function PaginaConfirmarCupom({ params }: { params: Promise
   const acesso = await exigirModulo('financeiro', 'editar');
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const s = await sugestaoDoCupom(db(), acesso, id).catch(() => notFound());
+  const s = await sugestaoDoCupom(db(), acesso, id).catch((e: unknown) => {
+    if (e instanceof Error && e.message === 'Cupom não encontrado.') notFound();
+    throw e;
+  });
   const voltar = (
     <p className="mb-2">
       <Link href="/financeiro/cupons" className="text-sm font-semibold text-texto-suave hover:underline">
@@ -71,15 +75,18 @@ export default async function PaginaConfirmarCupom({ params }: { params: Promise
       contaId: s.contaId,
       ignorarCupomId: s.cupomId,
     });
-    const tela = (x: Candidato, exato: boolean): CandidatoTela => ({
+    // O caixa do lançamento que já existe: ao juntar, o cupom fica nele (e nas categorias dele).
+    const caixaDe = async (x: Candidato) => (await obterLancamento(db(), acesso, x.lancamentoIds[0]!, hoje)).caixaId;
+    const tela = async (x: Candidato, exato: boolean): Promise<CandidatoTela> => ({
       chave: x.lancamentoIds.join(','),
       lancamentoIds: x.lancamentoIds,
       descricao: x.descricao,
       valorCentavos: x.valorCentavos,
       data: x.data,
       exato,
+      caixaId: await caixaDe(x),
     });
-    candidatos = [...c.exatos.map((x) => tela(x, true)), ...c.parecidos.map((x) => tela(x, false))];
+    candidatos = await Promise.all([...c.exatos.map((x) => tela(x, true)), ...c.parecidos.map((x) => tela(x, false))]);
   }
 
   const caixaPj = caixas.find((c) => c.tipo === 'operacional_pj') ?? caixas[0];

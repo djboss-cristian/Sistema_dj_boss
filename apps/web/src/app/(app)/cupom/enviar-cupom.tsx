@@ -21,8 +21,13 @@ async function hashDoArquivo(arquivo: Blob): Promise<string> {
   return [...new Uint8Array(resumo)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Reduz para no máximo 1280 px no lado maior, em JPEG 0,7, antes de enviar e de ler. */
-async function reduzir(arquivo: File): Promise<Blob> {
+const MSG_NAO_ABRE = 'Não foi possível abrir essa foto. Tire a foto de novo ou use JPEG.';
+
+/**
+ * Reduz para no máximo 1280 px no lado maior, em JPEG 0,7, antes de enviar e de ler.
+ * Foto que o navegador não abre (ex.: HEIC fora do iPhone): null. O original nunca sobe sem reduzir.
+ */
+async function reduzir(arquivo: File): Promise<Blob | null> {
   try {
     const imagem = await createImageBitmap(arquivo);
     const escala = Math.min(1, LADO_MAXIMO / Math.max(imagem.width, imagem.height));
@@ -32,9 +37,9 @@ async function reduzir(arquivo: File): Promise<Blob> {
     canvas.getContext('2d')!.drawImage(imagem, 0, 0, canvas.width, canvas.height);
     imagem.close();
     const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/jpeg', QUALIDADE));
-    return blob ?? arquivo;
+    return blob;
   } catch {
-    return arquivo; // formato que o navegador não abre (ex.: HEIC fora do iPhone): envia como está
+    return null;
   }
 }
 
@@ -79,10 +84,15 @@ export function EnviarCupom({ usuarioId }: { usuarioId: string }) {
     try {
       const hashOriginal = await hashDoArquivo(arquivo);
       const blob = await reduzir(arquivo);
+      if (!blob) {
+        setMensagem({ tipo: 'erro', texto: MSG_NAO_ABRE });
+        return;
+      }
       const chaveOffline = crypto.randomUUID();
-      const guardar = async () => {
-        await guardarCupom({ chaveOffline, usuarioId, hashOriginal, blob });
-        setMensagem({ tipo: 'guardado', texto: MSG_GUARDADO });
+      // Qualquer falha no envio guarda a foto no aparelho, com o motivo: nada se perde.
+      const guardar = async (erro?: string) => {
+        await guardarCupom({ chaveOffline, usuarioId, hashOriginal, blob, ...(erro ? { erro } : {}) });
+        setMensagem(erro ? { tipo: 'erro', texto: `${erro} A foto ficou guardada no aparelho.` } : { tipo: 'guardado', texto: MSG_GUARDADO });
       };
       if (!navigator.onLine) {
         await guardar();
@@ -91,10 +101,10 @@ export function EnviarCupom({ usuarioId }: { usuarioId: string }) {
       setEtapa('enviando');
       try {
         const r = await enviarFoto({ blob, hashOriginal, chaveOffline });
-        setMensagem(r.erro ? { tipo: 'erro', texto: r.erro } : { tipo: 'ok', texto: r.ok ?? 'Cupom enviado. O financeiro confirma.' });
+        if (r.erro) await guardar(r.erro);
+        else setMensagem({ tipo: 'ok', texto: r.ok ?? 'Cupom enviado. O financeiro confirma.' });
       } catch (erro) {
-        if (!ehFalhaDeRede(erro)) throw erro;
-        await guardar();
+        await guardar(ehFalhaDeRede(erro) ? undefined : 'Não foi possível enviar.');
       }
     } catch {
       setMensagem({ tipo: 'erro', texto: 'Não foi possível preparar a foto. Tente de novo.' });
