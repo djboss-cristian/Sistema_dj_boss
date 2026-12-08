@@ -16,6 +16,7 @@ export const ABAS_FINANCEIRO = [
   { chave: 'cadastros', href: '/financeiro/cadastros', texto: 'Contas e cartões' },
   { chave: 'cartoes', href: '/financeiro/cartoes', texto: 'Cartões e faturas' },
   { chave: 'categorias', href: '/financeiro/categorias', texto: 'Categorias' },
+  { chave: 'regras', href: '/financeiro/regras', texto: 'Regras' },
   { chave: 'explorar', href: '/financeiro/explorar', texto: 'Explorar gastos' },
   { chave: 'dre', href: '/financeiro/dre', texto: 'DRE' },
   { chave: 'saude', href: '/financeiro/saude', texto: 'Saúde do caixa' },

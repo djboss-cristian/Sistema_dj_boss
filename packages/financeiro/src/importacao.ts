@@ -15,6 +15,7 @@ import { escopoDoTipoCaixa, tiposDoEscopo, type Escopo } from './escopo';
 import { criarLancamento } from './lancamentos';
 import { somarDias } from './regras';
 import { juntarTransacoesSozinho } from './juncao';
+import { regraQueServe } from './regras-categoria';
 
 export type Provedor = 'pluggy' | 'sicredi_pj' | 'inter_pj' | 'ofx' | 'csv';
 export type ClasseTransacao = 'pendente' | 'compra_cartao' | 'pagamento_fatura' | 'conciliada' | 'ignorada';
@@ -135,6 +136,8 @@ export interface TransacaoParaConferir {
   repasseId: string | null;
   /** Lançamento já existente que parece ser este movimento (mesmo valor, data próxima). */
   sugestao: { id: string; descricao: string; vencimento: string } | null;
+  /** Categoria que uma regra ("Sempre usar esta categoria") escolhe para a descrição. */
+  regra: { categoriaId: string; subcategoriaId: string | null } | null;
 }
 
 export async function listarTransacoes(
@@ -169,6 +172,7 @@ export async function listarTransacoes(
   const r: TransacaoParaConferir[] = [];
   for (const { t, cartaoApelido } of linhas) {
     const sugestao = t.classe === 'pendente' ? await procurarCorrespondente(db, t) : null;
+    const regra = t.classe === 'pendente' || t.classe === 'compra_cartao' ? await regraQueServe(db, t.escopo, t.descricao) : null;
     r.push({
       id: t.id,
       provedor: t.provedor,
@@ -185,6 +189,7 @@ export async function listarTransacoes(
       lancamentoId: t.lancamentoId,
       repasseId: t.repasseId,
       sugestao,
+      regra: regra ? { categoriaId: regra.categoriaId, subcategoriaId: regra.subcategoriaId } : null,
     });
   }
   return r;
@@ -271,10 +276,19 @@ export async function lancarTransacao(
   db: Db,
   acesso: Acesso,
   transacaoId: string,
-  o: { categoriaId: string; cartaoId?: string | null; descricao?: string },
+  o: { categoriaId?: string; subcategoriaId?: string | null; cartaoId?: string | null; descricao?: string },
 ): Promise<string> {
   exigir(acesso, 'financeiro', 'editar');
   const t = await obterTransacao(db, transacaoId);
+  // Sem categoria escolhida, vale a regra ("Sempre usar esta categoria"); sem regra, a pessoa precisa escolher.
+  let categoriaId = o.categoriaId;
+  let subcategoriaId = o.subcategoriaId ?? null;
+  if (!categoriaId) {
+    const regra = await regraQueServe(db, t.escopo, t.descricao);
+    if (!regra) throw new Error('Escolha a categoria.');
+    categoriaId = regra.categoriaId;
+    subcategoriaId = regra.subcategoriaId;
+  }
   if (t.classe === 'pagamento_fatura') throw new Error('Pagamento de fatura não vira despesa. Registre o pagamento na tela do cartão.');
   const cartaoId = o.cartaoId ?? t.cartaoId;
   const valor = Math.abs(t.valorCentavos);
@@ -289,7 +303,8 @@ export async function lancarTransacao(
     ({ ids } = await criarLancamento(db, acesso, {
       tipo: 'despesa',
       descricao,
-      categoriaId: o.categoriaId,
+      categoriaId,
+      subcategoriaId,
       valorCentavos: valor,
       vencimento: t.data,
       dataCompra: t.data,
@@ -315,7 +330,8 @@ export async function lancarTransacao(
     ({ ids } = await criarLancamento(db, acesso, {
       tipo: t.valorCentavos > 0 ? 'receita' : 'despesa',
       descricao,
-      categoriaId: o.categoriaId,
+      categoriaId,
+      subcategoriaId,
       valorCentavos: valor,
       vencimento: t.data,
       pago: true,

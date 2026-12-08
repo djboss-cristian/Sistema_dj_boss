@@ -23,6 +23,7 @@ export * from './conciliacao';
 export * from './juncao';
 export * from './inicio';
 export * from './sugestao';
+export * from './regras-categoria';
 export * from './rateio';
 export * from './explorar';
 export * from './cupons';

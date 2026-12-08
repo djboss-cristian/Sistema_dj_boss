@@ -394,11 +394,11 @@ export async function criarCategoriaRapida(nome: string, modo: 'receita' | 'desp
   return r.erro ? { erro: r.erro } : { id: r.ok };
 }
 
-/** Categoria sugerida pela descrição (histórico ou palavra-chave) no caixa em uso. Sem sugestão, devolve vazio. */
+/** Categoria sugerida pela descrição (regra, histórico ou palavra-chave) no caixa em uso. Sem sugestão, devolve vazio. */
 export async function sugerirCategoriaAcao(
   descricao: string,
   modo: 'receita' | 'despesa',
-): Promise<{ categoriaId: string; subcategoriaId: string | null; motivo: 'historico' | 'palavra' } | null> {
+): Promise<{ categoriaId: string; subcategoriaId: string | null; motivo: 'regra' | 'historico' | 'palavra' } | null> {
   try {
     return await sugerirCategoria(db(), await obterAcesso(), descricao, modo, await escopoAtual());
   } catch {

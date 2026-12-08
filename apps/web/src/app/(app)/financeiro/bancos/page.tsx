@@ -14,6 +14,7 @@ import {
   listarTransacoes,
   situacaoConsentimento,
   tiposDoEscopo,
+  termoSugerido,
   type TransacaoParaConferir,
 } from '@djboss/financeiro';
 import { integracoesConfiguradas } from '@djboss/financeiro/bancos';
@@ -34,6 +35,7 @@ import {
   importarOfxAcao,
   lancarTransacaoAcao,
   ligarCartoesAcao,
+  sempreUsarCategoriaAcao,
   sincronizarAcao,
 } from './acoes';
 
@@ -114,7 +116,20 @@ export default async function PaginaBancos() {
               <summary className="cursor-pointer font-semibold underline">{t.sugestao ? 'É outro: lançar' : 'Lançar'}</summary>
               <Formulario acao={lancarTransacaoAcao} rotulo={t.classe === 'compra_cartao' ? 'Lançar na fatura' : 'Lançar como pago'} className="mt-2 grid max-w-md gap-3">
                 <input type="hidden" name="id" value={t.id} />
-                <Escolha rotulo="Categoria" nome="categoriaId" opcoes={opcoesCategoria(receita)} required />
+                {t.regra && (
+                  <>
+                    <input type="hidden" name="regraCategoriaId" value={t.regra.categoriaId} />
+                    <input type="hidden" name="regraSubcategoriaId" value={t.regra.subcategoriaId ?? ''} />
+                  </>
+                )}
+                <Escolha
+                  rotulo="Categoria"
+                  nome="categoriaId"
+                  opcoes={opcoesCategoria(receita)}
+                  defaultValue={t.regra?.categoriaId ?? ''}
+                  ajuda={t.regra ? 'Escolhida por uma regra sua (aba Regras).' : undefined}
+                  required
+                />
                 {t.classe === 'compra_cartao' && !t.cartaoId && (
                   <Escolha
                     rotulo="Cartão"
@@ -370,7 +385,7 @@ export default async function PaginaBancos() {
           <summary className="cursor-pointer font-semibold">Separados automaticamente e já resolvidos</summary>
           <ul className="mt-2 divide-y divide-borda text-sm">
             {[...automaticos, ...resolvidos].map((t) => (
-              <li key={t.id} className="flex items-baseline justify-between gap-3 py-2">
+              <li key={t.id} className="flex flex-wrap items-baseline justify-between gap-3 py-2">
                 <span className="min-w-0">
                   <span className="mr-2 text-texto-suave">{dataBR(t.data)}</span>
                   {t.descricao}
@@ -384,7 +399,23 @@ export default async function PaginaBancos() {
                         : 'Ignorado'}
                   </span>
                 </span>
-                <Valor centavos={Math.abs(t.valorCentavos)} />
+                <Valor centavos={Math.abs(t.valorCentavos)} className="shrink-0" />
+                {podeEditar && t.lancamentoId && !t.repasseId && termoSugerido(t.descricao) && (
+                  <details className="mt-1 w-full">
+                    <summary className="cursor-pointer font-semibold underline">Sempre usar esta categoria</summary>
+                    <Formulario acao={sempreUsarCategoriaAcao} rotulo="Sempre usar esta categoria" classeBotao="whitespace-normal" className="mt-2 grid max-w-md min-w-0 gap-3">
+                      <input type="hidden" name="id" value={t.id} />
+                      <Campo
+                        rotulo="Quando a descrição tiver o texto"
+                        nome="texto"
+                        defaultValue={termoSugerido(t.descricao)}
+                        maxLength={100}
+                        required
+                        ajuda="Sem diferença de maiúsculas e acentos. Vale para os próximos movimentos, pedidos de cupom e lançamentos novos."
+                      />
+                    </Formulario>
+                  </details>
+                )}
               </li>
             ))}
           </ul>

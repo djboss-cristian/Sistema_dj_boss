@@ -5,13 +5,14 @@ import { categoria, lancamento, subcategoria } from '@djboss/db/schema';
 import { exigir, type Acesso } from '@djboss/core';
 import type { Escopo } from './escopo';
 import { hojeEmSaoPaulo } from './regras';
+import { regraQueServe } from './regras-categoria';
 
 type Tipo = 'receita' | 'despesa';
 
 export interface SugestaoCategoria {
   categoriaId: string;
   subcategoriaId: string | null;
-  motivo: 'historico' | 'palavra';
+  motivo: 'regra' | 'historico' | 'palavra';
 }
 
 /** Minúsculas, sem acento, sem números; só palavras com 3 letras ou mais. */
@@ -90,6 +91,12 @@ async function resolverNome(db: Db, nome: string, tipo: Tipo, escopo: Escopo): P
   return cat ? { categoriaId: cat.categoriaId, subcategoriaId: null } : null;
 }
 
+/** A categoria da regra ainda existe, está ativa e é do tipo pedido (receita/despesa). */
+async function resolverIds(db: Db, categoriaId: string, tipo: Tipo): Promise<boolean> {
+  const [c] = await db.select({ id: categoria.id }).from(categoria).where(and(eq(categoria.id, categoriaId), eq(categoria.ativo, true), eq(categoria.tipo, tipo)));
+  return !!c;
+}
+
 /** Palavras da descrição (e pares seguidos, para "sem parar") que estão no dicionário, na ordem em que aparecem. */
 function nomesDoDicionario(palavras: string[]): string[] {
   const achados: string[] = [];
@@ -103,6 +110,7 @@ function nomesDoDicionario(palavras: string[]): string[] {
 
 /**
  * Sugere categoria (e subcategoria) pela descrição.
+ * 0) Regras do usuário ("Sempre usar esta categoria"): a de texto mais longo que a descrição contém.
  * 1) Histórico: lançamentos vivos e não cancelados do mesmo tipo e caixa (PJ/PF), com a mesma primeira palavra
  *    relevante, com competência nos últimos 12 meses. Vence a categoria mais usada (e dentro dela a subcategoria
  *    mais usada); empate: a do lançamento mais recente. Só categorias ativas.
@@ -117,6 +125,12 @@ export async function sugerirCategoria(
   opcoes: { hoje?: string } = {},
 ): Promise<SugestaoCategoria | null> {
   exigir(acesso, 'financeiro', 'ver');
+  // Uma regra criada pela própria pessoa ("Sempre usar esta categoria") vale mais que o histórico e o dicionário.
+  const regra = await regraQueServe(db, escopo, descricao);
+  if (regra) {
+    const ok = await resolverIds(db, regra.categoriaId, tipo);
+    if (ok) return { categoriaId: regra.categoriaId, subcategoriaId: regra.subcategoriaId, motivo: 'regra' };
+  }
   const palavras = normalizarDescricao(descricao);
   const primeira = palavras[0];
   if (!primeira) return null;

@@ -195,6 +195,21 @@ describe('cupons', () => {
     expect(s.grupos.reduce((t, g) => t + g.valorCentavos, 0)).toBe(21500);
   });
 
+  it('regra de categoria vale na sugestão do cupom: por item e pelo estabelecimento quando não há itens', async () => {
+    const { criarRegra } = await import('./index');
+    await criarRegra(c.db, c.dono, { escopo: 'pj', texto: 'lava jato brilho', categoriaId: c.cat('Administrativo') });
+    await criarRegra(c.db, c.dono, { escopo: 'pj', texto: 'salgado', categoriaId: c.cat('Administrativo') });
+    const semItens = await registrarCupom(c.db, c.dono, { ...envio(), leitor: leitorFalso(leitura({ estabelecimento: 'LAVA JATO BRILHO LTDA' })) });
+    const s = await sugestaoDoCupom(c.db, c.dono, semItens.cupomId);
+    expect(s.grupos[0]!.categoriaId).toBe(c.cat('Administrativo'));
+    const comItens = await registrarCupom(c.db, c.dono, {
+      ...envio(),
+      leitor: leitorFalso(leitura({ valorTotalCentavos: 1500, itens: [{ descricao: 'Salgado Açaí', valorCentavos: 1500 }] })),
+    });
+    const si = await sugestaoDoCupom(c.db, c.dono, comItens.cupomId);
+    expect(si.grupos[0]!.categoriaId).toBe(c.cat('Administrativo'));
+  });
+
   it('pix vira a conta do caixa PJ; sem itens é um grupo só; soma que não fecha vira Outros itens', async () => {
     const pix = await registrarCupom(c.db, c.dono, { ...envio(), leitor: leitorFalso() });
     const s = await sugestaoDoCupom(c.db, c.dono, pix.cupomId);

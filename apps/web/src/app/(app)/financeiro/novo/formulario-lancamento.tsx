@@ -59,7 +59,7 @@ export function FormularioLancamento(d: DadosFormulario) {
   const [categoriaId, setCategoriaId] = useState('');
   const [subcategoriaId, setSubcategoriaId] = useState('');
   /** De onde veio a categoria preenchida sozinha (some quando a pessoa escolhe outra). */
-  const [sugerida, setSugerida] = useState<'historico' | 'palavra' | null>(null);
+  const [sugerida, setSugerida] = useState<'regra' | 'historico' | 'palavra' | null>(null);
   /** A pessoa já escolheu a categoria: a sugestão não mexe mais. */
   const escolheuCategoria = useRef(false);
   const pedidoSugestao = useRef(0);
@@ -362,7 +362,7 @@ export function FormularioLancamento(d: DadosFormulario) {
             itens={[...categorias, ...criadas.filter((c) => c.tipo === (modo === 'receita' ? 'receita' : 'despesa'))].map((c) => ({ id: c.id, nome: c.nome }))}
             valor={categoriaId}
             obrigatorio
-            ajuda={sugerida ? (sugerida === 'historico' ? 'Sugerido pelo histórico' : 'Sugerido pela descrição') : undefined}
+            ajuda={sugerida ? (sugerida === 'regra' ? 'Sugerido por uma regra sua' : sugerida === 'historico' ? 'Sugerido pelo histórico' : 'Sugerido pela descrição') : undefined}
             onChange={(id) => {
               escolheuCategoria.current = true;
               pedidoSugestao.current++;

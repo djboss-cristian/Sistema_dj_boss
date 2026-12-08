@@ -4,6 +4,7 @@ import { tem } from '@djboss/core';
 import { lerPlanilha } from '@djboss/crm';
 import {
   conciliarTransacao,
+  criarRegraDoMovimento,
   desfazerJuncao,
   criarConexao,
   desligarConexao,
@@ -222,8 +223,11 @@ export async function lancarTransacaoAcao(_: Resultado, f: FormData): Promise<Re
   return rodar(async () => {
     const categoriaId = texto(f, 'categoriaId');
     if (!categoriaId) throw new Error('Escolha a categoria.');
+    // A subcategoria da regra só vale se a pessoa manteve a categoria da regra.
+    const subcategoriaId = categoriaId === texto(f, 'regraCategoriaId') ? vazio(texto(f, 'regraSubcategoriaId')) : null;
     await lancarTransacao(db(), await obterAcesso(), texto(f, 'id'), {
       categoriaId,
+      subcategoriaId,
       cartaoId: vazio(texto(f, 'cartaoId')),
       descricao: texto(f, 'descricao'),
     });
@@ -282,5 +286,14 @@ export async function desfazerJuncaoAcao(_: Resultado, f: FormData): Promise<Res
     await desfazerJuncao(db(), await obterAcesso(), texto(f, 'id'));
     revalidar();
     return 'Junção desfeita.';
+  });
+}
+
+/** "Sempre usar esta categoria": cria a regra com a categoria do lançamento que saiu deste movimento. */
+export async function sempreUsarCategoriaAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await criarRegraDoMovimento(db(), await obterAcesso(), texto(f, 'id'), texto(f, 'texto'));
+    revalidar();
+    return 'Regra criada. Os próximos movimentos com esse texto já vêm com esta categoria.';
   });
 }

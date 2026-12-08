@@ -12,6 +12,7 @@ import { criarLancamento, registrarAnexo, type FormaPagamento } from './lancamen
 import { temRateio } from './rateio';
 import { formatarReais, hojeEmSaoPaulo } from './regras';
 import { sugerirCategoria } from './sugestao';
+import { regraQueServe } from './regras-categoria';
 
 export interface ItemLido {
   descricao: string;
@@ -251,6 +252,10 @@ async function montarSugestao(db: Db, a: Acesso, l: LinhaCupom, enviadoPorNome: 
       if (lei.itens.length > 0) {
         const s = await sugerirCategoria(db, a, lei.estabelecimento ?? lei.itens[0]!.descricao, 'despesa', 'pj');
         grupos[0]!.categoriaId = s?.categoriaId ?? null;
+      } else if (lei.estabelecimento) {
+        // Sem itens, só as regras do usuário ("Sempre usar esta categoria") escolhem pelo estabelecimento.
+        const r = await regraQueServe(db, 'pj', lei.estabelecimento);
+        grupos[0]!.categoriaId = r?.categoriaId ?? null;
       }
     } else {
       const porCategoria = new Map<string, { categoriaId: string | null; descricoes: string[]; valorCentavos: number }>();
