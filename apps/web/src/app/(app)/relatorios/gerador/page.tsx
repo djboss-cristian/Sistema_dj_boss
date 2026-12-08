@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { formatarReais, hojeEmSaoPaulo, mesDe } from '@djboss/financeiro';
-import { gerarRelatorio, NOMES_GERADOR, podeGerar, RELATORIOS_GERADOR, ultimoDiaDoMes, type RelatorioGerador, type Tabela } from '@djboss/relatorios';
+import { gerarRelatorio, NOMES_GERADOR, PedidoInvalido, podeGerar, RELATORIOS_GERADOR, ultimoDiaDoMes, type RelatorioGerador, type Tabela } from '@djboss/relatorios';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha } from '@/components/formulario';
 import { db } from '@/lib/db';
@@ -45,7 +45,11 @@ export default async function PaginaGerador({ searchParams }: { searchParams: Pr
     try {
       tabelas = await gerarRelatorio(db(), acesso, { relatorio, escopo, de, ate });
     } catch (e) {
-      erro = e instanceof Error ? e.message : 'Não foi possível gerar a prévia.';
+      if (e instanceof PedidoInvalido) erro = e.message;
+      else {
+        console.error('Gerador de relatórios: falha na prévia.', e);
+        erro = 'Não foi possível gerar a prévia. Tente de novo.';
+      }
     }
   }
   const cortou = tabelas?.some((t) => t.linhas.length > LIMITE_PREVIA) ?? false;

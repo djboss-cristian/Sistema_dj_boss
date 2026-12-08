@@ -26,7 +26,7 @@ export const doEscopo = (escopo: Escopo | undefined, coluna: SQL) =>
  * Adiantamento de viagem: a entrega e o acerto (devolução ou complemento) mexem no caixa; os gastos feitos
  * com ele não (o dinheiro já tinha saído na entrega).
  */
-export const MOVIMENTOS = sql`
+export const movimentosSql = (): SQL => sql`
   select caixa_id, status, data_pagamento, vencimento,
     case
       when tipo = 'receita' then valor_centavos
@@ -53,7 +53,7 @@ export const MOVIMENTOS = sql`
 `;
 
 /** Saldo de abertura de cada conta, com o caixa dela (entra no saldo a partir da data). */
-export const ABERTURAS = sql`
+export const aberturasSql = (): SQL => sql`
   select ct.caixa_id, sa.data, sa.valor_centavos as valor
   from saldo_abertura sa join conta ct on ct.id = sa.conta_id
 `;
@@ -72,8 +72,8 @@ export async function saldosPorCaixa(db: Db, acesso: Acesso, escopo?: Escopo): P
     db,
     sql`select c.id, c.nome, c.tipo,
           coalesce(sum(m.valor) filter (where m.status = 'pago'), 0)
-            + coalesce((select sum(a.valor) from (${ABERTURAS}) a where a.caixa_id = c.id), 0) as saldo
-        from caixa c left join (${MOVIMENTOS}) m on m.caixa_id = c.id
+            + coalesce((select sum(a.valor) from (${aberturasSql()}) a where a.caixa_id = c.id), 0) as saldo
+        from caixa c left join (${movimentosSql()}) m on m.caixa_id = c.id
         where c.ativo ${doEscopo(escopo, sql`c.id`)}
         group by c.id, c.nome, c.tipo, c.criado_em
         order by c.criado_em`,
@@ -183,7 +183,7 @@ export async function custoNoPeriodo(
 // ---------------------------------------------------------------------------
 
 /** Faturas de cartão ainda sem pagamento: o total delas sai do caixa no vencimento. */
-export const FATURAS_ABERTAS = sql`
+export const faturasAbertasSql = (): SQL => sql`
   select f.id, k.caixa_id, k.apelido, f.mes_referencia, f.vencimento, sum(l.valor_centavos) as total
   from fatura f
   join cartao k on k.id = f.cartao_id
@@ -228,18 +228,18 @@ export async function fluxoDeCaixa(
 
   const movimentos = await linhas<{ status: string; data_pagamento: string | null; vencimento: string; valor: string | number }>(
     db,
-    sql`select status, data_pagamento::text, vencimento::text, valor from (${MOVIMENTOS}) m
+    sql`select status, data_pagamento::text, vencimento::text, valor from (${movimentosSql()}) m
         where m.caixa_id = ${opcoes.caixaId} and m.valor <> 0`,
   );
   const aberturas = (
     await linhas<{ data: string; valor: string | number }>(
       db,
-      sql`select data::text, valor from (${ABERTURAS}) a where a.caixa_id = ${opcoes.caixaId}`,
+      sql`select data::text, valor from (${aberturasSql()}) a where a.caixa_id = ${opcoes.caixaId}`,
     )
   ).map((a) => ({ mes: mesDe(a.data), valor: Number(a.valor) }));
   const faturas = await linhas<{ vencimento: string; total: string | number }>(
     db,
-    sql`select vencimento::text, total from (${FATURAS_ABERTAS}) f where f.caixa_id = ${opcoes.caixaId}`,
+    sql`select vencimento::text, total from (${faturasAbertasSql()}) f where f.caixa_id = ${opcoes.caixaId}`,
   );
 
   const realizados = movimentos
@@ -377,7 +377,7 @@ export async function resumoDoPainel(db: Db, acesso: Acesso, hoje: string, escop
   );
   const faturas = await linhas<{ id: string; apelido: string; mes_referencia: string; vencimento: string; total: string | number }>(
     db,
-    sql`select id, apelido, mes_referencia::text, vencimento::text, total from (${FATURAS_ABERTAS}) f
+    sql`select id, apelido, mes_referencia::text, vencimento::text, total from (${faturasAbertasSql()}) f
         where f.vencimento <= ${limite} ${doEscopo(escopo, sql`f.caixa_id`)}`,
   );
   const [semValor] = await linhas<{ n: string | number }>(

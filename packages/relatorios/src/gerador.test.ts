@@ -7,11 +7,14 @@ import {
   criarCentroCusto,
   criarLancamento,
   criarTransferencia,
+  aberturasSql,
+  faturasAbertasSql,
   hojeEmSaoPaulo,
+  movimentosSql,
   saldosPorCaixa,
 } from '@djboss/financeiro';
 import { montarCenario } from '../../eventos/src/teste-apoio';
-import { baixarRelatorio, gerarRelatorio, NOMES_GERADOR, podeGerar, RELATORIOS_GERADOR, type RelatorioGerador } from './gerador';
+import { baixarRelatorio, gerarRelatorio, NOMES_GERADOR, PedidoInvalido, podeGerar, RELATORIOS_GERADOR, type RelatorioGerador } from './gerador';
 import type { Tabela } from './arquivos';
 
 let c: Awaited<ReturnType<typeof montarCenario>>;
@@ -73,6 +76,21 @@ beforeAll(async () => {
   });
 });
 afterAll(() => c.fechar());
+
+describe('fragmentos de SQL do Financeiro', () => {
+  it('são funções que devolvem SQL novo e completo (não dependem da ordem de carga dos módulos)', async () => {
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const dialeto = new PgDialect();
+    for (const f of [movimentosSql, aberturasSql, faturasAbertasSql]) {
+      expect(f()).not.toBe(f());
+      expect(dialeto.sqlToQuery(f()).sql).toMatch(/^\s*select /);
+    }
+  });
+
+  it('erro de pedido é PedidoInvalido (mensagem segura para a tela)', async () => {
+    await expect(gerar('extrato', { de: '2033-03-31', ate: '2033-03-01' })).rejects.toBeInstanceOf(PedidoInvalido);
+  });
+});
 
 describe('lista e acesso', () => {
   it('tem os nove relatórios, com nome', () => {

@@ -14,13 +14,13 @@ import { AcessoNegado, ehAdministrador, executarComo, podeVerRelatorioFinanceiro
 import { baseDaComissao, calcularComissao, type BaseComissao, type RegraComissao } from '@djboss/crm';
 import { podeVerAgenda } from '@djboss/eventos';
 import {
-  ABERTURAS,
+  aberturasSql,
   dre,
   explorarGastos,
-  FATURAS_ABERTAS,
+  faturasAbertasSql,
   hojeEmSaoPaulo,
   mesDe,
-  MOVIMENTOS,
+  movimentosSql,
   somarDias,
   tiposDoEscopo,
   type Escopo,
@@ -65,6 +65,9 @@ export function podeGerar(a: Acesso, r: RelatorioGerador): boolean {
   return podeVerAgenda(a);
 }
 
+/** Pedido com dado inválido (relatório, caixa, período ou formato): a mensagem pode ser mostrada à pessoa. */
+export class PedidoInvalido extends Error {}
+
 export interface PedidoGerador {
   relatorio: RelatorioGerador;
   escopo: Escopo;
@@ -91,7 +94,7 @@ const caixasDoEscopo = (escopo: Escopo, coluna: SQL) =>
 // ---------------------------------------------------------------------------
 
 /**
- * Movimentos pagos com descrição. Mesmas regras do MOVIMENTOS do Financeiro: compra no cartão não mexe no caixa
+ * Movimentos pagos com descrição. Mesmas regras do movimentosSql do Financeiro: compra no cartão não mexe no caixa
  * (quem tira o dinheiro é o pagamento da fatura); gasto de adiantamento também não (o dinheiro saiu na entrega);
  * a entrega e o acerto do adiantamento mexem na conta; pago antes do controle, cancelado e lixeira ficam de fora.
  */
@@ -127,6 +130,9 @@ function movimentosPagos(escopo: Escopo): SQL {
       ${caixasDoEscopo(escopo, sql`a.caixa_id`)}`;
 }
 
+const reais = (centavos: number) =>
+  `${centavos < 0 ? '-' : ''}R$ ${(Math.abs(centavos) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
 type LinhaExtrato = { data: string; descricao: string; categoria: string; conta: string; valor: string | number };
 
 async function extrato(db: Db, p: PedidoGerador): Promise<Tabela[]> {
@@ -134,7 +140,7 @@ async function extrato(db: Db, p: PedidoGerador): Promise<Tabela[]> {
   const [ini] = await linhas<{ saldo: string | number }>(
     db,
     sql`select (select coalesce(sum(m.valor), 0) from (${mov}) m where m.data < ${p.de})
-          + (select coalesce(sum(a.valor), 0) from (${ABERTURAS}) a where a.data <= ${p.ate}::date ${caixasDoEscopo(p.escopo, sql`a.caixa_id`)}) as saldo`,
+          + (select coalesce(sum(a.valor), 0) from (${aberturasSql()}) a where a.data <= ${p.ate}::date ${caixasDoEscopo(p.escopo, sql`a.caixa_id`)}) as saldo`,
   );
   const dados = await linhas<LinhaExtrato>(
     db,
@@ -167,22 +173,20 @@ async function extrato(db: Db, p: PedidoGerador): Promise<Tabela[]> {
   ];
 }
 
-const reais = (centavos: number) =>
-  `${centavos < 0 ? '-' : ''}R$ ${(Math.abs(centavos) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 async function balanco(db: Db, p: PedidoGerador): Promise<Tabela[]> {
   type L = { nome: string; inicial: string | number; entradas: string | number; saidas: string | number; prev_entradas: string | number; prev_saidas: string | number };
   const r = await linhas<L>(
     db,
     sql`select c.nome,
-          coalesce((select sum(a.valor) from (${ABERTURAS}) a where a.caixa_id = c.id and a.data <= ${p.ate}::date), 0)
+          coalesce((select sum(a.valor) from (${aberturasSql()}) a where a.caixa_id = c.id and a.data <= ${p.ate}::date), 0)
             + coalesce(sum(m.valor) filter (where m.status = 'pago' and m.data_pagamento < ${p.de}::date), 0) as inicial,
           coalesce(sum(m.valor) filter (where m.status = 'pago' and m.data_pagamento between ${p.de}::date and ${p.ate}::date and m.valor > 0), 0) as entradas,
           coalesce(-sum(m.valor) filter (where m.status = 'pago' and m.data_pagamento between ${p.de}::date and ${p.ate}::date and m.valor < 0), 0) as saidas,
           coalesce(sum(m.valor) filter (where m.status = 'previsto' and m.vencimento <= ${p.ate}::date and m.valor > 0), 0) as prev_entradas,
           coalesce(-sum(m.valor) filter (where m.status = 'previsto' and m.vencimento <= ${p.ate}::date and m.valor < 0), 0)
-            + coalesce((select sum(f.total) from (${FATURAS_ABERTAS}) f where f.caixa_id = c.id and f.vencimento <= ${p.ate}::date), 0) as prev_saidas
-        from caixa c left join (${MOVIMENTOS}) m on m.caixa_id = c.id
+            + coalesce((select sum(f.total) from (${faturasAbertasSql()}) f where f.caixa_id = c.id and f.vencimento <= ${p.ate}::date), 0) as prev_saidas
+        from caixa c left join (${movimentosSql()}) m on m.caixa_id = c.id
         where c.ativo ${caixasDoEscopo(p.escopo, sql`c.id`)}
         group by c.id, c.nome, c.criado_em
         order by c.criado_em`,
@@ -389,8 +393,8 @@ const ETAPAS_FUNIL = ['Lead', 'Qualificado', 'Proposta', 'Negociação', 'Fechad
  * A conversão é a quantidade da próxima etapa ÷ a desta. "Perdido" fica à parte, sem conversão.
  */
 async function funil(db: Db, a: Acesso, p: PedidoGerador): Promise<Tabela[]> {
-  const ini = `${p.de}T00:00:00-03:00`;
-  const fim = `${somarDias(p.ate, 1)}T00:00:00-03:00`;
+  const ini = p.de;
+  const fim = somarDias(p.ate, 1);
   type L = { valor: string | number; nivel: string | number | null; perdido: boolean | string };
   const r = await linhas<L>(
     db,
@@ -399,13 +403,13 @@ async function funil(db: Db, a: Acesso, p: PedidoGerador): Promise<Tabela[]> {
           join cliente cl on cl.id = n.cliente_id
           join (
             select n2.id as negociacao_id, 0 as nivel, false as perdido from negociacao n2
-              where n2.criado_em >= ${ini}::timestamptz and n2.criado_em < ${fim}::timestamptz
+              where (n2.criado_em at time zone 'America/Sao_Paulo')::date >= ${ini}::date and (n2.criado_em at time zone 'America/Sao_Paulo')::date < ${fim}::date
             union all
             select h.negociacao_id,
                    case h.para when 'lead' then 0 when 'qualificado' then 1 when 'proposta' then 2 when 'negociacao' then 3 when 'fechado' then 4 end,
                    h.para = 'perdido'
               from negociacao_historico h
-              where h.tipo = 'etapa' and h.para is not null and h.criado_em >= ${ini}::timestamptz and h.criado_em < ${fim}::timestamptz
+              where h.tipo = 'etapa' and h.para is not null and (h.criado_em at time zone 'America/Sao_Paulo')::date >= ${ini}::date and (h.criado_em at time zone 'America/Sao_Paulo')::date < ${fim}::date
           ) e on e.negociacao_id = n.id
         where n.apagado_em is null ${daCarteira(a, sql`cl.carteira_vendedor_id`)}
         group by n.id, n.valor_centavos`,
@@ -497,10 +501,10 @@ async function showsPorCidadeEContratante(db: Db, a: Acesso, p: PedidoGerador): 
 // ---------------------------------------------------------------------------
 
 export async function gerarRelatorio(db: Db, a: Acesso, d: PedidoGerador): Promise<Tabela[]> {
-  if (!(RELATORIOS_GERADOR as readonly string[]).includes(d.relatorio)) throw new Error('Escolha o relatório.');
+  if (!(RELATORIOS_GERADOR as readonly string[]).includes(d.relatorio)) throw new PedidoInvalido('Escolha o relatório.');
   if (!podeGerar(a, d.relatorio)) throw new AcessoNegado();
-  if (d.escopo !== 'pj' && d.escopo !== 'pf') throw new Error('Caixa inválido.');
-  if (!dataValida(d.de) || !dataValida(d.ate) || d.ate < d.de) throw new Error('Período inválido.');
+  if (d.escopo !== 'pj' && d.escopo !== 'pf') throw new PedidoInvalido('Caixa inválido.');
+  if (!dataValida(d.de) || !dataValida(d.ate) || d.ate < d.de) throw new PedidoInvalido('Período inválido.');
   switch (d.relatorio) {
     case 'extrato':
       return extrato(db, d);
@@ -547,7 +551,7 @@ async function pdfDeTabelas(tabelas: Tabela[], geradoEm: string): Promise<Uint8A
 
 /** Gera o arquivo (PDF ou planilha) com tudo, sem o limite da prévia, e registra na auditoria. */
 export async function baixarRelatorio(db: Db, a: Acesso, p: PedidoGerador & { formato: FormatoGerador }): Promise<ArquivoGerado> {
-  if (!(FORMATOS_GERADOR as readonly string[]).includes(p.formato)) throw new Error('Escolha o formato.');
+  if (!(FORMATOS_GERADOR as readonly string[]).includes(p.formato)) throw new PedidoInvalido('Escolha o formato.');
   const tabelas = await gerarRelatorio(db, a, p);
   const hoje = hojeEmSaoPaulo();
   const bytes = p.formato === 'pdf' ? await pdfDeTabelas(tabelas, hoje) : await paraXlsx(tabelas);

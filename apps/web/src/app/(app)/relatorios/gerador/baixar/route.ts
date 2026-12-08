@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { AcessoNegado } from '@djboss/core';
-import { baixarRelatorio, FORMATOS_GERADOR, RELATORIOS_GERADOR, type FormatoGerador, type RelatorioGerador } from '@djboss/relatorios';
+import { baixarRelatorio, FORMATOS_GERADOR, PedidoInvalido, RELATORIOS_GERADOR, type FormatoGerador, type RelatorioGerador } from '@djboss/relatorios';
 import { db } from '@/lib/db';
 import { escopoAtual } from '@/lib/escopo';
 import { obterAcesso } from '@/lib/sessao';
@@ -38,6 +38,9 @@ export async function GET(req: Request) {
     });
   } catch (e) {
     if (e instanceof AcessoNegado) return voltarComErro(req, 'Você não tem acesso a esse relatório.', campos);
-    return voltarComErro(req, e instanceof Error ? e.message : 'Não foi possível gerar o arquivo.', campos);
+    if (e instanceof PedidoInvalido) return voltarComErro(req, e.message, campos);
+    // Erro inesperado: o detalhe técnico fica só no servidor.
+    console.error('Gerador de relatórios: falha ao gerar o arquivo.', e);
+    return voltarComErro(req, 'Não foi possível gerar o relatório. Tente de novo.', campos);
   }
 }
