@@ -23,6 +23,8 @@ export const doEscopo = (escopo: Escopo | undefined, coluna: SQL) =>
  * Efeito de cada lançamento no caixa. Regra da fatura: compra no cartão não mexe no caixa;
  * quem tira o dinheiro é o pagamento da fatura. Pendente de valor e cancelado não contam.
  * O que foi pago antes da data de início do controle também não: já está no saldo de abertura.
+ * Adiantamento de viagem: a entrega e o acerto (devolução ou complemento) mexem no caixa; os gastos feitos
+ * com ele não (o dinheiro já tinha saído na entrega).
  */
 const MOVIMENTOS = sql`
   select caixa_id, status, data_pagamento, vencimento,
@@ -34,10 +36,20 @@ const MOVIMENTOS = sql`
     end as valor
   from lancamento
   where status <> 'cancelado' and valor_centavos is not null and not antes_do_controle and apagado_em is null
+    and adiantamento_id is null
   union all
   select caixa_destino_id, status, data_pagamento, vencimento, valor_centavos
   from lancamento
   where tipo = 'transferencia' and status <> 'cancelado' and not antes_do_controle and apagado_em is null
+  union all
+  select caixa_id, 'pago', data, data, -valor_centavos
+  from adiantamento
+  where apagado_em is null
+  union all
+  select caixa_id, 'pago', acerto_data, acerto_data,
+    case acerto_tipo when 'devolucao' then acerto_valor_centavos when 'complemento' then -acerto_valor_centavos else 0 end
+  from adiantamento
+  where apagado_em is null and acertado_em is not null
 `;
 
 /** Saldo de abertura de cada conta, com o caixa dela (entra no saldo a partir da data). */

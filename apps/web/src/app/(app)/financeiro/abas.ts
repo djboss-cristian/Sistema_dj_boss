@@ -6,6 +6,8 @@ export const ABAS_FINANCEIRO = [
   { chave: 'cupons', href: '/financeiro/cupons', texto: 'Para confirmar' },
   // Despesas pagas por uma pessoa do próprio bolso, esperando o reembolso.
   { chave: 'reembolsos', href: '/financeiro/reembolsos', texto: 'A reembolsar' },
+  // Dinheiro entregue para viagem: gastos, saldo e acerto.
+  { chave: 'adiantamentos', href: '/financeiro/adiantamentos', texto: 'Adiantamentos' },
   { chave: 'recebimentos', href: '/financeiro/recebimentos', texto: 'Recebimentos' },
   { chave: 'despesas-fixas', href: '/financeiro/despesas-fixas', texto: 'Despesas fixas' },
   { chave: 'ajustes', href: '/financeiro/ajustes', texto: 'Ajustes e juros' },

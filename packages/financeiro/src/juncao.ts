@@ -6,11 +6,13 @@
  * - Parecido: mesma janela de datas, valor diferente em até 5%.
  * - Pix de cachê: crédito na conta quita a receita prevista de mesmo valor com vencimento a até 10 dias.
  * - Só junta sozinho quando há exatamente um exato e nenhum outro candidato; o resto vira dúvida.
+ * - Adiantamento de viagem: o débito da entrega, a devolução (crédito) e o complemento (débito) ligam ao adiantamento
+ *   (mesma conta, valor exato, até 3 dias) quando só ele combina; esses movimentos não vão para a conciliação.
  * - Toda junção guarda o estado anterior (só os campos que ela muda) para desfazer com um toque.
  */
 import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, lte, ne, sql, type SQL } from 'drizzle-orm';
 import { vivo, type Db } from '@djboss/db';
-import { caixa, cupom, juncao, lancamento, transacaoBancaria } from '@djboss/db/schema';
+import { adiantamento, caixa, cupom, juncao, lancamento, transacaoBancaria } from '@djboss/db/schema';
 import { apagar, executarComo, exigir, type Acesso } from '@djboss/core';
 import { caixasDoEscopo, escopoDoTipoCaixa, type Escopo } from './escopo';
 import { somarDias } from './regras';
@@ -305,6 +307,86 @@ async function aplicarJuncao(
   return { id: j!.id };
 }
 
+type Adiantamento = typeof adiantamento.$inferSelect;
+type Papel = 'entrega' | 'devolucao' | 'complemento';
+
+const diasEntre = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
+
+/** Quais papéis do adiantamento o movimento poderia ser (mesma conta, valor exato, até 3 dias). */
+function papeisDoMovimento(ad: Adiantamento, t: Transacao): Papel[] {
+  const valor = Math.abs(t.valorCentavos);
+  if (!t.contaId || ehDoCartao(t)) return [];
+  const papeis: Papel[] = [];
+  const acertado = ad.acertadoEm != null && ad.acertoData != null && ad.acertoContaId === t.contaId && ad.acertoValorCentavos === valor && valor > 0;
+  if (t.valorCentavos < 0) {
+    if (ad.contaId === t.contaId && ad.valorCentavos === valor && diasEntre(ad.data, t.data) <= DIAS_EXATO) papeis.push('entrega');
+    if (acertado && ad.acertoTipo === 'complemento' && diasEntre(ad.acertoData!, t.data) <= DIAS_EXATO) papeis.push('complemento');
+  } else if (acertado && ad.acertoTipo === 'devolucao' && diasEntre(ad.acertoData!, t.data) <= DIAS_EXATO) {
+    papeis.push('devolucao');
+  }
+  return papeis;
+}
+
+/** Papéis que o movimento pode assumir e que ainda não têm outro movimento ligado (a entrega tem prioridade num débito igual aos dois). */
+async function papeisLivres(db: Db, ad: Adiantamento, t: Transacao): Promise<Papel[]> {
+  const papeis = papeisDoMovimento(ad, t);
+  if (!papeis.length) return [];
+  const ligados = await db
+    .select()
+    .from(transacaoBancaria)
+    .where(and(eq(transacaoBancaria.adiantamentoId, ad.id), ne(transacaoBancaria.id, t.id)))
+    .orderBy(asc(transacaoBancaria.data), asc(transacaoBancaria.id));
+  const ocupados = new Set<Papel>();
+  for (const l of ligados) {
+    const p = papeisDoMovimento(ad, l).filter((x) => !ocupados.has(x));
+    if (p[0]) ocupados.add(p[0]);
+  }
+  return papeis.filter((p) => !ocupados.has(p));
+}
+
+/** Adiantamentos que casam com o movimento, um item por papel livre. */
+async function candidatosDeAdiantamento(db: Db, t: Transacao): Promise<Adiantamento[]> {
+  if (!t.contaId || ehDoCartao(t)) return [];
+  const valor = Math.abs(t.valorCentavos);
+  const de = somarDias(t.data, -DIAS_EXATO);
+  const ate = somarDias(t.data, DIAS_EXATO);
+  const linhas = await db
+    .select()
+    .from(adiantamento)
+    .where(
+      and(
+        vivo(adiantamento),
+        sql`((${adiantamento.contaId} = ${t.contaId} and ${adiantamento.valorCentavos} = ${valor} and ${adiantamento.data} between ${de}::date and ${ate}::date)
+          or (${adiantamento.acertadoEm} is not null and ${adiantamento.acertoContaId} = ${t.contaId} and ${adiantamento.acertoValorCentavos} = ${valor} and ${adiantamento.acertoData} between ${de}::date and ${ate}::date))`,
+      ),
+    )
+    .orderBy(asc(adiantamento.criadoEm), asc(adiantamento.id));
+  const r: Adiantamento[] = [];
+  for (const ad of linhas) for (const _ of await papeisLivres(db, ad, t)) r.push(ad);
+  return r;
+}
+
+/** Liga o movimento ao adiantamento (travado) se o papel continua livre. Devolve se ligou. */
+async function ligarAoAdiantamento(tx: Db, t: Transacao, adiantamentoId: string): Promise<boolean> {
+  const [ad] = await tx.select().from(adiantamento).where(and(eq(adiantamento.id, adiantamentoId), vivo(adiantamento))).for('update');
+  if (!ad) return false;
+  if (!(await papeisLivres(tx, ad, t)).length) return false;
+  const ligada = await tx
+    .update(transacaoBancaria)
+    .set({ classe: 'conciliada', adiantamentoId: ad.id })
+    .where(
+      and(
+        eq(transacaoBancaria.id, t.id),
+        eq(transacaoBancaria.classe, 'pendente'),
+        isNull(transacaoBancaria.lancamentoId),
+        isNull(transacaoBancaria.repasseId),
+        isNull(transacaoBancaria.adiantamentoId),
+      ),
+    )
+    .returning({ id: transacaoBancaria.id });
+  return ligada.length > 0;
+}
+
 /**
  * Junção automática, chamada depois da importação (sem pessoa por trás: não confere acesso).
  * Só junta quando há exatamente um candidato exato e nenhum parecido. Nunca lança erro:
@@ -317,7 +399,15 @@ export async function juntarTransacoesSozinho(db: Db, transacaoIds: string[]): P
   for (const t of ts) {
     try {
       if (!estaAberta(t)) continue;
+      const doAdiantamento = await candidatosDeAdiantamento(db, t);
       const { exatos, parecidos } = await candidatosDoMovimento(db, t);
+      if (doAdiantamento.length) {
+        // Só liga quando o adiantamento é o único par possível; com mais de um par, o movimento fica em aberto.
+        if (doAdiantamento.length === 1 && !exatos.length && !parecidos.length) {
+          if (await db.transaction((tx) => ligarAoAdiantamento(tx as unknown as Db, t, doAdiantamento[0]!.id))) juntou++;
+        }
+        continue;
+      }
       if (exatos.length !== 1 || parecidos.length) continue;
       const r = await db.transaction((tx) => aplicarJuncao(tx as unknown as Db, t, exatos[0]!.lancamentoIds, { automatica: true, usuarioId: null }));
       if ('id' in r) juntou++;

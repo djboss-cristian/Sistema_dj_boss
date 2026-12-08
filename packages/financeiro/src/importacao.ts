@@ -160,7 +160,7 @@ export async function listarTransacoes(
         !o.classe || o.classe === 'todas' ? undefined : eq(transacaoBancaria.classe, o.classe),
         o.de ? gte(transacaoBancaria.data, o.de) : undefined,
         o.ate ? lte(transacaoBancaria.data, o.ate) : undefined,
-        o.abertas ? and(isNull(transacaoBancaria.lancamentoId), isNull(transacaoBancaria.repasseId)) : undefined,
+        o.abertas ? and(isNull(transacaoBancaria.lancamentoId), isNull(transacaoBancaria.repasseId), isNull(transacaoBancaria.adiantamentoId)) : undefined,
       ),
     )
     .orderBy(desc(transacaoBancaria.data), asc(transacaoBancaria.descricao))
