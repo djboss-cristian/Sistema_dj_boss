@@ -8,6 +8,9 @@ import { montarCenario, SHOW_VERDE } from './teste-apoio';
 // Dados fictícios.
 const AGORA = new Date('2026-12-08T12:00:00Z');
 const base = { id: 'abc-1', nome: 'Festa Exemplo', data: '2026-12-12', inicio: '22:00', fim: '23:30', local: 'Clube Exemplo', cidade: 'Curitiba', uf: 'PR', status: 'verde' as const, atualizadoEm: new Date('2026-12-01T10:00:00Z') };
+const CR = String.fromCharCode(13);
+const CRLF = String.fromCharCode(13, 10);
+const BARRA_N = String.fromCharCode(92) + 'n';
 const dias = (n: number) => new Date(AGORA.getTime() - n * 86_400_000);
 
 describe('gerarIcs', () => {
@@ -33,6 +36,23 @@ describe('gerarIcs', () => {
   it('fim antes do início vira o dia seguinte', () => {
     const ics = gerarIcs([{ ...base, inicio: '23:00', fim: '02:00' }], AGORA);
     expect(ics).toContain('DTEND;TZID=America/Sao_Paulo:20261213T020000');
+  });
+  it('declara o fuso America/Sao_Paulo (VTIMEZONE) depois das linhas X-WR', () => {
+    const ics = gerarIcs([base], AGORA);
+    const bloco = ['BEGIN:VTIMEZONE', 'TZID:America/Sao_Paulo', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:-0300', 'TZOFFSETTO:-0300', 'TZNAME:-03', 'END:STANDARD', 'END:VTIMEZONE'].join(CRLF);
+    expect(ics).toContain(bloco);
+    expect(ics.indexOf('X-WR-TIMEZONE')).toBeLessThan(ics.indexOf('BEGIN:VTIMEZONE'));
+    expect(ics.indexOf('END:VTIMEZONE')).toBeLessThan(ics.indexOf('BEGIN:VEVENT'));
+  });
+  it('escapa CR solto (e CRLF) como quebra de linha', () => {
+    const nome = 'A' + CR + 'B' + CRLF + 'C';
+    expect(gerarIcs([{ ...base, nome }], AGORA)).toContain('SUMMARY:A' + BARRA_N + 'B' + BARRA_N + 'C (Curitiba)');
+  });
+  it('a janela de 90 dias usa a data de São Paulo (02h UTC ainda é o dia anterior)', () => {
+    // 2026-12-09T02:00Z = 08/12 23:00 em São Paulo; corte = 08/12 - 90 = 2026-09-09.
+    const agora = new Date('2026-12-09T02:00:00Z');
+    expect(gerarIcs([{ ...base, data: '2026-09-09' }], agora)).toContain('BEGIN:VEVENT');
+    expect(gerarIcs([{ ...base, data: '2026-09-08' }], agora)).not.toContain('BEGIN:VEVENT');
   });
   it('amarelo não entra', () => {
     const ics = gerarIcs([{ ...base, status: 'amarelo' as never }], AGORA);
@@ -102,7 +122,7 @@ describe('link da agenda', () => {
     const id = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Vai cancelar', data: '2026-12-20' });
     await cancelarEvento(c.db, c.dono, id, 'Contratante desistiu');
     const t = await gerarLinkAgenda(c.db, c.dono);
-    const ics = (await icsPorToken(c.db, t, new Date()))!;
+    const ics = (await icsPorToken(c.db, t, AGORA))!;
     expect(ics).toContain('STATUS:CANCELLED');
   });
 });

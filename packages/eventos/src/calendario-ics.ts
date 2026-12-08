@@ -9,6 +9,7 @@ import { and, eq, gte, isNull, or, sql } from 'drizzle-orm';
 import { vivo, type Db } from '@djboss/db';
 import { agendaLink, evento } from '@djboss/db/schema';
 import { AcessoNegado, carregarAcesso, executarComo, type Acesso } from '@djboss/core';
+import { hojeEmSaoPaulo } from '@djboss/financeiro';
 import { filtroVisivel, podeVerAgenda } from './eventos';
 
 export interface ShowParaIcs {
@@ -28,7 +29,7 @@ const DIA_MS = 86_400_000;
 const DIAS_VERDE_PASSADO = 90;
 const DIAS_CANCELADO = 60;
 
-const escapar = (t: string) => t.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const escapar = (t: string) => t.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n|\r|\n/g, '\\n');
 
 /** Dobra a linha em 75 octetos (RFC 5545); a continuação começa com um espaço. Não parte caractere multibyte. */
 function dobrar(linha: string): string[] {
@@ -56,9 +57,12 @@ const somaDia = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) 
 const hora = (h: string) => `${h.slice(0, 2)}${h.slice(3, 5)}00`;
 const carimbo = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
 
+/** Declara o fuso para o TZID dos eventos (Brasil sem horário de verão desde 2019: -03 fixo). */
+const VTIMEZONE = ['BEGIN:VTIMEZONE', 'TZID:America/Sao_Paulo', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:-0300', 'TZOFFSETTO:-0300', 'TZNAME:-03', 'END:STANDARD', 'END:VTIMEZONE'];
+
 export function gerarIcs(shows: ShowParaIcs[], agora: Date): string {
-  const hoje = agora.toISOString().slice(0, 10);
-  const linhas: string[] = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DJ Boss//Agenda//PT-BR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${escapar('DJ Boss — shows')}`, 'X-WR-TIMEZONE:America/Sao_Paulo'];
+  const hoje = hojeEmSaoPaulo(agora);
+  const linhas: string[] = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DJ Boss//Agenda//PT-BR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${escapar('DJ Boss — shows')}`, 'X-WR-TIMEZONE:America/Sao_Paulo', ...VTIMEZONE];
   for (const s of shows) {
     if (s.status === 'verde') {
       if (s.data < somaDia(hoje, -DIAS_VERDE_PASSADO)) continue;
@@ -70,6 +74,7 @@ export function gerarIcs(shows: ShowParaIcs[], agora: Date): string {
     if (s.inicio) {
       linhas.push(`DTSTART;TZID=America/Sao_Paulo:${compacta(s.data)}T${hora(s.inicio)}`);
       if (s.fim) {
+        // Fim igual ou antes do início: o show passa da meia-noite, então termina no dia seguinte.
         const dia = s.fim <= s.inicio ? somaDia(s.data, 1) : s.data;
         linhas.push(`DTEND;TZID=America/Sao_Paulo:${compacta(dia)}T${hora(s.fim)}`);
       }
@@ -124,7 +129,7 @@ export async function icsPorToken(db: Db, token: string, agora = new Date()): Pr
   const a = await carregarAcesso(db, l.usuarioId).catch(() => null);
   if (!a || !a.ativo || !podeVerAgenda(a)) return null;
 
-  const corteVerde = somaDia(agora.toISOString().slice(0, 10), -DIAS_VERDE_PASSADO);
+  const corteVerde = somaDia(hojeEmSaoPaulo(agora), -DIAS_VERDE_PASSADO);
   const corteCancelado = new Date(agora.getTime() - DIAS_CANCELADO * DIA_MS);
   const quando = sql`coalesce(${evento.canceladoEm}, ${evento.atualizadoEm}, ${evento.criadoEm})`;
   const linhas = await db
