@@ -48,7 +48,7 @@ export default async function PaginaConciliacao({ searchParams }: { searchParams
 
       <div className="grid max-w-3xl gap-6">
         {listaDuvidas.length > 0 && (
-          <section className="painel" aria-labelledby="duv-titulo">
+          <section className="painel min-w-0" aria-labelledby="duv-titulo">
             <h2 id="duv-titulo" className="text-xl font-bold">
               Dúvidas ({listaDuvidas.length})
             </h2>
@@ -99,9 +99,9 @@ export default async function PaginaConciliacao({ searchParams }: { searchParams
         )}
 
         {juntados.length > 0 && (
-          <section className="painel" aria-labelledby="jun-titulo">
+          <section className="painel min-w-0" aria-labelledby="jun-titulo">
             <h2 id="jun-titulo" className="text-xl font-bold">
-              Juntados sozinhos ({juntados.length})
+              Junções recentes ({juntados.length})
             </h2>
             <p className="mt-1 text-sm text-texto-suave">Junções dos últimos 30 dias. Se alguma estiver errada, desfaça.</p>
             <ul className="mt-2 divide-y divide-borda">
@@ -109,7 +109,7 @@ export default async function PaginaConciliacao({ searchParams }: { searchParams
                 <li key={j.juncaoId} className="py-3">
                   <div className="flex items-baseline justify-between gap-3">
                     <p className="min-w-0">
-                      <span className="mr-2 text-sm text-texto-suave">{dataBR(j.criadoEm.slice(0, 10))}</span>
+                      <span className="mr-2 text-sm text-texto-suave">{dataBR(hojeEmSaoPaulo(new Date(j.criadoEm)))}</span>
                       <span className="font-semibold">{j.descricao}</span>
                     </p>
                     <Valor centavos={j.valorCentavos} className="shrink-0 font-semibold" />
@@ -126,7 +126,7 @@ export default async function PaginaConciliacao({ searchParams }: { searchParams
         )}
 
         {c.movimentosSemLancamento.length > 0 && (
-          <section className="painel" aria-labelledby="mov-titulo">
+          <section className="painel min-w-0" aria-labelledby="mov-titulo">
             <h2 id="mov-titulo" className="text-xl font-bold">
               No banco, sem lançamento ({c.movimentosSemLancamento.length})
             </h2>
@@ -179,7 +179,7 @@ export default async function PaginaConciliacao({ searchParams }: { searchParams
         )}
 
         {c.lancamentosSemMovimento.length > 0 && (
-          <section className="painel" aria-labelledby="lanc-titulo">
+          <section className="painel min-w-0" aria-labelledby="lanc-titulo">
             <h2 id="lanc-titulo" className="text-xl font-bold">
               Pagos, sem movimento no banco ({c.lancamentosSemMovimento.length})
             </h2>
@@ -204,7 +204,7 @@ export default async function PaginaConciliacao({ searchParams }: { searchParams
         )}
 
         {c.recebimentosSemMovimento.length > 0 && (
-          <section className="painel" aria-labelledby="rec-titulo">
+          <section className="painel min-w-0" aria-labelledby="rec-titulo">
             <h2 id="rec-titulo" className="text-xl font-bold">
               Recebimentos de quarta sem crédito ligado ({c.recebimentosSemMovimento.length})
             </h2>

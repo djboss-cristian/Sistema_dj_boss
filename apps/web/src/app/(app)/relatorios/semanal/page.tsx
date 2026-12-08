@@ -68,7 +68,7 @@ export default async function PaginaSemanal({ searchParams }: { searchParams: Pr
             Semana de {dm(r.semana.de)} a {dm(r.semana.ate)}
           </p>
 
-          <section aria-label="Números da semana" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <section aria-label="Números da semana" className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[
               ['Total dos shows', r.numeros.totalCentavos],
               ['Comissão da agência', r.numeros.comissaoAgenciaCentavos],
@@ -82,7 +82,7 @@ export default async function PaginaSemanal({ searchParams }: { searchParams: Pr
             ))}
           </section>
 
-          <section>
+          <section className="min-w-0">
             <h2 className="mb-2 text-xl font-bold">Shows da semana</h2>
             {r.shows.length === 0 ? (
               <p className="text-texto-suave">Nenhum show nesta semana.</p>
@@ -119,12 +119,12 @@ export default async function PaginaSemanal({ searchParams }: { searchParams: Pr
             )}
           </section>
 
-          <section>
+          <section className="min-w-0">
             <h2 className="mb-2 text-xl font-bold">Ajuda de custo × viagem</h2>
             <p>{r.shows.length === 0 ? 'Sem shows nesta semana.' : textoViagem(r.viagem)}</p>
           </section>
 
-          <section>
+          <section className="min-w-0">
             <h2 className="mb-2 text-xl font-bold">Equipe</h2>
             {r.equipe.length === 0 ? (
               <p className="text-texto-suave">Nenhum valor de equipe nesta semana.</p>
@@ -141,7 +141,7 @@ export default async function PaginaSemanal({ searchParams }: { searchParams: Pr
             {r.equipe.length > LIMITES_SEMANAL.equipe && <p className="ajuda mt-1">No PDF, aparecem as {LIMITES_SEMANAL.equipe} primeiras pessoas e o restante vira "+N".</p>}
           </section>
 
-          <section>
+          <section className="min-w-0">
             <h2 className="mb-2 text-xl font-bold">Maiores despesas</h2>
             {r.maioresDespesas.length === 0 ? (
               <p className="text-texto-suave">Nenhuma despesa nesta semana.</p>
@@ -170,7 +170,7 @@ export default async function PaginaSemanal({ searchParams }: { searchParams: Pr
             )}
           </section>
 
-          <section>
+          <section className="min-w-0">
             <h2 className="mb-2 text-xl font-bold">Próxima semana</h2>
             {r.proximaSemana.shows.length === 0 ? (
               <p className="text-texto-suave">Nenhum show na próxima semana.</p>

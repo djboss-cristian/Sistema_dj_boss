@@ -26,6 +26,13 @@ const RESUMO = {
   zerado: () => 'Os gastos fecham com o valor entregue.',
 } as const;
 
+/** O que o acerto vai fazer, mostrado junto do botão antes do clique. */
+const ACERTO = {
+  a_devolver: (v: number) => `A devolver ${formatarReais(v)}: entra na conta escolhida.`,
+  a_completar: (v: number) => `A completar ${formatarReais(v)}: sai da conta escolhida.`,
+  zerado: () => 'Nada a devolver nem a completar: o acerto só fecha o adiantamento.',
+} as const;
+
 export default async function PaginaAdiantamento({ params }: { params: Promise<{ id: string }> }) {
   const acesso = await exigirModulo('financeiro');
   const { id } = await params;
@@ -152,6 +159,7 @@ export default async function PaginaAdiantamento({ params }: { params: Promise<{
                   </select>
                 </label>
               </div>
+              <p className="font-semibold tabular-nums">{ACERTO[s.situacao](Math.abs(s.saldoCentavos))}</p>
             </Formulario>
           </section>
         </div>
