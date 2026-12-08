@@ -80,7 +80,7 @@ function exigirAgenda(a: Acesso) {
 }
 
 /** Demais pessoas: os shows que fecharam (vendedor) ou em que foram escaladas. */
-function filtroVisivel(a: Acesso): SQL | undefined {
+export function filtroVisivel(a: Acesso): SQL | undefined {
   if (veTodosOsShows(a)) return undefined;
   return or(
     eq(evento.vendedorId, a.usuarioId),

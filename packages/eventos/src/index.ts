@@ -8,3 +8,4 @@ export * from './inicio';
 export * from './recibo';
 export * from './diarias';
 export * from './acerto';
+export * from './calendario-ics';

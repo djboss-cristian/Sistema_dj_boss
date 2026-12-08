@@ -10,6 +10,7 @@ import { dataBR, diaMes, mesPorExtenso } from '@/lib/formatar';
 import { obterAcesso } from '@/lib/sessao';
 import { agruparPorMes, diasEntre, nomeDiaSemana, periodo, statusAoTrocarDeVista, type Vista } from './calendario';
 import { COR_STATUS, LegendaStatus, LinhaShow, SeloEvento } from './componentes';
+import { CalendarioExterno } from './calendario-externo';
 import { SeletorVista } from './seletor-vista';
 
 export const metadata: Metadata = { title: 'Agenda' };
@@ -135,6 +136,8 @@ export default async function PaginaAgenda({ searchParams }: { searchParams: Pro
           </nav>
         )}
       </div>
+
+      <CalendarioExterno />
 
       <details className="painel mb-4" open={filtrando}>
         <summary className="cursor-pointer font-semibold">Filtros{filtrando ? ' (ativos)' : ''}</summary>

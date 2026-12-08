@@ -9,10 +9,13 @@ import {
   cancelarEvento,
   criarEvento,
   definirParcelas,
+  desligarLinkAgenda,
   duplicarEvento,
   editarEvento,
+  gerarLinkAgenda,
   lancarDiarias,
   lancarValorDaEquipe,
+  linkAtivoAgenda,
   removerDeslocamento,
   removerEquipe,
   salvarAcerto,
@@ -195,5 +198,22 @@ export async function salvarVistaAgendaAcao(vista: 'calendario' | 'cascata'): Pr
   return rodar(async () => {
     const a = await obterAcesso();
     await salvarMinhaPreferencia(db(), a, 'agenda_vista', vista, await limitesDeSessao());
+  });
+}
+
+/** Link do calendário da pessoa: mostra o que está em vigor ou, sem ele, gera um (o caminho vai para a tela). */
+export async function linkDaAgendaAcao(novo = false): Promise<{ erro?: string; caminho?: string }> {
+  const r = await rodar(async () => {
+    const acesso = await obterAcesso();
+    const token = (!novo && (await linkAtivoAgenda(db(), acesso))) || (await gerarLinkAgenda(db(), acesso));
+    return `/agenda/${token}`;
+  });
+  return r.erro ? { erro: r.erro } : { caminho: r.ok };
+}
+
+export async function desligarLinkAgendaAcao(): Promise<Resultado> {
+  return rodar(async () => {
+    await desligarLinkAgenda(db(), await obterAcesso());
+    return 'Link desligado. O calendário deixa de atualizar.';
   });
 }

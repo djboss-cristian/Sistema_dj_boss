@@ -5,9 +5,10 @@ import { CABECALHO_ENTRADA, ehEntradaNoInicio } from './lib/tela-inicial';
 /**
  * /ficha-grupo: link do PDF da versão do grupo (sem login; vale até 7 dias depois do show).
  * /roteiro: link do PDF do roteiro do dia (sem login; vale até 7 dias depois do show).
+ * /agenda: assinatura de calendário (.ics) pessoal, com link secreto e sem valores (o ver no app é /eventos).
  * /lead: formulário público de pedido de orçamento (limite por origem e campo isca em @djboss/crm).
  */
-const PUBLICAS = ['/entrar', '/configuracao-pendente', '/offline', '/ficha-grupo', '/roteiro', '/lead', '/api/avisos/enviar', '/api/lixeira/limpar'];
+const PUBLICAS = ['/entrar', '/configuracao-pendente', '/offline', '/ficha-grupo', '/roteiro', '/agenda', '/lead', '/api/avisos/enviar', '/api/lixeira/limpar'];
 // /api/avisos/enviar e /api/lixeira/limpar: rotinas agendadas; exigem o segredo CRON_SECRET no cabeçalho.
 
 /**
