@@ -2,7 +2,7 @@
  * Diária da equipe: uma despesa prevista por pessoa escalada, ligada ao show.
  * Dias de viagem = do dia da primeira saída ao dia da última chegada (os dois contam); sem deslocamento, 1 dia.
  */
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { vivo, type Db } from '@djboss/db';
 import { caixa, evento, lancamento } from '@djboss/db/schema';
 import { executarComo, exigir, type Acesso } from '@djboss/core';
@@ -46,6 +46,8 @@ export async function lancarDiarias(
   if (!e) throw new PedidoInvalido('Show não encontrado.');
 
   return executarComo(db, a.usuarioId, async (tx) => {
+    // Duplo envio do formulário: o segundo espera o primeiro terminar e então vê o que ele criou.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`diarias:${d.eventoId}`}))`);
     const [pj] = await tx
       .select({ id: caixa.id })
       .from(caixa)
@@ -55,12 +57,16 @@ export async function lancarDiarias(
       .select({ descricao: lancamento.descricao })
       .from(lancamento)
       .where(and(eq(lancamento.eventoId, d.eventoId), ne(lancamento.status, 'cancelado'), vivo(lancamento)));
-    const tem = new Set(existentes.map((l) => l.descricao));
+    // Pessoas com o mesmo nome têm a mesma descrição: conta quantas já existem e gasta uma por pessoa.
+    const existentesPorDescricao = new Map<string, number>();
+    for (const l of existentes) existentesPorDescricao.set(l.descricao, (existentesPorDescricao.get(l.descricao) ?? 0) + 1);
     let criados = 0;
     let jaTinham = 0;
     for (const m of equipe) {
-      const descricao = descricaoDaDiaria(m.nome);
-      if (tem.has(descricao)) {
+      const descricao = descricaoDaDiaria(m.nome.trim() || m.funcao || 'Pessoa da equipe');
+      const sobra = existentesPorDescricao.get(descricao) ?? 0;
+      if (sobra > 0) {
+        existentesPorDescricao.set(descricao, sobra - 1);
         jaTinham++;
         continue;
       }
@@ -75,7 +81,6 @@ export async function lancarDiarias(
         formaPagamento: 'pix',
         eventoId: d.eventoId,
       });
-      tem.add(descricao);
       criados++;
     }
     return { criados, jaTinham };

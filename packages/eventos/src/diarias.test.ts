@@ -95,3 +95,27 @@ describe('lançar diárias', () => {
     await expect(lancarDiarias(c.db, c.vendedor, dados())).rejects.toThrow(AcessoNegado);
   });
 });
+
+describe('pessoas com o mesmo nome', () => {
+  it('cada uma recebe a sua; rodar de novo não duplica; uma terceira entra depois', async () => {
+    const dia = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Show dos Joões', data: '2027-03-20' });
+    await adicionarEquipe(c.db, c.dono, dia, { nome: 'João Exemplo', funcao: 'Roadie' });
+    await adicionarEquipe(c.db, c.dono, dia, { nome: 'João Exemplo', funcao: 'Técnico de som' });
+    const contar = async () =>
+      (await c.db.select().from(lancamento).where(and(eq(lancamento.eventoId, dia), eq(lancamento.descricao, 'Diária da equipe: João Exemplo')))).length;
+    expect(await lancarDiarias(c.db, c.financeiro, dados({ eventoId: dia }))).toEqual({ criados: 2, jaTinham: 0 });
+    expect(await contar()).toBe(2);
+    expect(await lancarDiarias(c.db, c.financeiro, dados({ eventoId: dia }))).toEqual({ criados: 0, jaTinham: 2 });
+    await adicionarEquipe(c.db, c.dono, dia, { nome: 'João Exemplo', funcao: 'Iluminador' });
+    expect(await lancarDiarias(c.db, c.financeiro, dados({ eventoId: dia }))).toEqual({ criados: 1, jaTinham: 2 });
+    expect(await contar()).toBe(3);
+  });
+
+  it('duplo envio ao mesmo tempo não duplica', async () => {
+    const dia = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Show duplo envio', data: '2027-03-27' });
+    await adicionarEquipe(c.db, c.dono, dia, { nome: 'Dani Exemplo', funcao: 'Roadie' });
+    const [x, y] = await Promise.all([lancarDiarias(c.db, c.financeiro, dados({ eventoId: dia })), lancarDiarias(c.db, c.financeiro, dados({ eventoId: dia }))]);
+    expect(x.criados + y.criados).toBe(1);
+  });
+});
+
