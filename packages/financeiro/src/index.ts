@@ -20,6 +20,7 @@ export * from './conexoes';
 export * from './sincronizacao';
 export * from './csv-extrato';
 export * from './conciliacao';
+export * from './juncao';
 export * from './inicio';
 export * from './sugestao';
 export * from './rateio';

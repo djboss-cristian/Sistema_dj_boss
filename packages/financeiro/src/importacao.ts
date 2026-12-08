@@ -14,6 +14,7 @@ import { executarComo, exigir, type Acesso } from '@djboss/core';
 import { escopoDoTipoCaixa, tiposDoEscopo, type Escopo } from './escopo';
 import { criarLancamento } from './lancamentos';
 import { somarDias } from './regras';
+import { juntarTransacoesSozinho } from './juncao';
 
 export type Provedor = 'pluggy' | 'sicredi_pj' | 'inter_pj' | 'ofx' | 'csv';
 export type ClasseTransacao = 'pendente' | 'compra_cartao' | 'pagamento_fatura' | 'conciliada' | 'ignorada';
@@ -73,8 +74,8 @@ export async function importarTransacoes(
   const doEscopo = cartoes.filter((c) => escopoDoTipoCaixa(c.tipo) === o.escopo);
   const naoIdentificados = new Set<string>();
 
-  return executarComo(db, acesso.usuarioId, async (tx) => {
-    let novas = 0;
+  const r = await executarComo(db, acesso.usuarioId, async (tx) => {
+    const novas: string[] = [];
     for (const t of o.transacoes) {
       const { classe } = classificar(t);
       let cartaoId: string | null = null;
@@ -102,10 +103,13 @@ export async function importarTransacoes(
         })
         .onConflictDoNothing()
         .returning({ id: transacaoBancaria.id });
-      novas += r.length;
+      novas.push(...r.map((x) => x.id));
     }
-    return { novas, repetidas: o.transacoes.length - novas, cartoesNaoIdentificados: [...naoIdentificados] };
+    return novas;
   });
+  // Junta sozinho com o lançamento que já existe quando o par é certo (o resto vira dúvida).
+  await juntarTransacoesSozinho(db, r);
+  return { novas: r.length, repetidas: o.transacoes.length - r.length, cartoesNaoIdentificados: [...naoIdentificados] };
 }
 
 export interface TransacaoParaConferir {

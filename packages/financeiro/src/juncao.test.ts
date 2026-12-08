@@ -1,0 +1,219 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
+import { cupom, juncao, lancamento, transacaoBancaria } from '@djboss/db/schema';
+import { AcessoNegado } from '@djboss/core';
+import { montarCenario } from './teste-apoio';
+import { conciliacao } from './conciliacao';
+import { importarTransacoes } from './importacao';
+import { criarLancamento, editarLancamento } from './lancamentos';
+import {
+  candidatosParaTransacao,
+  desfazerJuncao,
+  duvidas,
+  juntadosRecentes,
+  juntarTransacao,
+  juntarTransacoesSozinho,
+} from './juncao';
+
+let c: Awaited<ReturnType<typeof montarCenario>>;
+beforeAll(async () => {
+  c = await montarCenario();
+});
+afterAll(() => c.fechar());
+
+let seq = 0;
+/** Movimento já guardado na área de conferência, sem passar pela junção da importação. */
+async function movimento(data: string, valorCentavos: number, extra: Partial<typeof transacaoBancaria.$inferInsert> = {}) {
+  const [t] = await c.db
+    .insert(transacaoBancaria)
+    .values({
+      provedor: 'ofx',
+      idExterno: `juncao-${++seq}`,
+      escopo: 'pj',
+      contaId: c.contaPj,
+      data,
+      descricao: `Movimento exemplo ${seq}`,
+      valorCentavos,
+      importadoPor: c.financeiro.usuarioId,
+      ...extra,
+    })
+    .returning();
+  return t!;
+}
+
+async function despesaPaga(valorCentavos: number, data: string, descricao = 'Despesa exemplo') {
+  const { ids } = await criarLancamento(c.db, c.financeiro, {
+    tipo: 'despesa',
+    descricao,
+    categoriaId: c.cat('Administrativo'),
+    valorCentavos,
+    vencimento: data,
+    pago: true,
+    dataPagamento: data,
+    caixaId: c.caixas.pj,
+    contaId: c.contaPj,
+    formaPagamento: 'pix',
+  });
+  return ids[0]!;
+}
+
+async function receitaPrevista(valorCentavos: number, vencimento: string, descricao = 'Cachê exemplo') {
+  const { ids } = await criarLancamento(c.db, c.financeiro, {
+    tipo: 'receita',
+    descricao,
+    categoriaId: c.cat('Outras receitas'),
+    valorCentavos,
+    vencimento,
+    caixaId: c.caixas.pj,
+    formaPagamento: 'pix',
+  });
+  return ids[0]!;
+}
+
+const lerTransacao = async (id: string) => (await c.db.select().from(transacaoBancaria).where(eq(transacaoBancaria.id, id)))[0]!;
+const lerLancamento = async (id: string) => (await c.db.select().from(lancamento).where(eq(lancamento.id, id)))[0]!;
+const contarLancamentos = async () => (await c.db.select({ n: sql<number>`count(*)::int` }).from(lancamento))[0]!.n;
+
+describe('junção sem duplicidade', () => {
+  it('transação com um par exato junta sozinha', async () => {
+    const l = await despesaPaga(15000, '2027-08-02', 'Aluguel exemplo');
+    const t = await movimento('2027-08-03', -15000);
+    expect(await juntarTransacoesSozinho(c.db, [t.id])).toBe(1);
+    const depois = await lerTransacao(t.id);
+    expect(depois).toMatchObject({ classe: 'conciliada', lancamentoId: l });
+    const [j] = await c.db.select().from(juncao).where(eq(juncao.transacaoId, t.id));
+    expect(j).toMatchObject({ tipo: 'transacao', automatica: true, criadoPor: null, lancamentoIds: [l] });
+
+    const r = await conciliacao(c.db, c.financeiro, { escopo: 'pj', de: '2027-08-01', ate: '2027-08-31' });
+    expect(r.movimentosSemLancamento.map((x) => x.id)).not.toContain(t.id);
+    expect(r.lancamentosSemMovimento.map((x) => x.id)).not.toContain(l);
+  });
+
+  it('dois candidatos viram dúvida', async () => {
+    const a = await despesaPaga(15000, '2027-08-10', 'Fornecedor exemplo A');
+    const b = await despesaPaga(15000, '2027-08-11', 'Fornecedor exemplo B');
+    const t = await movimento('2027-08-11', -15000);
+    expect(await juntarTransacoesSozinho(c.db, [t.id])).toBe(0);
+    expect((await lerTransacao(t.id)).lancamentoId).toBeNull();
+
+    const d = (await duvidas(c.db, c.financeiro, { escopo: 'pj', de: '2027-08-01', ate: '2027-08-31' })).filter((x) => x.transacaoId === t.id);
+    expect(d).toHaveLength(1);
+    expect(d[0]!.candidatos.map((x) => x.lancamentoIds[0]).sort()).toEqual([a, b].sort());
+    await expect(duvidas(c.db, c.vendedor, { escopo: 'pj', de: '2027-08-01', ate: '2027-08-31' })).rejects.toThrow(AcessoNegado);
+
+    // Resolver a dúvida à mão grava a junção com quem fez.
+    await expect(juntarTransacao(c.db, c.leitor, t.id, [a])).rejects.toThrow(AcessoNegado);
+    const id = await juntarTransacao(c.db, c.financeiro, t.id, [a]);
+    const [j] = await c.db.select().from(juncao).where(eq(juncao.id, id));
+    expect(j).toMatchObject({ automatica: false, criadoPor: c.financeiro.usuarioId, lancamentoIds: [a] });
+    expect(await lerTransacao(t.id)).toMatchObject({ classe: 'conciliada', lancamentoId: a });
+    expect((await duvidas(c.db, c.financeiro, { escopo: 'pj', de: '2027-08-01', ate: '2027-08-31' })).map((x) => x.transacaoId)).not.toContain(t.id);
+  });
+
+  it('valor diferente vira dúvida', async () => {
+    const l = await despesaPaga(15000, '2027-08-20', 'Gráfica exemplo');
+    const t = await movimento('2027-08-20', -15400);
+    const cand = await candidatosParaTransacao(c.db, t.id);
+    expect(cand.exatos).toEqual([]);
+    expect(cand.parecidos.map((x) => x.lancamentoIds)).toEqual([[l]]);
+    expect(cand.parecidos[0]).toMatchObject({ valorCentavos: 15000, data: '2027-08-20', cupomId: null });
+    expect(await juntarTransacoesSozinho(c.db, [t.id])).toBe(0);
+    expect((await lerTransacao(t.id)).classe).toBe('pendente');
+    const d = (await duvidas(c.db, c.financeiro, { escopo: 'pj', de: '2027-08-01', ate: '2027-08-31' })).filter((x) => x.transacaoId === t.id);
+    expect(d.map((x) => x.candidatos.map((k) => k.lancamentoIds[0]))).toEqual([[l]]);
+  });
+
+  it('pix de cachê quita a parcela prevista', async () => {
+    const l = await receitaPrevista(500000, '2027-09-08');
+    const t = await movimento('2027-09-05', 500000, { descricao: 'Pix recebido exemplo' });
+    const antes = await contarLancamentos();
+    expect(await juntarTransacoesSozinho(c.db, [t.id])).toBe(1);
+    expect(await contarLancamentos()).toBe(antes);
+    expect(await lerLancamento(l)).toMatchObject({ status: 'pago', dataPagamento: '2027-09-05', contaId: c.contaPj });
+    expect(await lerTransacao(t.id)).toMatchObject({ classe: 'conciliada', lancamentoId: l });
+    const [j] = await c.db.select().from(juncao).where(eq(juncao.transacaoId, t.id));
+    expect(j!.tipo).toBe('pix_cache');
+  });
+
+  it('fatura depois de cupom com 3 categorias', async () => {
+    const [cp] = await c.db
+      .insert(cupom)
+      .values({ caminho: 'cupons/exemplo-fatura.jpg', situacao: 'confirmado', enviadoPor: c.financeiro.usuarioId })
+      .returning();
+    const ids: string[] = [];
+    for (const [valor, cat] of [
+      [10000, 'Administrativo'],
+      [7500, 'Logística'],
+      [4000, 'Administrativo'],
+    ] as const) {
+      const r = await criarLancamento(c.db, c.financeiro, {
+        tipo: 'despesa',
+        descricao: 'Mercado exemplo',
+        categoriaId: c.cat(cat),
+        valorCentavos: valor,
+        vencimento: '2027-10-05',
+        dataCompra: '2027-10-05',
+        caixaId: c.caixas.pj,
+        cartaoId: c.cartaoPj,
+        formaPagamento: 'cartao_credito',
+      });
+      ids.push(r.ids[0]!);
+    }
+    await c.db.update(lancamento).set({ cupomId: cp!.id }).where(sql`${lancamento.id} in ${ids}`);
+
+    const t = await movimento('2027-10-06', -21500, { contaId: null, cartaoId: c.cartaoPj, finalCartao: '1111', descricao: 'MERCADO EXEMPLO' });
+    const cand = await candidatosParaTransacao(c.db, t.id);
+    expect(cand.exatos).toHaveLength(1);
+    expect(cand.exatos[0]).toMatchObject({ valorCentavos: 21500, cupomId: cp!.id });
+    expect([...cand.exatos[0]!.lancamentoIds].sort()).toEqual([...ids].sort());
+
+    const antes = await contarLancamentos();
+    expect(await juntarTransacoesSozinho(c.db, [t.id])).toBe(1);
+    expect(await contarLancamentos()).toBe(antes);
+    expect(await lerTransacao(t.id)).toMatchObject({ classe: 'conciliada', lancamentoId: ids[0] });
+    const [j] = await c.db.select().from(juncao).where(eq(juncao.transacaoId, t.id));
+    expect([...j!.lancamentoIds].sort()).toEqual([...ids].sort());
+  });
+
+  it('desfazer restaura e não repete', async () => {
+    const l = await receitaPrevista(320000, '2027-11-10', 'Parcela exemplo');
+    const t = await movimento('2027-11-09', 320000);
+    expect(await juntarTransacoesSozinho(c.db, [t.id])).toBe(1);
+    const recentes = await juntadosRecentes(c.db, c.financeiro, { escopo: 'pj', desde: '2020-01-01' });
+    const item = recentes.find((x) => x.valorCentavos === 320000)!;
+    expect(item).toMatchObject({ tipo: 'pix_cache', automatica: true });
+    expect((await juntadosRecentes(c.db, c.financeiro, { escopo: 'pf', desde: '2020-01-01' })).map((x) => x.juncaoId)).not.toContain(item.juncaoId);
+
+    // Edição feita depois da junção não é desfeita junto.
+    await editarLancamento(c.db, c.financeiro, l, { descricao: 'Parcela exemplo (editada)' });
+    await expect(desfazerJuncao(c.db, c.leitor, item.juncaoId)).rejects.toThrow(AcessoNegado);
+    await desfazerJuncao(c.db, c.financeiro, item.juncaoId);
+
+    expect(await lerTransacao(t.id)).toMatchObject({ classe: 'pendente', lancamentoId: null });
+    expect(await lerLancamento(l)).toMatchObject({
+      status: 'previsto',
+      dataPagamento: null,
+      contaId: null,
+      descricao: 'Parcela exemplo (editada)',
+    });
+    const [j] = await c.db.select().from(juncao).where(eq(juncao.id, item.juncaoId));
+    expect(j!.desfeitaEm).not.toBeNull();
+    expect(j!.desfeitaPor).toBe(c.financeiro.usuarioId);
+    expect((await juntadosRecentes(c.db, c.financeiro, { escopo: 'pj', desde: '2020-01-01' })).map((x) => x.juncaoId)).not.toContain(item.juncaoId);
+
+    await expect(desfazerJuncao(c.db, c.financeiro, item.juncaoId)).rejects.toThrow('Essa junção já foi desfeita.');
+  });
+
+  it('importar chama a junção', async () => {
+    await despesaPaga(8800, '2027-12-02', 'Internet exemplo');
+    await importarTransacoes(c.db, c.financeiro, {
+      provedor: 'ofx',
+      escopo: 'pj',
+      contaId: c.contaPj,
+      transacoes: [{ idExterno: 'juncao-importar-1', data: '2027-12-03', descricao: 'Débito internet', valorCentavos: -8800 }],
+    });
+    const [t] = await c.db.select().from(transacaoBancaria).where(eq(transacaoBancaria.idExterno, 'juncao-importar-1'));
+    expect(t!.classe).toBe('conciliada');
+    expect(t!.lancamentoId).not.toBeNull();
+  });
+});
