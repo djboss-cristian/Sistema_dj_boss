@@ -6,7 +6,8 @@ import { AcessoNegado, executarComo, exigir, tem, type Acesso } from '@djboss/co
 import { lerConfiguracao } from './configuracao';
 import { caixasDoEscopo } from './escopo';
 import type { EstadoAnterior } from './juncao';
-import { conferirCategoria, conferirShowOuCentro, criarLancamento, registrarAnexo, type FormaPagamento } from './lancamentos';
+import { conferirCategoria, conferirShowOuCentro } from './conferir';
+import { criarLancamento, registrarAnexo, type FormaPagamento } from './lancamentos';
 import { temRateio } from './rateio';
 import { hojeEmSaoPaulo } from './regras';
 import { sugerirCategoria } from './sugestao';
@@ -403,14 +404,19 @@ async function lancarSeparado(tx: Db, a: Acesso, cp: LinhaCupom, c: ConfirmacaoC
     );
     ids.push(...r.ids);
   }
-  await registrarAnexo(tx, a, {
-    lancamentoId: ids[0]!,
+  await anexarFoto(tx, a, cp, ids[0]!);
+  return ids;
+}
+
+/** Anexa a foto do cupom ao lançamento (o cupom não guarda tamanho: fica 0; o tipo vem da extensão). */
+function anexarFoto(tx: Db, a: Acesso, cp: LinhaCupom, lancamentoId: string): Promise<string> {
+  return registrarAnexo(tx, a, {
+    lancamentoId,
     caminho: cp.caminho,
     nomeArquivo: cp.caminho.split('/').pop() || cp.caminho,
     tipoMime: tipoDaFoto(cp.caminho),
     tamanhoBytes: 0,
   });
-  return ids;
 }
 
 /**

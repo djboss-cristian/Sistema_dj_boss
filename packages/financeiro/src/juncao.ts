@@ -57,6 +57,8 @@ export interface FiltroCandidatos {
   semMovimento?: boolean;
   somentePrevistos?: boolean;
   ignorarCupomId?: string;
+  /** Só lançamentos que ainda não são de nenhum cupom. */
+  semCupom?: boolean;
 }
 
 interface Linha {
@@ -86,6 +88,7 @@ function condicoesBase(f: FiltroCandidatos): (SQL | undefined)[] {
     f.caixas ? (f.caixas.length ? inArray(lancamento.caixaId, f.caixas) : sql`false`) : undefined,
     f.semMovimento ? semMovimentoLigado : undefined,
     f.ignorarCupomId ? sql`${lancamento.cupomId} is distinct from ${f.ignorarCupomId}` : undefined,
+    f.semCupom ? isNull(lancamento.cupomId) : undefined,
   ];
 }
 
@@ -207,7 +210,10 @@ export async function candidatosParaTransacao(db: Db, transacaoId: string): Prom
   return candidatosDoMovimento(db, await lerTransacao(db, transacaoId));
 }
 
-/** Candidatos para um cupom: despesas que já existem (vindas da fatura ou do banco), mesmo já ligadas ao movimento. */
+/**
+ * Candidatos para um cupom: despesas que já existem (vindas da fatura ou do banco), mesmo já ligadas ao movimento.
+ * Lançamento que já é de um cupom não entra: a confirmação não junta com ele.
+ */
 export async function candidatosParaCupom(
   db: Db,
   d: { valorCentavos: number; data: string; cartaoId: string | null; contaId: string | null; ignorarCupomId?: string },
@@ -219,6 +225,7 @@ export async function candidatosParaCupom(
     cartao: d.cartaoId ?? (d.contaId ? 'nenhum' : 'tanto_faz'),
     contaId: d.cartaoId ? null : d.contaId,
     ignorarCupomId: d.ignorarCupomId,
+    semCupom: true,
   });
 }
 

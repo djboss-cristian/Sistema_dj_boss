@@ -8,6 +8,7 @@ import { importarTransacoes } from './importacao';
 import { criarLancamento, editarLancamento } from './lancamentos';
 import { criarConta } from './cadastros';
 import {
+  candidatosParaCupom,
   candidatosParaTransacao,
   desfazerJuncao,
   duvidas,
@@ -248,5 +249,18 @@ describe('junção sem duplicidade', () => {
     const [t] = await c.db.select().from(transacaoBancaria).where(eq(transacaoBancaria.idExterno, 'juncao-importar-1'));
     expect(t!.classe).toBe('conciliada');
     expect(t!.lancamentoId).not.toBeNull();
+  });
+
+  it('candidatos para cupom não trazem lançamento que já é de um cupom', async () => {
+    const livre = await despesaPaga(6100, '2028-01-10', 'Compra livre exemplo');
+    const doCupom = await despesaPaga(6100, '2028-01-10', 'Compra de cupom exemplo');
+    const [cp] = await c.db
+      .insert(cupom)
+      .values({ caminho: 'cupons/exemplo-candidato.jpg', situacao: 'confirmado', enviadoPor: c.financeiro.usuarioId })
+      .returning();
+    await c.db.update(lancamento).set({ cupomId: cp!.id }).where(eq(lancamento.id, doCupom));
+    const cand = await candidatosParaCupom(c.db, { valorCentavos: 6100, data: '2028-01-10', cartaoId: null, contaId: c.contaPj });
+    expect(cand.exatos.map((k) => k.lancamentoIds)).toEqual([[livre]]);
+    expect(cand.parecidos).toEqual([]);
   });
 });

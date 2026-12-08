@@ -328,8 +328,10 @@ describe('confirmar cupom', () => {
     expect(res.juncaoId).toBeNull();
     expect(res.lancamentoIds).toHaveLength(2);
 
-    const ls = await lancamentosDoCupom(r.cupomId);
-    expect(ls.map((l) => l.id)).toEqual(res.lancamentoIds);
+    // Mesma transação, mesmo criadoEm: a ordem vem do resultado.
+    const todos = await lancamentosDoCupom(r.cupomId);
+    expect(todos.map((l) => l.id).sort()).toEqual([...res.lancamentoIds].sort());
+    const ls = res.lancamentoIds.map((id) => todos.find((l) => l.id === id)!);
     expect(ls.reduce((t, l) => t + l.valorCentavos!, 0)).toBe(5000);
     expect(ls[0]).toMatchObject({
       descricao: 'Posto Exemplo · Logística',
@@ -427,6 +429,7 @@ describe('confirmar cupom', () => {
   it('desfazer a junção do cupom devolve para confirmar', async () => {
     const x = await compraDaFaturaECupom('4444');
     const res = await confirmarCupom(c.db, c.financeiro, x.cupomId, daCompra(x.cartaoId, x.juntarCom));
+    const caminho = (await situacao(x.cupomId)).caminho;
     await desfazerJuncao(c.db, c.financeiro, res.juncaoId!);
 
     expect(await situacao(x.cupomId)).toMatchObject({ situacao: 'para_confirmar', naoJuntar: true });
@@ -442,5 +445,8 @@ describe('confirmar cupom', () => {
     const sep = await confirmarCupom(c.db, c.financeiro, x.cupomId, daCompra(x.cartaoId, null as unknown as string[]));
     expect(sep.juncaoId).toBeNull();
     expect(sep.lancamentoIds).toHaveLength(2);
+    // A confirmação separada anexa de novo (caminho único).
+    const anexosSep = await c.db.select().from(anexo).where(eq(anexo.caminho, caminho));
+    expect(anexosSep.map((x2) => x2.lancamentoId)).toEqual([sep.lancamentoIds[0]]);
   });
 });
