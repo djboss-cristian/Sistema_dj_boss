@@ -39,6 +39,7 @@ export const esquemaLeituraCupom: z.ZodType<LeituraCupom> = z.object({
   itens: z.array(z.object({ descricao: z.string().trim().min(1).max(200), valorCentavos: z.number().int().positive() })),
 });
 
+const MSG_NAO_PENDENTE = 'Só dá para descartar um cupom que está para confirmar.';
 const MSG_FALHA = 'Não foi possível ler a foto: preencha à mão.';
 const MSG_SEM_VALOR = 'Não consegui ler o valor. Preencha à mão.';
 const MSG_DESLIGADA = 'Leitura automática desligada: preencha à mão.';
@@ -111,6 +112,7 @@ export async function registrarCupom(
   let aviso: string | null = null;
   let leitura: LeituraCupom | null = null;
   let tokens = 0;
+  let respondeu = false;
   let erroLeitura: string | null = null;
 
   if (!d.leitor) {
@@ -120,12 +122,14 @@ export async function registrarCupom(
   } else {
     try {
       const r = await d.leitor(d.foto, modelo);
+      // A chamada voltou: foi cobrada, mesmo que a saída seja inválida.
+      respondeu = true;
+      tokens = Number.isFinite(r.tokens) ? Math.max(0, Math.trunc(r.tokens)) : 0;
       const v = esquemaLeituraCupom.safeParse(r.leitura);
       if (!v.success) {
         erroLeitura = MSG_FALHA;
       } else {
         leitura = v.data;
-        tokens = Math.max(0, Math.trunc(r.tokens));
         if (leitura.valorTotalCentavos === null) erroLeitura = MSG_SEM_VALOR;
       }
     } catch {
@@ -133,7 +137,7 @@ export async function registrarCupom(
     }
   }
 
-  const lido = leitura !== null;
+  const lido = respondeu;
   try {
     const id = await executarComo(db, a.usuarioId, async (tx) => {
       const [novo] = await tx
@@ -311,9 +315,14 @@ export async function descartarCupom(db: Db, a: Acesso, cupomId: string): Promis
   exigir(a, 'financeiro', 'editar');
   const [l] = await db.select().from(cupom).where(eq(cupom.id, cupomId));
   if (!l) throw new Error('Cupom não encontrado.');
-  if (l.situacao !== 'para_confirmar') throw new Error('Só dá para descartar um cupom que está para confirmar.');
+  if (l.situacao !== 'para_confirmar') throw new Error(MSG_NAO_PENDENTE);
   await executarComo(db, a.usuarioId, async (tx) => {
-    await tx.update(cupom).set({ situacao: 'descartado', hashOriginal: null, chaveOffline: null }).where(eq(cupom.id, cupomId));
+    const r = await tx
+      .update(cupom)
+      .set({ situacao: 'descartado', hashOriginal: null, chaveOffline: null })
+      .where(and(eq(cupom.id, cupomId), eq(cupom.situacao, 'para_confirmar')))
+      .returning({ id: cupom.id });
+    if (!r.length) throw new Error(MSG_NAO_PENDENTE);
   });
   return { caminho: l.caminho };
 }

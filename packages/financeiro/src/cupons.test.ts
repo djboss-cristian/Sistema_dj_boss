@@ -116,15 +116,31 @@ describe('cupons', () => {
   it('limite do mês', async () => {
     const antes = (await usoDoMes(c.db, c.dono, HOJE)).leituras;
     await salvarConfiguracao(c.db, c.dono, 'cupom_limite_mensal', antes + 1);
-    const leitor = leitorFalso();
-    await registrarCupom(c.db, c.dono, { ...envio(), leitor });
-    const r = await registrarCupom(c.db, c.dono, { ...envio(), leitor });
-    expect(leitor).toHaveBeenCalledTimes(1);
-    expect(r).toMatchObject({ lido: false, aviso: 'Limite de leituras do mês atingido: preencha à mão.' });
-    const uso = await usoDoMes(c.db, c.dono, HOJE);
-    expect(uso).toMatchObject({ leituras: antes + 1, limite: antes + 1 });
-    expect(uso.tokens).toBeGreaterThan(0);
-    await salvarConfiguracao(c.db, c.dono, 'cupom_limite_mensal', 300);
+    try {
+      const leitor = leitorFalso();
+      await registrarCupom(c.db, c.dono, { ...envio(), leitor });
+      const r = await registrarCupom(c.db, c.dono, { ...envio(), leitor });
+      expect(leitor).toHaveBeenCalledTimes(1);
+      expect(r).toMatchObject({ lido: false, aviso: 'Limite de leituras do mês atingido: preencha à mão.' });
+      const uso = await usoDoMes(c.db, c.dono, HOJE);
+      expect(uso).toMatchObject({ leituras: antes + 1, limite: antes + 1 });
+      expect(uso.tokens).toBeGreaterThan(0);
+    } finally {
+      await salvarConfiguracao(c.db, c.dono, 'cupom_limite_mensal', 300);
+    }
+  });
+
+  it('saída inválida da IA conta no limite; erro sem resposta não conta', async () => {
+    const antes = await usoDoMes(c.db, c.dono, HOJE);
+    await registrarCupom(c.db, c.dono, { ...envio(), leitor: leitorFalso(leitura({ finalCartao: '12' })) });
+    const meio = await usoDoMes(c.db, c.dono, HOJE);
+    expect(meio.leituras).toBe(antes.leituras + 1);
+    expect(meio.tokens).toBe(antes.tokens + 900);
+    const falha = vi.fn<LeitorCupom>(async () => {
+      throw new Error('fora do ar');
+    });
+    await registrarCupom(c.db, c.dono, { ...envio(), leitor: falha });
+    expect((await usoDoMes(c.db, c.dono, HOJE)).leituras).toBe(meio.leituras);
   });
 
   it('sugestão separa itens por categoria e acha o cartão', async () => {
@@ -196,7 +212,7 @@ describe('cupons', () => {
 
   it('sugere o show do dia (a até 2 dias) só quando há exatamente um', async () => {
     const { evento } = await import('@djboss/db/schema');
-    const [e] = await c.db
+    await c.db
       .insert(evento)
       .values({ nome: 'Show Exemplo', data: '2027-03-11', cidade: 'Cidade Exemplo', status: 'cinza', motivoCancelamento: 'x', criadoPor: c.dono.usuarioId })
       .returning();
@@ -209,6 +225,5 @@ describe('cupons', () => {
     expect((await sugestaoDoCupom(c.db, c.dono, r.cupomId)).eventoSugeridoId).toBe(e2!.id);
     const r2 = await registrarCupom(c.db, c.dono, { ...envio(), leitor: leitorFalso(leitura({ data: '2027-03-20' })) });
     expect((await sugestaoDoCupom(c.db, c.dono, r2.cupomId)).eventoSugeridoId).toBeNull();
-    void e;
   });
 });
