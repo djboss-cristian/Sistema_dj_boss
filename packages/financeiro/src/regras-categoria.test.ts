@@ -16,6 +16,10 @@ import {
   sugerirCategoria,
   termoSugerido,
   criarRegraDoMovimento,
+  escolherRegra,
+  removerCategoria,
+  criarCategoria,
+  MSG_REGRA_REPETIDA,
 } from './index';
 import { montarCenario } from './teste-apoio';
 
@@ -138,5 +142,45 @@ describe('termoSugerido', () => {
     expect(termo).not.toBe('');
     expect(normalizarTexto('PAG*POSTO IPIRANGA 123')).toContain(termo);
     expect(termoSugerido('123 456')).toBe('');
+  });
+});
+
+describe('validade da categoria da regra no uso', () => {
+  it('regra de despesa não vale para crédito (receita)', async () => {
+    await criarRegra(c.db, c.financeiro, { escopo: 'pj', texto: 'tipo teste', categoriaId: logistica });
+    expect(await regraQueServe(c.db, 'pj', 'Tipo Teste 1', 'despesa')).not.toBeNull();
+    expect(await regraQueServe(c.db, 'pj', 'Tipo Teste 1', 'receita')).toBeNull();
+    await importarTransacoes(c.db, c.financeiro, {
+      provedor: 'csv',
+      escopo: 'pj',
+      contaId: c.contaPj,
+      transacoes: [{ idExterno: 'regra-cred', data: '2026-12-07', descricao: 'TIPO TESTE CREDITO', valorCentavos: 9000 }],
+    });
+    const t = (await listarTransacoes(c.db, c.financeiro, { escopo: 'pj', classe: 'pendente' })).find((x) => x.descricao === 'TIPO TESTE CREDITO')!;
+    expect(t.regra).toBeNull();
+    await expect(lancarTransacao(c.db, c.financeiro, t.id, {})).rejects.toBeInstanceOf(PedidoInvalido);
+  });
+
+  it('regra para categoria inativa é ignorada', async () => {
+    const nova = await criarCategoria(c.db, c.financeiro, { escopo: 'pj', tipo: 'despesa', nome: 'Temporária regra' } as never);
+    const id = typeof nova === 'string' ? nova : (nova as { id: string }).id;
+    await criarRegra(c.db, c.financeiro, { escopo: 'pj', texto: 'temporaria xyz', categoriaId: id });
+    expect(await regraQueServe(c.db, 'pj', 'compra temporaria xyz', 'despesa')).not.toBeNull();
+    await removerCategoria(c.db, c.financeiro, id);
+    expect(await regraQueServe(c.db, 'pj', 'compra temporaria xyz', 'despesa')).toBeNull();
+  });
+
+  it('escolherRegra é pura: vence o texto mais longo', () => {
+    const base = { categoriaId: 'c', subcategoriaId: null, tipo: 'despesa' as const, criadoEm: new Date(0) };
+    const r = escolherRegra(
+      [
+        { ...base, id: 'a', texto: 'posto' },
+        { ...base, id: 'b', texto: 'posto ipiranga' },
+      ],
+      'Posto Ipiranga 1',
+      'despesa',
+    );
+    expect(r?.regraId).toBe('b');
+    expect(MSG_REGRA_REPETIDA).toBe('Já existe uma regra para esse texto.');
   });
 });

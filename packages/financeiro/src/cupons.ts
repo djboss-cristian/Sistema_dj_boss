@@ -254,7 +254,7 @@ async function montarSugestao(db: Db, a: Acesso, l: LinhaCupom, enviadoPorNome: 
         grupos[0]!.categoriaId = s?.categoriaId ?? null;
       } else if (lei.estabelecimento) {
         // Sem itens, só as regras do usuário ("Sempre usar esta categoria") escolhem pelo estabelecimento.
-        const r = await regraQueServe(db, 'pj', lei.estabelecimento);
+        const r = await regraQueServe(db, 'pj', lei.estabelecimento, 'despesa');
         grupos[0]!.categoriaId = r?.categoriaId ?? null;
       }
     } else {

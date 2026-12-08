@@ -139,6 +139,21 @@ export default async function PaginaBancos() {
                   />
                 )}
                 <Campo rotulo="Descrição (opcional)" nome="descricao" defaultValue={t.descricao} maxLength={200} />
+                {termoSugerido(t.descricao) && (
+                  <div className="grid min-w-0 gap-2 rounded-xl border border-borda p-3">
+                    <label className="flex min-w-0 items-start gap-2">
+                      <input type="checkbox" name="sempreUsar" className="mt-1 size-5 shrink-0" />
+                      <span className="min-w-0 break-words font-semibold">Sempre usar esta categoria</span>
+                    </label>
+                    <Campo
+                      rotulo="Quando a descrição tiver o texto"
+                      nome="textoRegra"
+                      defaultValue={termoSugerido(t.descricao)}
+                      maxLength={100}
+                      ajuda="Só vale se a caixa acima estiver marcada. Sem diferença de maiúsculas e acentos."
+                    />
+                  </div>
+                )}
               </Formulario>
             </details>
             <Formulario acao={ignorarAcao} rotulo="Ignorar" variante="secundario" className="contents">

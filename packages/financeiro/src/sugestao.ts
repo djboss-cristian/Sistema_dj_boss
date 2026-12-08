@@ -91,12 +91,6 @@ async function resolverNome(db: Db, nome: string, tipo: Tipo, escopo: Escopo): P
   return cat ? { categoriaId: cat.categoriaId, subcategoriaId: null } : null;
 }
 
-/** A categoria da regra ainda existe, está ativa e é do tipo pedido (receita/despesa). */
-async function resolverIds(db: Db, categoriaId: string, tipo: Tipo): Promise<boolean> {
-  const [c] = await db.select({ id: categoria.id }).from(categoria).where(and(eq(categoria.id, categoriaId), eq(categoria.ativo, true), eq(categoria.tipo, tipo)));
-  return !!c;
-}
-
 /** Palavras da descrição (e pares seguidos, para "sem parar") que estão no dicionário, na ordem em que aparecem. */
 function nomesDoDicionario(palavras: string[]): string[] {
   const achados: string[] = [];
@@ -126,11 +120,8 @@ export async function sugerirCategoria(
 ): Promise<SugestaoCategoria | null> {
   exigir(acesso, 'financeiro', 'ver');
   // Uma regra criada pela própria pessoa ("Sempre usar esta categoria") vale mais que o histórico e o dicionário.
-  const regra = await regraQueServe(db, escopo, descricao);
-  if (regra) {
-    const ok = await resolverIds(db, regra.categoriaId, tipo);
-    if (ok) return { categoriaId: regra.categoriaId, subcategoriaId: regra.subcategoriaId, motivo: 'regra' };
-  }
+  const regra = await regraQueServe(db, escopo, descricao, tipo);
+  if (regra) return { categoriaId: regra.categoriaId, subcategoriaId: regra.subcategoriaId, motivo: 'regra' };
   const palavras = normalizarDescricao(descricao);
   const primeira = palavras[0];
   if (!primeira) return null;

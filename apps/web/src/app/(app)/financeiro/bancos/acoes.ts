@@ -15,6 +15,8 @@ import {
   lancarTransacao,
   lerExtratoCsv,
   lerOfx,
+  MSG_REGRA_REPETIDA,
+  PedidoInvalido,
   ligarComprasAoCartao,
   listarConexoes,
   naoEhNenhumDestes,
@@ -225,14 +227,27 @@ export async function lancarTransacaoAcao(_: Resultado, f: FormData): Promise<Re
     if (!categoriaId) throw new Error('Escolha a categoria.');
     // A subcategoria da regra só vale se a pessoa manteve a categoria da regra.
     const subcategoriaId = categoriaId === texto(f, 'regraCategoriaId') ? vazio(texto(f, 'regraSubcategoriaId')) : null;
-    await lancarTransacao(db(), await obterAcesso(), texto(f, 'id'), {
+    const acesso = await obterAcesso();
+    const id = texto(f, 'id');
+    await lancarTransacao(db(), acesso, id, {
       categoriaId,
       subcategoriaId,
       cartaoId: vazio(texto(f, 'cartaoId')),
       descricao: texto(f, 'descricao'),
     });
     revalidar();
-    return 'Lançado.';
+    if (texto(f, 'sempreUsar') !== 'on') return 'Lançado.';
+    // O lançamento já foi feito: um problema na regra não o desfaz, só é avisado.
+    try {
+      await criarRegraDoMovimento(db(), acesso, id, texto(f, 'textoRegra'));
+      revalidar();
+      return 'Lançado. Regra criada: os próximos movimentos com esse texto já vêm com esta categoria.';
+    } catch (e) {
+      if (e instanceof PedidoInvalido && e.message === MSG_REGRA_REPETIDA) return 'Lançado. Já existia uma regra para esse texto.';
+      if (e instanceof PedidoInvalido) return `Lançado, mas a regra não foi criada: ${e.message}`;
+      console.error(e);
+      return 'Lançado, mas não foi possível criar a regra.';
+    }
   });
 }
 

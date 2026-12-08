@@ -15,7 +15,8 @@ import { escopoDoTipoCaixa, tiposDoEscopo, type Escopo } from './escopo';
 import { criarLancamento } from './lancamentos';
 import { somarDias } from './regras';
 import { juntarTransacoesSozinho } from './juncao';
-import { regraQueServe } from './regras-categoria';
+import { escolherRegra, regraQueServe, regrasAtivas } from './regras-categoria';
+import { PedidoInvalido } from './lote';
 
 export type Provedor = 'pluggy' | 'sicredi_pj' | 'inter_pj' | 'ofx' | 'csv';
 export type ClasseTransacao = 'pendente' | 'compra_cartao' | 'pagamento_fatura' | 'conciliada' | 'ignorada';
@@ -169,10 +170,12 @@ export async function listarTransacoes(
     .orderBy(desc(transacaoBancaria.data), asc(transacaoBancaria.descricao))
     .limit(500);
 
+  // As regras vêm numa consulta só e são conferidas na memória (sem uma consulta por linha).
+  const regras = await regrasAtivas(db, o.escopo);
   const r: TransacaoParaConferir[] = [];
   for (const { t, cartaoApelido } of linhas) {
     const sugestao = t.classe === 'pendente' ? await procurarCorrespondente(db, t) : null;
-    const regra = t.classe === 'pendente' || t.classe === 'compra_cartao' ? await regraQueServe(db, t.escopo, t.descricao) : null;
+    const regra = t.classe === 'pendente' || t.classe === 'compra_cartao' ? escolherRegra(regras, t.descricao, tipoDoMovimento(t)) : null;
     r.push({
       id: t.id,
       provedor: t.provedor,
@@ -196,6 +199,11 @@ export async function listarTransacoes(
 }
 
 type Transacao = typeof transacaoBancaria.$inferSelect;
+
+/** Compra no cartão e saída são despesa; entrada é receita. */
+function tipoDoMovimento(t: Transacao, cartaoId: string | null = t.cartaoId): 'receita' | 'despesa' {
+  return cartaoId || t.valorCentavos < 0 ? 'despesa' : 'receita';
+}
 
 /** Lançamento já lançado à mão que corresponde ao movimento (para não duplicar). */
 async function procurarCorrespondente(db: Db, t: Transacao) {
@@ -284,8 +292,8 @@ export async function lancarTransacao(
   let categoriaId = o.categoriaId;
   let subcategoriaId = o.subcategoriaId ?? null;
   if (!categoriaId) {
-    const regra = await regraQueServe(db, t.escopo, t.descricao);
-    if (!regra) throw new Error('Escolha a categoria.');
+    const regra = await regraQueServe(db, t.escopo, t.descricao, tipoDoMovimento(t, o.cartaoId ?? t.cartaoId));
+    if (!regra) throw new PedidoInvalido('Escolha a categoria.');
     categoriaId = regra.categoriaId;
     subcategoriaId = regra.subcategoriaId;
   }

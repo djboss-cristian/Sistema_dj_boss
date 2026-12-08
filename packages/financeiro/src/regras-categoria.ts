@@ -11,7 +11,7 @@ import type { Escopo } from './escopo';
 import { PedidoInvalido } from './lote';
 import { normalizarDescricao } from './sugestao';
 
-const MSG_REPETIDA = 'Já existe uma regra para esse texto.';
+export const MSG_REGRA_REPETIDA = 'Já existe uma regra para esse texto.';
 
 /** Minúsculas, sem acento e com espaços simples. */
 export function normalizarTexto(s: string): string {
@@ -32,20 +32,52 @@ export function termoSugerido(descricao: string): string {
   return palavras.find((p) => !PALAVRAS_VAZIAS.has(p)) ?? palavras[0] ?? '';
 }
 
-/** A regra que serve para a descrição (a de texto mais longo; empate: a mais antiga), ou nenhuma. Sem checagem de acesso: quem chama já a fez. */
-export async function regraQueServe(
-  db: Db,
-  escopo: Escopo,
+export interface RegraAtiva {
+  id: string;
+  texto: string;
+  categoriaId: string;
+  subcategoriaId: string | null;
+  tipo: 'receita' | 'despesa';
+  criadoEm: Date;
+}
+
+/** As regras do caixa cuja categoria ainda está ativa e é do mesmo caixa (a subcategoria inativa é descartada). Uma consulta só. */
+export async function regrasAtivas(db: Db, escopo: Escopo): Promise<RegraAtiva[]> {
+  const linhas = await db
+    .select({
+      id: regraCategoria.id,
+      texto: regraCategoria.texto,
+      categoriaId: regraCategoria.categoriaId,
+      subcategoriaId: regraCategoria.subcategoriaId,
+      subAtiva: subcategoria.ativo,
+      tipo: categoria.tipo,
+      criadoEm: regraCategoria.criadoEm,
+    })
+    .from(regraCategoria)
+    .innerJoin(categoria, eq(categoria.id, regraCategoria.categoriaId))
+    .leftJoin(subcategoria, eq(subcategoria.id, regraCategoria.subcategoriaId))
+    .where(and(eq(regraCategoria.escopo, escopo), isNull(regraCategoria.apagadoEm), eq(categoria.ativo, true), eq(categoria.escopo, escopo)));
+  return linhas.map((l) => ({
+    id: l.id,
+    texto: l.texto,
+    categoriaId: l.categoriaId,
+    subcategoriaId: l.subcategoriaId && l.subAtiva ? l.subcategoriaId : null,
+    tipo: l.tipo,
+    criadoEm: l.criadoEm,
+  }));
+}
+
+/** Pura: a regra de texto mais longo que a descrição contém (empate: a mais antiga). `tipo` limita a receita ou despesa. */
+export function escolherRegra(
+  regras: RegraAtiva[],
   descricao: string,
-): Promise<{ categoriaId: string; subcategoriaId: string | null; regraId: string } | null> {
+  tipo?: 'receita' | 'despesa',
+): { categoriaId: string; subcategoriaId: string | null; regraId: string } | null {
   const alvo = normalizarTexto(descricao);
   if (!alvo) return null;
-  const regras = await db
-    .select()
-    .from(regraCategoria)
-    .where(and(eq(regraCategoria.escopo, escopo), isNull(regraCategoria.apagadoEm)));
-  let melhor: { r: (typeof regras)[number]; texto: string } | null = null;
+  let melhor: { r: RegraAtiva; texto: string } | null = null;
   for (const r of regras) {
+    if (tipo && r.tipo !== tipo) continue;
     const texto = normalizarTexto(r.texto);
     if (!texto || !alvo.includes(texto)) continue;
     if (!melhor || texto.length > melhor.texto.length || (texto.length === melhor.texto.length && r.criadoEm < melhor.r.criadoEm)) {
@@ -53,6 +85,19 @@ export async function regraQueServe(
     }
   }
   return melhor ? { categoriaId: melhor.r.categoriaId, subcategoriaId: melhor.r.subcategoriaId, regraId: melhor.r.id } : null;
+}
+
+/**
+ * A regra que serve para a descrição, ou nenhuma. Só vale se a categoria ainda está ativa, é do mesmo caixa
+ * e (com `tipo`) do mesmo tipo do movimento. Sem checagem de acesso: quem chama já a fez.
+ */
+export async function regraQueServe(
+  db: Db,
+  escopo: Escopo,
+  descricao: string,
+  tipo?: 'receita' | 'despesa',
+): Promise<{ categoriaId: string; subcategoriaId: string | null; regraId: string } | null> {
+  return escolherRegra(await regrasAtivas(db, escopo), descricao, tipo);
 }
 
 function eViolacaoDeUnico(e: unknown): boolean {
@@ -85,7 +130,7 @@ export async function criarRegra(
     .select({ texto: regraCategoria.texto })
     .from(regraCategoria)
     .where(and(eq(regraCategoria.escopo, d.escopo), isNull(regraCategoria.apagadoEm)));
-  if (existentes.some((e) => normalizarTexto(e.texto) === normal)) throw new PedidoInvalido(MSG_REPETIDA);
+  if (existentes.some((e) => normalizarTexto(e.texto) === normal)) throw new PedidoInvalido(MSG_REGRA_REPETIDA);
 
   try {
     return await executarComo(db, a.usuarioId, async (tx) => {
@@ -96,7 +141,7 @@ export async function criarRegra(
       return r!.id;
     });
   } catch (e) {
-    if (eViolacaoDeUnico(e)) throw new PedidoInvalido(MSG_REPETIDA);
+    if (eViolacaoDeUnico(e)) throw new PedidoInvalido(MSG_REGRA_REPETIDA);
     throw e;
   }
 }
