@@ -4,6 +4,8 @@ import { tem } from '@djboss/core';
 import {
   hojeEmSaoPaulo,
   listarCaixas,
+  listarCategorias,
+  listarCentrosCusto,
   listarLancamentos,
   parametrosDoPeriodo,
   periodoDaUrl,
@@ -16,6 +18,7 @@ import { db } from '@/lib/db';
 import { escopoAtual } from '@/lib/escopo';
 import { dataBR } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
+import { EdicaoEmLote } from './edicao-em-lote';
 import { FiltroPeriodo, NOMES_TIPO, nomeDoPeriodo, SeloStatus, Valor } from '../componentes';
 
 export const metadata: Metadata = { title: 'Lançamentos' };
@@ -57,7 +60,12 @@ export default async function PaginaLancamentos({ searchParams }: { searchParams
     busca: busca || undefined,
     hoje,
   };
-  const [lista, todosCaixas] = await Promise.all([listarLancamentos(db(), acesso, filtros), listarCaixas(db(), acesso)]);
+  const [lista, todosCaixas, categorias, centros] = await Promise.all([
+    listarLancamentos(db(), acesso, filtros),
+    listarCaixas(db(), acesso),
+    podeEditar ? listarCategorias(db(), acesso) : [],
+    podeEditar ? listarCentrosCusto(db(), acesso) : [],
+  ]);
   const caixas = todosCaixas.filter((c) => tiposDoEscopo(escopo).includes(c.tipo));
   const outros = Object.fromEntries(
     Object.entries({ caixa: caixaId, tipo, status, busca, fatura: faturaId }).filter(([, v]) => v),
@@ -70,6 +78,19 @@ export default async function PaginaLancamentos({ searchParams }: { searchParams
   const despesas = lista
     .filter((l) => l.tipo === 'despesa' && l.status !== 'cancelado')
     .reduce((s, l) => s + (l.valorCentavos ?? 0), 0);
+
+  const ListaComEdicao = ({ children }: { children: React.ReactNode }) =>
+    podeEditar ? (
+      <EdicaoEmLote
+        hoje={hoje}
+        categorias={categorias.map((c) => ({ id: c.id, nome: c.nome, tipo: c.tipo as 'receita' | 'despesa', subcategorias: c.subcategorias }))}
+        centros={centros.map((c) => ({ id: c.id, nome: c.nome }))}
+      >
+        {children}
+      </EdicaoEmLote>
+    ) : (
+      <>{children}</>
+    );
 
   return (
     <>
@@ -145,6 +166,7 @@ export default async function PaginaLancamentos({ searchParams }: { searchParams
       {lista.length === 0 ? (
         <p className="painel text-texto-suave">Nenhum lançamento com esses filtros.</p>
       ) : (
+        <ListaComEdicao>
         <ul className="painel divide-y divide-borda overflow-hidden p-0">
           {lista.map((l) => {
             const sinal = l.tipo === 'receita' ? '+' : l.tipo === 'transferencia' ? undefined : '-';
@@ -156,7 +178,17 @@ export default async function PaginaLancamentos({ searchParams }: { searchParams
               l.parcelaTotal && `Parcela ${l.parcelaNumero}/${l.parcelaTotal}`,
             ].filter(Boolean);
             return (
-              <li key={l.id}>
+              <li key={l.id} className="flex items-stretch">
+                {podeEditar && (
+                  <label className="flex shrink-0 items-center px-3" title="Selecionar para editar vários">
+                    {(l.tipo === 'receita' || l.tipo === 'despesa') && !l.ajusteDeId ? (
+                      <input type="checkbox" name="ids" value={l.id} className="h-5 w-5" aria-label={`Selecionar ${l.descricao}`} />
+                    ) : (
+                      <span className="inline-block h-5 w-5" aria-hidden />
+                    )}
+                  </label>
+                )}
+                <div className="min-w-0 flex-1">
                 <Link
                   href={`/financeiro/lancamentos/${l.id}`}
                   className="grid gap-1 px-4 py-3 hover:bg-superficie-2 sm:grid-cols-[6rem_1fr_auto] sm:items-center sm:gap-4"
@@ -182,10 +214,12 @@ export default async function PaginaLancamentos({ searchParams }: { searchParams
                     </Link>
                   </p>
                 )}
+                </div>
               </li>
             );
           })}
         </ul>
+        </ListaComEdicao>
       )}
     </>
   );

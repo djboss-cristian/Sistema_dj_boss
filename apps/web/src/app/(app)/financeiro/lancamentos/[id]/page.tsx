@@ -9,7 +9,7 @@ import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
 import { dataBR, mesPorExtenso, valorParaCampo } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
-import { cancelarAcao, editarAcao, editarDatasAcao, informarValorAcao, marcarComoPagoAcao } from '../../acoes';
+import { cancelarAcao, duplicarAcao, editarAcao, editarDatasAcao, informarValorAcao, marcarComoPagoAcao } from '../../acoes';
 import { pagarComJurosAcao, registrarAjusteAcao } from '../../acoes-ajustes';
 import { NOMES_TIPO, NOMES_TIPO_DESPESA, SeloStatus, Valor } from '../../componentes';
 import { EnviarComprovante } from './enviar-comprovante';
@@ -21,12 +21,15 @@ export default async function PaginaLancamento({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ juros?: string }>;
+  searchParams: Promise<{ juros?: string; editar?: string }>;
 }) {
   const acesso = await exigirModulo('financeiro');
   const { id } = await params;
   // Vindo do botão "Pagar com juros" da lista: já abre o formulário.
-  const aberturaJuros = (await searchParams).juros === '1';
+  const busca = await searchParams;
+  const aberturaJuros = busca.juros === '1';
+  // Vindo do botão "Duplicar": já abre a edição da cópia.
+  const aberturaEdicao = busca.editar === '1';
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const hoje = hojeEmSaoPaulo();
   const l = await obterLancamento(db(), acesso, id, hoje).catch(() => notFound());
@@ -258,7 +261,7 @@ export default async function PaginaLancamento({
             )}
 
             {(l.tipo === 'receita' || l.tipo === 'despesa') && !l.ajusteDeId && (
-              <details className="painel">
+              <details className="painel" open={aberturaEdicao}>
                 <summary className="cursor-pointer text-lg font-bold">Corrigir dados</summary>
                 <Formulario acao={editarAcao} rotulo="Salvar alterações" limparAoSalvar={false} className="mt-3 grid gap-4">
                   <input type="hidden" name="id" value={l.id} />
@@ -313,6 +316,17 @@ export default async function PaginaLancamento({
         )}
         {podeEditar && (
           <aside className="grid content-start gap-4 lg:col-start-2">
+            {(l.tipo === 'receita' || l.tipo === 'despesa') && !l.ajusteDeId && (
+              <section className="painel min-w-0">
+                <h2 className="text-lg font-bold">Duplicar</h2>
+                <p className="ajuda mb-3 mt-1">
+                  Cria uma cópia prevista, com vencimento hoje, e abre a edição dela. A cópia não leva pagamento, comprovante, cupom nem reembolso.
+                </p>
+                <Formulario acao={duplicarAcao} rotulo="Duplicar" rotuloEnviando="Duplicando…" variante="secundario" limparAoSalvar={false} classeBotao="whitespace-normal">
+                  <input type="hidden" name="id" value={l.id} />
+                </Formulario>
+              </section>
+            )}
             <section className="painel">
               <h2 className="text-lg font-bold">Apagar lançamento</h2>
               <p className="ajuda mb-3 mt-1">

@@ -1,6 +1,7 @@
 'use server';
 import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import {
   atualizarValorRecorrente,
   cancelarLancamento,
@@ -14,6 +15,8 @@ import {
   definirOrcamento,
   desativarCartao,
   desativarConta,
+  duplicarLancamento,
+  editarEmLote,
   editarCartao,
   editarDatas,
   editarLancamento,
@@ -22,12 +25,16 @@ import {
   informarValor,
   lancarDebito,
   marcarComoPago,
+  obterLancamento,
   pagarFatura,
   paraCentavos,
   registrarAnexo,
   sugerirCategoria,
+  PedidoInvalido,
   type FormaPagamento,
+  type MudancaEmLote,
 } from '@djboss/financeiro';
+import { AcessoNegado } from '@djboss/core';
 import { db } from '@/lib/db';
 import { escopoAtual } from '@/lib/escopo';
 import { numero, rodar, texto, type Resultado } from '@/lib/acao';
@@ -397,5 +404,53 @@ export async function sugerirCategoriaAcao(
     return await sugerirCategoria(db(), await obterAcesso(), descricao, modo, await escopoAtual());
   } catch {
     return null;
+  }
+}
+
+/** Cria uma cópia prevista (vencimento hoje) e abre a edição dela. */
+export async function duplicarAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  const r = await rodar(async () => {
+    const novo = await duplicarLancamento(db(), await obterAcesso(), texto(f, 'id'));
+    revalidarFinanceiro();
+    return novo;
+  });
+  if (r.erro || !r.ok) return r;
+  redirect(`/financeiro/lancamentos/${r.ok}?editar=1`);
+}
+
+export type ResultadoLote = { erro?: string; ok?: string; pulados?: { id: string; descricao: string; motivo: string }[] };
+
+/** Muda categoria, centro de custo ou situação dos lançamentos marcados na lista. */
+export async function editarSelecionadosAcao(_: ResultadoLote, f: FormData): Promise<ResultadoLote> {
+  try {
+    const acesso = await obterAcesso();
+    const ids = f.getAll('ids').map(String);
+    const campo = texto(f, 'campo');
+    let m: MudancaEmLote;
+    if (campo === 'categoria') {
+      if (!texto(f, 'categoriaId')) return { erro: 'Escolha a categoria.' };
+      m = { campo: 'categoria', categoriaId: texto(f, 'categoriaId'), subcategoriaId: texto(f, 'subcategoriaId') || null };
+    } else if (campo === 'centroCusto') {
+      m = { campo: 'centroCusto', centroCustoId: texto(f, 'centroCustoId') || null };
+    } else if (campo === 'status' && texto(f, 'status') === 'pago') {
+      m = { campo: 'status', status: 'pago', dataPagamento: texto(f, 'dataPagamento') || hojeEmSaoPaulo() };
+    } else if (campo === 'status') {
+      m = { campo: 'status', status: 'previsto' };
+    } else {
+      return { erro: 'Escolha o que mudar.' };
+    }
+    const r = await editarEmLote(db(), acesso, ids, m);
+    revalidarFinanceiro();
+    const nomes = new Map<string, string>();
+    for (const p of r.pulados) nomes.set(p.id, (await obterLancamento(db(), acesso, p.id).catch(() => null))?.descricao ?? 'Lançamento');
+    const conta = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+    return {
+      ok: `${conta(r.alterados, 'alterado', 'alterados')}, ${conta(r.pulados.length, 'pulado', 'pulados')}.`,
+      pulados: r.pulados.map((p) => ({ id: p.id, descricao: nomes.get(p.id) ?? 'Lançamento', motivo: p.motivo })),
+    };
+  } catch (e) {
+    if (e instanceof AcessoNegado || e instanceof PedidoInvalido) return { erro: e.message };
+    console.error(e);
+    return { erro: 'Não foi possível concluir. Tente de novo.' };
   }
 }

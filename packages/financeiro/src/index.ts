@@ -28,3 +28,4 @@ export * from './explorar';
 export * from './cupons';
 export * from './reembolsos';
 export * from './adiantamentos';
+export * from './lote';
