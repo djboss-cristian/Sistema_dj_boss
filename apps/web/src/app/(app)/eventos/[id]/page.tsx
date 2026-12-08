@@ -138,10 +138,19 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
         titulo={e.rotulo}
         ajuda="Dados do show, equipe, deslocamentos e, para o financeiro, comissão, recebimento e margem."
         acao={
-          verFicha ? (
-            <Link href={`/producao/${id}`} className="botao-secundario w-full sm:w-auto">
-              Ficha de produção
-            </Link>
+          verFicha || e.financeiro ? (
+            <div className="flex flex-wrap gap-2">
+              {verFicha && (
+                <Link href={`/producao/${id}`} className="botao-secundario w-full sm:w-auto">
+                  Ficha de produção
+                </Link>
+              )}
+              {e.financeiro && (
+                <a href={`/eventos/${id}/recibo`} target="_blank" rel="noopener" className="botao-secundario w-full sm:w-auto">
+                  Recibo do cachê
+                </a>
+              )}
+            </div>
           ) : undefined
         }
       />
