@@ -62,30 +62,37 @@ const ICONES: Record<ItemMenu, React.ReactNode> = {
   assistente: <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z" />,
 };
 
+/** Atalho "Enviar cupom" (foto do cupom pelo celular), fora dos módulos: Financeiro ou Produção com edição. */
+const CUPOM = {
+  texto: 'Enviar cupom',
+  href: '/cupom',
+  icone: <path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21zM9 8h6M9 12h6M9 16h3" />,
+};
+
 /** Recebe só as abas que a pessoa pode ver (calculadas no servidor). */
-export function Menu({ itens }: { itens: ItemMenu[] }) {
+export function Menu({ itens, cupom = false }: { itens: ItemMenu[]; cupom?: boolean }) {
   const atual = usePathname();
   const ativo = (href: string) => (href === '/' ? atual === '/' : atual.startsWith(href));
+  const links = itens.map((i) => ({ chave: i as string, ...ROTULOS[i], icone: ICONES[i] }));
+  // Logo depois do Painel do dia: no celular, fica à mão.
+  if (cupom) links.splice(itens[0] === 'painel' ? 1 : 0, 0, { chave: 'cupom', ...CUPOM });
   return (
     <nav aria-label="Menu principal">
       <ul className="flex gap-1 overflow-x-auto px-3 py-2 lg:flex-col lg:overflow-visible lg:px-0 lg:py-0">
-        {itens.map((i) => {
-          const { texto, href } = ROTULOS[i];
-          return (
-            <li key={i} className="shrink-0">
-              <Link
-                href={href}
-                aria-current={ativo(href) ? 'page' : undefined}
-                className="flex min-h-11 items-center gap-2.5 rounded-full px-3.5 text-[0.95rem] font-semibold text-texto-suave hover:bg-superficie-2/80 hover:text-texto aria-[current=page]:bg-acento-suave aria-[current=page]:text-acento"
-              >
-                <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                  {ICONES[i]}
-                </svg>
-                {texto}
-              </Link>
-            </li>
-          );
-        })}
+        {links.map(({ chave, texto, href, icone }) => (
+          <li key={chave} className="shrink-0">
+            <Link
+              href={href}
+              aria-current={ativo(href) ? 'page' : undefined}
+              className="flex min-h-11 items-center gap-2.5 rounded-full px-3.5 text-[0.95rem] font-semibold text-texto-suave hover:bg-superficie-2/80 hover:text-texto aria-[current=page]:bg-acento-suave aria-[current=page]:text-acento"
+            >
+              <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                {icone}
+              </svg>
+              {texto}
+            </Link>
+          </li>
+        ))}
       </ul>
     </nav>
   );

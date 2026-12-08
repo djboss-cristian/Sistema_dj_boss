@@ -143,16 +143,25 @@ export default async function PaginaLancamento({
           )}
 
           <h2 className="mt-6 text-lg font-bold">Comprovantes</h2>
-          {l.anexos.length ? (
+          {l.anexos.length || (l.cupomId && l.cupomCaminho) ? (
             <ul className="mt-2 grid gap-1">
               {l.anexos.map((a) => (
                 <li key={a.id}>
                   <a href={`/financeiro/comprovante/${a.id}`} target="_blank" rel="noopener" className="font-semibold underline">
                     {a.nomeArquivo}
                   </a>{' '}
-                  <span className="text-sm text-texto-suave">({Math.ceil(a.tamanhoBytes / 1024)} KB)</span>
+                  {/* Foto de cupom anexada na confirmação não guarda o tamanho. */}
+                  {a.tamanhoBytes > 0 && <span className="text-sm text-texto-suave">({Math.ceil(a.tamanhoBytes / 1024)} KB)</span>}
                 </li>
               ))}
+              {/* Cupom juntado a um lançamento que já existia: a foto fica no cupom, não vira anexo. */}
+              {l.cupomId && l.cupomCaminho && (
+                <li>
+                  <a href={`/financeiro/cupons/${l.cupomId}/foto`} target="_blank" rel="noopener" className="font-semibold underline">
+                    Foto do cupom
+                  </a>
+                </li>
+              )}
             </ul>
           ) : (
             <p className="ajuda mt-1">Nenhum comprovante anexado.</p>

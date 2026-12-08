@@ -1,11 +1,11 @@
 // Service worker do DJ Boss.
 // Torna o app instalável, mostra uma tela offline sem conexão e guarda a tela de
-// "Novo lançamento" para lançar sem internet (a fila fica no aparelho e é enviada depois).
+// "Novo lançamento" e "Enviar cupom" para usar sem internet (a fila fica no aparelho e é enviada depois).
 // Valores e listas de lançamentos nunca são guardados em cache aqui.
-const VERSAO = 'djboss-v3';
+const VERSAO = 'djboss-v4';
 const PAGINAS = 'djboss-paginas'; // apagado ao sair da conta
 const ESTATICOS = ['/offline.html', '/icone.svg', '/icone-mascara.svg'];
-const PAGINAS_OFFLINE = ['/financeiro/novo'];
+const PAGINAS_OFFLINE = ['/financeiro/novo', '/cupom'];
 
 self.addEventListener('install', (evento) => {
   evento.waitUntil(caches.open(VERSAO).then((c) => c.addAll(ESTATICOS)).then(() => self.skipWaiting()));
@@ -20,7 +20,7 @@ self.addEventListener('activate', (evento) => {
   );
 });
 
-// Notificação push de vencimento (enviada por /api/avisos/enviar).
+// Notificação push: vencimentos (rotina /api/avisos/enviar) e cupom lido (abre /financeiro/cupons/<id> ao tocar).
 self.addEventListener('push', (evento) => {
   let dados = {};
   try {

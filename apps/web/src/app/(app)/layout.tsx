@@ -2,6 +2,7 @@ import { cookies, headers } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { destinoDaTelaInicial, itensDoMenu, lerMinhasPreferencias, nomesDoUsuario, tem } from '@djboss/core';
+import { podeEnviarCupom } from '@djboss/financeiro';
 import { AvisoDesfazer } from '@/components/aviso-desfazer';
 import { Menu } from '@/components/menu';
 import { ProvedorSaldos } from '@/components/saldos';
@@ -42,7 +43,7 @@ export default async function LayoutApp({ children }: { children: React.ReactNod
           </div>
         </div>
         <div className="lg:mt-4">
-          <Menu itens={itensDoMenu(acesso)} />
+          <Menu itens={itensDoMenu(acesso)} cupom={podeEnviarCupom(acesso)} />
         </div>
         <div className="hidden gap-2 lg:mt-6 lg:grid">
           <AlternarTema inicial={tema} />

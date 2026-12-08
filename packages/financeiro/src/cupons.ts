@@ -3,13 +3,14 @@ import { z } from 'zod';
 import { vivo, type Db } from '@djboss/db';
 import { caixa, cartao, categoria, conta, cupom, evento, juncao, lancamento, usuario } from '@djboss/db/schema';
 import { AcessoNegado, executarComo, exigir, tem, type Acesso } from '@djboss/core';
+import type { Aviso } from './avisos';
 import { lerConfiguracao } from './configuracao';
 import { caixasDoEscopo } from './escopo';
 import type { EstadoAnterior } from './juncao';
 import { conferirCategoria, conferirShowOuCentro } from './conferir';
 import { criarLancamento, registrarAnexo, type FormaPagamento } from './lancamentos';
 import { temRateio } from './rateio';
-import { hojeEmSaoPaulo } from './regras';
+import { formatarReais, hojeEmSaoPaulo } from './regras';
 import { sugerirCategoria } from './sugestao';
 
 export interface ItemLido {
@@ -188,7 +189,10 @@ export interface SugestaoCupom {
   caminho: string;
   enviadoPorNome: string;
   criadoEm: string;
+  situacao: LinhaCupom['situacao'];
   erroLeitura: string | null;
+  /** Marcado depois de desfazer uma junção: só dá para lançar separado. */
+  naoJuntar: boolean;
   valorTotalCentavos: number | null;
   data: string | null;
   estabelecimento: string | null;
@@ -287,7 +291,9 @@ async function montarSugestao(db: Db, a: Acesso, l: LinhaCupom, enviadoPorNome: 
     caminho: l.caminho,
     enviadoPorNome,
     criadoEm: l.criadoEm.toISOString(),
+    situacao: l.situacao,
     erroLeitura: l.erroLeitura,
+    naoJuntar: l.naoJuntar,
     valorTotalCentavos: total,
     data: lei?.data ?? null,
     estabelecimento: lei?.estabelecimento ?? null,
@@ -312,6 +318,41 @@ export async function listarParaConfirmar(db: Db, a: Acesso): Promise<SugestaoCu
   const r: SugestaoCupom[] = [];
   for (const x of linhas) r.push(await montarSugestao(db, a, x.c, x.nome));
   return r;
+}
+
+/**
+ * Aviso push de cupom lido, para quem confirma: "Cupom de R$ 287,40 lido. Confirmar?".
+ * Só quem enviou o cupom (ou quem vê o Financeiro) monta o aviso. Sem leitura ou sem valor: null.
+ */
+export async function avisoDeCupomLido(db: Db, a: Acesso, cupomId: string): Promise<Aviso | null> {
+  if (!podeEnviarCupom(a) && !tem(a, 'financeiro', 'ver')) throw new AcessoNegado();
+  const [l] = await db.select().from(cupom).where(eq(cupom.id, cupomId));
+  if (!l) throw new Error('Cupom não encontrado.');
+  if (l.enviadoPor !== a.usuarioId && !tem(a, 'financeiro', 'ver')) throw new AcessoNegado();
+  if (l.situacao !== 'para_confirmar' || !l.lidoEm || !l.leitura) return null;
+  const lei = esquemaLeituraCupom.safeParse(l.leitura);
+  if (!lei.success || lei.data.valorTotalCentavos === null) return null;
+  return {
+    chave: `cupom:${l.id}`,
+    titulo: `Cupom de ${formatarReais(lei.data.valorTotalCentavos)} lido. Confirmar?`,
+    corpo: lei.data.estabelecimento ?? 'Estabelecimento não identificado.',
+    url: `/financeiro/cupons/${l.id}`,
+  };
+}
+
+/** Quantos cupons esperam o ok (para a aba "Para confirmar"). */
+export async function contarParaConfirmar(db: Db, a: Acesso): Promise<number> {
+  exigir(a, 'financeiro', 'editar');
+  const [r] = await db.select({ n: count() }).from(cupom).where(eq(cupom.situacao, 'para_confirmar'));
+  return Number(r?.n ?? 0);
+}
+
+/** Caminho da foto no armazenamento, para abrir com link temporário. Quem vê o Financeiro vê a foto. */
+export async function caminhoDoCupom(db: Db, a: Acesso, cupomId: string): Promise<string> {
+  exigir(a, 'financeiro', 'ver');
+  const [l] = await db.select({ caminho: cupom.caminho }).from(cupom).where(eq(cupom.id, cupomId));
+  if (!l) throw new Error('Cupom não encontrado.');
+  return l.caminho;
 }
 
 export async function sugestaoDoCupom(db: Db, a: Acesso, cupomId: string): Promise<SugestaoCupom> {

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { tem } from '@djboss/core';
-import { aplicarOrdem, atualizarCategoriasPadrao, ESCOPOS, garantirCategoriasDoEscopo, lerPreferencia, sincronizarRecorrentes } from '@djboss/financeiro';
+import { aplicarOrdem, atualizarCategoriasPadrao, contarParaConfirmar, ESCOPOS, garantirCategoriasDoEscopo, lerPreferencia, sincronizarRecorrentes } from '@djboss/financeiro';
 import { db } from '@/lib/db';
 import { escopoAtual } from '@/lib/escopo';
 import { exigirModulo } from '@/lib/sessao';
@@ -24,7 +24,12 @@ export default async function LayoutFinanceiro({ children }: { children: React.R
     await atualizarCategoriasPadrao(db(), acesso).catch((e) => console.error('Falha ao atualizar categorias padrão', e));
   }
   const ordem = aplicarOrdem(CHAVES_ABAS, await lerPreferencia<string[]>(db(), acesso.usuarioId, PREF_ABAS, []));
-  const abas = ordem.map((k) => ABAS_FINANCEIRO.find((a) => a.chave === k)!).map(({ href, texto }) => ({ href, texto }));
+  const podeEditar = tem(acesso, 'financeiro', 'editar');
+  const paraConfirmar = podeEditar ? await contarParaConfirmar(db(), acesso).catch(() => 0) : 0;
+  const abas = ordem
+    .map((k) => ABAS_FINANCEIRO.find((a) => a.chave === k)!)
+    .filter((a) => a.chave !== 'cupons' || podeEditar)
+    .map(({ chave, href, texto }) => ({ href, texto: chave === 'cupons' && paraConfirmar > 0 ? `${texto} (${paraConfirmar})` : texto }));
 
   return (
     <>

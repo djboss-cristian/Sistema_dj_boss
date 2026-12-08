@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@djboss/assistente": "*",
     "@djboss/core": "*",
     "@djboss/crm": "*",
     "@djboss/db": "*",

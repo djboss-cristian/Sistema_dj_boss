@@ -7,6 +7,7 @@ import {
   cartao,
   categoria,
   conta,
+  cupom,
   etiqueta,
   evento,
   fatura,
@@ -719,6 +720,8 @@ export interface LancamentoDetalhado extends LinhaLancamento {
   totalPagoCentavos: number | null;
   /** Está em recebimento de quarta ou conciliado com o extrato: a data de pagamento não muda aqui. */
   datasTravadas: boolean;
+  /** Foto do cupom ligado (cupomId), quando ela não está entre os anexos (ex.: cupom juntado a um lançamento que já existia). */
+  cupomCaminho: string | null;
 }
 
 export async function obterLancamento(db: Db, acesso: Acesso, id: string, hoje = hojeEmSaoPaulo()): Promise<LancamentoDetalhado> {
@@ -739,7 +742,12 @@ export async function obterLancamento(db: Db, acesso: Acesso, id: string, hoje =
     .orderBy(asc(lancamento.tipoAjuste));
   const totalPagoCentavos = l.valorCentavos == null ? null : ajustes.reduce((s, a) => s + (a.valorCentavos ?? 0), l.valorCentavos);
   const datasTravadas = l.repasseId != null || (await conciliadoComExtrato(db, id));
-  return { ...l, ...nomes!, divisao, etiquetas: etiquetas.map((e) => e.nome), anexos, ajustes, totalPagoCentavos, datasTravadas };
+  let cupomCaminho: string | null = null;
+  if (l.cupomId) {
+    const [cp] = await db.select({ caminho: cupom.caminho }).from(cupom).where(eq(cupom.id, l.cupomId));
+    if (cp && !anexos.some((a) => a.caminho === cp.caminho)) cupomCaminho = cp.caminho;
+  }
+  return { ...l, ...nomes!, divisao, etiquetas: etiquetas.map((e) => e.nome), anexos, ajustes, totalPagoCentavos, datasTravadas, cupomCaminho };
 }
 
 /** Lançamentos com os nomes de categoria, caixa e cartão, e o status que a tela mostra. */

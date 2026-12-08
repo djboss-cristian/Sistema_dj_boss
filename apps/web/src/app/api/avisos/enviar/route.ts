@@ -1,10 +1,9 @@
 import { NextResponse } from 'next/server';
 import { autorizacaoConfere } from '@/lib/segredo-cron';
-import webpush from 'web-push';
-import { agoraEmSaoPaulo, emSilencio, lerPreferenciaDeAvisos, tipoDoAviso } from '@djboss/core';
-import { desativarEndpoint, hojeEmSaoPaulo, inscricoesAtivas } from '@djboss/financeiro';
+import { hojeEmSaoPaulo } from '@djboss/financeiro';
 import { avisosParaEnviar } from '@djboss/relatorios';
 import { db } from '@/lib/db';
+import { enviarAvisosPush, vapidConfigurado } from '@/lib/push';
 
 /**
  * Envio agendado das notificações push (rodar 1 a 2 vezes por dia, ex.: 8h): vencimentos,
@@ -33,37 +32,13 @@ async function enviar(req: Request) {
     return NextResponse.json({ ok: false, erro: 'Rate limit: aguarde 1 minuto entre execuções.' }, { status: 429 });
   }
   cronRateLimit.set(segredo, agora);
-  const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env;
-  if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY || !VAPID_SUBJECT) {
+  if (!vapidConfigurado()) {
     return NextResponse.json({ ok: false, erro: 'Chaves VAPID não configuradas.' }, { status: 503 });
   }
-  webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
 
+  // Vencimentos (quem tem Financeiro), resumo da semana (segunda) e lembrete de acessos (dia 1º, administrador).
   const hoje = hojeEmSaoPaulo();
-  const inscricoes = await inscricoesAtivas(db());
-  const porUsuario = new Map<string, typeof inscricoes>();
-  for (const i of inscricoes) porUsuario.set(i.usuarioId, [...(porUsuario.get(i.usuarioId) ?? []), i]);
-
-  const horaAgora = agoraEmSaoPaulo();
-  let enviados = 0;
-  for (const [usuarioId, aparelhos] of porUsuario) {
-    const prefs = await lerPreferenciaDeAvisos(db(), usuarioId);
-    if (!prefs.canais.includes('push') || emSilencio(horaAgora, prefs.silencioDe, prefs.silencioAte)) continue;
-    // Vencimentos (quem tem Financeiro), resumo da semana (segunda) e lembrete de acessos (dia 1º, administrador).
-    for (const aviso of await avisosParaEnviar(db(), usuarioId, hoje)) {
-      if (!prefs.tipos.includes(tipoDoAviso(aviso.chave))) continue;
-      const carga = JSON.stringify({ titulo: aviso.titulo, corpo: aviso.corpo, url: aviso.url, tag: aviso.chave });
-      for (const a of aparelhos) {
-        try {
-          await webpush.sendNotification({ endpoint: a.endpoint, keys: { p256dh: a.p256dh, auth: a.auth } }, carga, { TTL: 60 * 60 * 12 });
-          enviados++;
-        } catch (e) {
-          const status = (e as { statusCode?: number }).statusCode;
-          if (status === 404 || status === 410) await desativarEndpoint(db(), a.endpoint);
-        }
-      }
-    }
-  }
+  const enviados = await enviarAvisosPush(db(), (usuarioId) => avisosParaEnviar(db(), usuarioId, hoje));
   return NextResponse.json({ ok: true, enviados });
 }
 

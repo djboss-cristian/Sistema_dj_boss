@@ -3,14 +3,18 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { AcessoNegado, carregarAcesso, criarUsuario } from '@djboss/core';
 import { anexo, cupom, juncao, lancamento, pessoa } from '@djboss/db/schema';
 import {
+  avisoDeCupomLido,
+  caminhoDoCupom,
   candidatosParaCupom,
   confirmarCupom,
+  contarParaConfirmar,
   criarCartao,
   criarLancamento,
   desfazerJuncao,
   descartarCupom,
   ErroLeitorCupom,
   listarParaConfirmar,
+  obterLancamento,
   registrarCupom,
   salvarConfiguracao,
   sugestaoDoCupom,
@@ -216,6 +220,40 @@ describe('cupons', () => {
     expect((await listarParaConfirmar(c.db, c.financeiro)).some((x) => x.cupomId === r.cupomId)).toBe(false);
   });
 
+  it('aviso de cupom lido: título com o valor, corpo com o estabelecimento e link para confirmar', async () => {
+    const id = await criarUsuario(c.db, c.dono, { nome: 'Prod Aviso', email: 'prod-aviso@exemplo.test', papel: 'producao' });
+    const prod = await carregarAcesso(c.db, id);
+    const r = await registrarCupom(c.db, prod, { ...envio(), leitor: leitorFalso(leitura({ valorTotalCentavos: 28740 })) });
+    expect(await avisoDeCupomLido(c.db, prod, r.cupomId)).toEqual({
+      chave: `cupom:${r.cupomId}`,
+      titulo: 'Cupom de R$ 287,40 lido. Confirmar?',
+      corpo: 'Posto Exemplo',
+      url: `/financeiro/cupons/${r.cupomId}`,
+    });
+    // Cupom de outra pessoa: produção não monta o aviso; vendedor nunca.
+    const outro = await registrarCupom(c.db, c.dono, { ...envio(), leitor: leitorFalso() });
+    await expect(avisoDeCupomLido(c.db, prod, outro.cupomId)).rejects.toThrow(AcessoNegado);
+    await expect(avisoDeCupomLido(c.db, c.vendedor, r.cupomId)).rejects.toThrow(AcessoNegado);
+    // Sem leitura ou sem valor: sem aviso.
+    const semLeitura = await registrarCupom(c.db, c.dono, { ...envio(), leitor: null });
+    expect(await avisoDeCupomLido(c.db, c.dono, semLeitura.cupomId)).toBeNull();
+    const semValor = await registrarCupom(c.db, c.dono, { ...envio(), leitor: leitorFalso(leitura({ valorTotalCentavos: null })) });
+    expect(await avisoDeCupomLido(c.db, c.dono, semValor.cupomId)).toBeNull();
+  });
+
+  it('contagem para a aba e caminho da foto respeitam o acesso', async () => {
+    const antes = await contarParaConfirmar(c.db, c.financeiro);
+    const d = envio();
+    const r = await registrarCupom(c.db, c.dono, { ...d, leitor: null });
+    expect(await contarParaConfirmar(c.db, c.financeiro)).toBe(antes + 1);
+    await expect(contarParaConfirmar(c.db, c.leitor)).rejects.toThrow(AcessoNegado);
+    expect(await caminhoDoCupom(c.db, c.leitor, r.cupomId)).toBe(d.caminho);
+    await expect(caminhoDoCupom(c.db, c.vendedor, r.cupomId)).rejects.toThrow(AcessoNegado);
+    expect(await sugestaoDoCupom(c.db, c.dono, r.cupomId)).toMatchObject({ naoJuntar: false, situacao: 'para_confirmar' });
+    await descartarCupom(c.db, c.dono, r.cupomId);
+    expect(await contarParaConfirmar(c.db, c.financeiro)).toBe(antes);
+  });
+
   it('descartar libera o hash', async () => {
     const leitor = leitorFalso();
     const d = envio();
@@ -347,6 +385,9 @@ describe('confirmar cupom', () => {
     const anexos = await c.db.select().from(anexo).where(eq(anexo.caminho, d.caminho));
     expect(anexos).toHaveLength(1);
     expect(anexos[0]!.lancamentoId).toBe(res.lancamentoIds[0]);
+    // O primeiro já tem a foto nos anexos; o segundo mostra a foto pelo cupom.
+    expect((await obterLancamento(c.db, c.financeiro, res.lancamentoIds[0]!)).cupomCaminho).toBeNull();
+    expect((await obterLancamento(c.db, c.financeiro, res.lancamentoIds[1]!)).cupomCaminho).toBe(d.caminho);
 
     const s = await situacao(r.cupomId);
     expect(s).toMatchObject({ situacao: 'confirmado', confirmadoPor: c.financeiro.usuarioId });
@@ -410,6 +451,12 @@ describe('confirmar cupom', () => {
       contaId: antes!.contaId,
     });
 
+    // Juntado: o lançamento que já existia não ganha anexo (R8), mas o detalhe mostra a foto do cupom.
+    const caminho = (await situacao(x.cupomId)).caminho;
+    const det = await obterLancamento(c.db, c.leitor, x.existenteId);
+    expect(det.anexos.some((a) => a.caminho === caminho)).toBe(false);
+    expect(det.cupomCaminho).toBe(caminho);
+
     const [j] = await c.db.select().from(juncao).where(eq(juncao.id, res.juncaoId!));
     expect(j).toMatchObject({ tipo: 'cupom', cupomId: x.cupomId, lancamentoIds: [x.existenteId], criadosIds: [novo.id], automatica: false, criadoPor: c.financeiro.usuarioId });
     expect((await situacao(x.cupomId)).situacao).toBe('confirmado');
@@ -433,6 +480,7 @@ describe('confirmar cupom', () => {
     await desfazerJuncao(c.db, c.financeiro, res.juncaoId!);
 
     expect(await situacao(x.cupomId)).toMatchObject({ situacao: 'para_confirmar', naoJuntar: true });
+    expect((await sugestaoDoCupom(c.db, c.financeiro, x.cupomId)).naoJuntar).toBe(true);
     const [original] = await c.db.select().from(lancamento).where(eq(lancamento.id, x.existenteId));
     expect(original).toMatchObject({ valorCentavos: 21500, categoriaId: c.cat('Administrativo'), cupomId: null });
     const ativos = await ativosDoCartao(x.cartaoId);
