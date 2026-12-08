@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AcessoNegado } from '@djboss/core';
 import { pessoa } from '@djboss/db/schema';
 import { montarCenario } from './teste-apoio';
-import { alertasDeOrcamento, criarLancamento, definirOrcamento, fluxoDeCaixa, resumoDoPainel } from './index';
+import { alertasDeOrcamento, criarLancamento, definirOrcamento, fluxoDeCaixa, resumoDoPainel, salvarConfiguracao, saudeDoCaixa } from './index';
 
 let c: Awaited<ReturnType<typeof montarCenario>>;
 beforeAll(async () => {
@@ -113,5 +113,21 @@ describe('painel', () => {
 
   it('sem permissão, nada', async () => {
     await expect(resumoDoPainel(c.db, c.vendedor, '2027-08-10')).rejects.toThrow(AcessoNegado);
+  });
+});
+
+describe('orçamento na saúde do caixa', () => {
+  it('usa o percentual configurado: 95% avisa "passou de 90%", 85% não avisa', async () => {
+    const hoje = '2028-03-15';
+    await salvarConfiguracao(c.db, c.dono, 'orcamento_alerta_bp', 9000, { hoje });
+    await definirOrcamento(c.db, c.financeiro, c.cat('Equipe'), 100000);
+    await definirOrcamento(c.db, c.financeiro, c.cat('Logística'), 100000);
+    await lancar({ categoriaId: c.cat('Equipe'), valorCentavos: 95000, vencimento: '2028-03-05' });
+    await lancar({ categoriaId: c.cat('Logística'), valorCentavos: 85000, vencimento: '2028-03-06' });
+    const r = await saudeDoCaixa(c.db, c.dono, 'pj', hoje);
+    const item = r.recomendacoes.find((x) => x.chave === 'orcamento-alerta');
+    expect(item?.texto).toBe('Equipe passou de 90% do mês');
+    expect(item?.texto).not.toContain('Logística');
+    await salvarConfiguracao(c.db, c.dono, 'orcamento_alerta_bp', 8000, { hoje });
   });
 });

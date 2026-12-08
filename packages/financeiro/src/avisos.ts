@@ -7,7 +7,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '@djboss/db';
 import { avisoEnviado, inscricaoPush } from '@djboss/db/schema';
 import { executarComo, exigir, type Acesso } from '@djboss/core';
-import { lerConfiguracao } from './configuracao';
+import { alertaOrcamentoBp } from './configuracao';
 import { avisosDeConsentimento } from './conexoes';
 import { nomeDoEscopo, type Escopo } from './escopo';
 import { listarCartoes } from './cadastros';
@@ -87,7 +87,7 @@ export async function avisosDoDia(db: Db, acesso: Acesso, hoje: string): Promise
     });
   }
   // Orçamento: um aviso por categoria e mês, quando passa do percentual de alerta (sem ter estourado).
-  const alertaBp = Number((await lerConfiguracao(db, 'orcamento_alerta_bp')) ?? 8000);
+  const alertaBp = await alertaOrcamentoBp(db);
   const alertaPct = Math.floor(alertaBp / 100);
   const mes = mesDe(hoje);
   for (const o of await alertasDeOrcamento(db, acesso, mes, undefined, alertaBp)) {

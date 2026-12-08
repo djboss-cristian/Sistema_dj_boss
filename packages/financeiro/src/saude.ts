@@ -4,7 +4,7 @@
  */
 import type { Db } from '@djboss/db';
 import { exigir, type Acesso } from '@djboss/core';
-import { lerConfiguracao } from './configuracao';
+import { alertaOrcamentoBp } from './configuracao';
 import { dre } from './dre';
 import { caixasDoEscopo, type Escopo } from './escopo';
 import { mesDe, somarMeses } from './regras';
@@ -179,7 +179,7 @@ export async function saudeDoCaixa(db: Db, acesso: Acesso, escopo: Escopo, hoje:
   }
   const menor = [...projecao.entries()].sort((a, b) => a[1] - b[1])[0];
 
-  const alertaBp = Number((await lerConfiguracao(db, 'orcamento_alerta_bp')) ?? 8000);
+  const alertaBp = await alertaOrcamentoBp(db);
   const painel = await resumoDoPainel(db, acesso, hoje, escopo);
   const todosOrcamentos = await alertasDeOrcamento(db, acesso, mesDe(hoje), escopo, alertaBp);
   const dados: DadosSaude = {

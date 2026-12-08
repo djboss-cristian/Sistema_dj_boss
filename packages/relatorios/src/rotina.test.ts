@@ -74,9 +74,17 @@ describe('aviso de orçamento perto do limite', () => {
     expect(repetida.filter((a) => a.chave === chave)).toHaveLength(0);
     expect((await avisosParaEnviar(c.db, c.vendedor.usuarioId, hoje)).filter((a) => a.chave.startsWith('orcamento:'))).toHaveLength(0);
 
+    // Outra categoria, ainda não avisada, com os mesmos 85%: a configuração decide se o aviso sai.
+    await definirOrcamento(c.db, c.financeiro, c.cat('Equipe'), 100000);
+    await criarLancamento(c.db, c.financeiro, {
+      tipo: 'despesa', descricao: 'Equipe (exemplo)', categoriaId: c.cat('Equipe'), valorCentavos: 85000,
+      vencimento: '2032-06-03', caixaId: c.caixas.pj, formaPagamento: 'pix',
+    } as Parameters<typeof criarLancamento>[2]);
+    const chaveEquipe = `orcamento:${c.cat('Equipe')}:2032-06-01`;
     await salvarConfiguracao(c.db, c.dono, 'orcamento_alerta_bp', 9000, { hoje });
-    const com90 = await avisosParaEnviar(c.db, c.financeiro.usuarioId, hoje);
-    expect(com90.filter((a) => a.chave === chave)).toHaveLength(0);
+    expect((await avisosParaEnviar(c.db, c.financeiro.usuarioId, hoje)).filter((a) => a.chave === chaveEquipe)).toHaveLength(0);
+    await salvarConfiguracao(c.db, c.dono, 'orcamento_alerta_bp', 8000, { hoje });
+    expect((await avisosParaEnviar(c.db, c.financeiro.usuarioId, hoje)).filter((a) => a.chave === chaveEquipe)).toHaveLength(1);
     await expect(salvarConfiguracao(c.db, c.dono, 'orcamento_alerta_bp', 4000, { hoje })).rejects.toThrow(/50%/);
     await expect(salvarConfiguracao(c.db, c.dono, 'orcamento_alerta_bp', 9950, { hoje })).rejects.toThrow(/99%/);
     await salvarConfiguracao(c.db, c.dono, 'orcamento_alerta_bp', 8000, { hoje });

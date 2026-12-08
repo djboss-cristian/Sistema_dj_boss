@@ -584,3 +584,8 @@ export async function salvarConfiguracao(
       });
   });
 }
+
+/** Percentual (em pontos-base) a partir do qual o orçamento do mês avisa. Padrão 8000 (80%). */
+export async function alertaOrcamentoBp(db: Db): Promise<number> {
+  return Number((await lerConfiguracao(db, 'orcamento_alerta_bp')) ?? 8000);
+}

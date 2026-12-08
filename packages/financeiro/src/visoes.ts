@@ -1,3 +1,4 @@
+import { alertaOrcamentoBp } from './configuracao';
 import { eq, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '@djboss/db';
@@ -321,10 +322,11 @@ export async function alertasDeOrcamento(
   acesso: Acesso,
   mes: string,
   escopo?: Escopo,
-  alertaBp = 8000,
+  alertaBp?: number,
 ): Promise<AlertaOrcamento[]> {
   exigir(acesso, 'financeiro', 'ver');
   const m = mesDe(mes);
+  const limiteBp = alertaBp ?? (await alertaOrcamentoBp(db));
   const r = await linhas<{ categoria_id: string; nome: string; limite: string | number; gasto: string | number }>(
     db,
     sql`select o.categoria_id, c.nome, o.limite_mensal_centavos as limite,
@@ -346,7 +348,7 @@ export async function alertasDeOrcamento(
         gastoCentavos,
         percentual: Math.floor((gastoCentavos * 100) / limiteCentavos),
         atingido,
-        alerta: !atingido && gastoCentavos * 10000 >= limiteCentavos * alertaBp,
+        alerta: !atingido && gastoCentavos * 10000 >= limiteCentavos * limiteBp,
       };
     })
     .sort((a, b) => b.percentual - a.percentual || a.nome.localeCompare(b.nome));
