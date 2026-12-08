@@ -2,20 +2,25 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { auditoria, categoria } from '@djboss/db/schema';
+import { auditoria, categoria, lancamento } from '@djboss/db/schema';
 import { AcessoNegado } from '@djboss/core';
-import { CATEGORIA_AJUSTES, criarLancamento, dre } from '@djboss/financeiro';
+import { criarLancamento, dre, registrarAjuste, salvarConfiguracao } from '@djboss/financeiro';
+import { criarEvento } from '@djboss/eventos';
 import { montarCenario } from '../../eventos/src/teste-apoio';
 import { LINHAS_DRE_INVESTIDOR, baixarDreInvestidor, dreInvestidor, montarDreInvestidor, pdfDreInvestidor, planilhaDreInvestidor } from './dre-investidor';
 import { PedidoInvalido } from './gerador';
 
+let extra: { id: string };
 let c: Awaited<ReturnType<typeof montarCenario>>;
 const ATE = '2034-03-31';
 const pj = () => ({ caixaId: c.caixas.pj, formaPagamento: 'pix' as const, contaId: c.contaPj });
 
 beforeAll(async () => {
   c = await montarCenario();
-  const [ajustes] = await c.db.insert(categoria).values({ nome: CATEGORIA_AJUSTES, tipo: 'despesa', escopo: 'pj', ordem: 99 }).returning();
+  const novaCategoria = async (nome: string) => (await c.db.insert(categoria).values({ nome, tipo: 'despesa', escopo: 'pj' }).returning())[0]!;
+  const tarifas = await novaCategoria('Tarifas bancárias');
+  const imposto = await novaCategoria('Imposto sobre serviços');
+  extra = await novaCategoria('Taxa de maquininha');
   const rec = (descricao: string, valor: number, dia: string) =>
     criarLancamento(c.db, c.dono, { ...pj(), tipo: 'receita', descricao, categoriaId: c.cat('Shows'), valorCentavos: valor, vencimento: dia, pago: true, dataPagamento: dia });
   const desp = (descricao: string, cat: string | { id: string }, valor: number, dia: string) =>
@@ -26,7 +31,18 @@ beforeAll(async () => {
   await rec('Cachê antigo, fora dos 12 meses', 90_000, '2032-12-10');
   await desp('Aluguel do estúdio', 'Administrativo', 60_000, '2034-03-09');
   await desp('Aluguel de fevereiro do ano passado', 'Administrativo', 50_000, '2033-02-09');
-  await desp('Juros da fatura', ajustes!, 7_000, '2034-03-12');
+  await desp('Tarifa da conta', tarifas, 7_000, '2034-03-12');
+  await desp('ISS de março', imposto, 3_000, '2034-03-15');
+  // Comissão da agência: despesa ligada ao show, com origem "comissao".
+  const show = await criarEvento(c.db, c.dono, { nome: 'Baile Exemplo', data: '2034-03-20', cidade: 'Curitiba', uf: 'PR', status: 'amarelo', prazoReserva: '2034-03-10' });
+  await c.db.insert(lancamento).values({
+    tipo: 'despesa', tipoDespesa: 'por_evento', categoriaId: c.cat('Equipe'), descricao: 'Comissão do escritório: Baile Exemplo', valorCentavos: 20_000,
+    competencia: '2034-03-01', vencimento: '2034-03-20', status: 'pago', dataPagamento: '2034-03-20', caixaId: c.caixas.pj, formaPagamento: 'pix',
+    eventoId: show, origemEvento: 'comissao', criadoPor: c.dono.usuarioId,
+  });
+  // Juros de uma parcela paga atrasada (ajuste do tipo juros).
+  const [aluguel] = await c.db.select({ id: lancamento.id }).from(lancamento).where(eq(lancamento.descricao, 'Aluguel do estúdio'));
+  await registrarAjuste(c.db, c.dono, aluguel!.id, { tipo: 'juros', valorCentavos: 1_500, data: '2034-03-15' });
 });
 afterAll(() => c.fechar());
 
@@ -63,7 +79,9 @@ describe('dreInvestidor', () => {
     expect(r.meses[11]!.rotulo).toBe('mar/2034');
     expect(r.meses[11]!.receitaBruta).toBe(500_000);
     expect(r.meses[11]!.despesasOperacionais).toBe(60_000);
-    expect(r.meses[11]!.resultadoFinanceiro).toBe(7_000);
+    expect(r.meses[11]!.resultadoFinanceiro).toBe(7_000 + 1_500);
+    expect(r.meses[11]!.deducoes).toBe(20_000 + 3_000);
+    expect(r.meses[11]!.custos).toBe(0);
     expect(r.esteAno.receitaBruta).toBe(800_000);
     expect(r.anoPassado.receitaBruta).toBe(400_000);
     expect(r.anoPassado.despesasOperacionais).toBe(50_000);
@@ -75,7 +93,31 @@ describe('dreInvestidor', () => {
     const passado = await dre(c.db, c.dono, { escopo: 'pj', de: '2033-01-01', ate: '2033-03-01' });
     expect(r.esteAno.resultado).toBe(atual.resultadoCentavos);
     expect(r.anoPassado.resultado).toBe(passado.resultadoCentavos);
-    expect(r.esteAno.resultado).toBe(800_000 - 60_000 - 7_000);
+    expect(r.esteAno.resultado).toBe(800_000 - 23_000 - 60_000 - 8_500);
+  });
+
+  it('comissão da agência e imposto vão para deduções; tarifa e juros, para o resultado financeiro', async () => {
+    const m = (await dreInvestidor(c.db, c.dono, { escopo: 'pj', ate: ATE })).meses[11]!;
+    expect(m.deducoes).toBe(23_000);
+    expect(m.receitaLiquida).toBe(500_000 - 23_000);
+    expect(m.resultadoFinanceiro).toBe(8_500);
+    expect(m.despesasOperacionais).toBe(60_000);
+  });
+
+  it('categoria acrescentada em dre_categorias_financeiras passa para o resultado financeiro', async () => {
+    await c.db.insert(lancamento).values({
+      tipo: 'despesa', tipoDespesa: 'eventual', categoriaId: extra.id, descricao: 'Taxa da maquininha', valorCentavos: 4_000,
+      competencia: '2034-03-01', vencimento: '2034-03-18', status: 'pago', dataPagamento: '2034-03-18', caixaId: c.caixas.pj, formaPagamento: 'pix', criadoPor: c.dono.usuarioId,
+    });
+    const antes = await dreInvestidor(c.db, c.dono, { escopo: 'pj', ate: ATE });
+    expect(antes.meses[11]!.despesasOperacionais).toBe(64_000);
+    await salvarConfiguracao(c.db, c.dono, 'dre_categorias_financeiras', [{ nome: 'Tarifas bancárias' }, { nome: 'Taxa de maquininha' }]);
+    const depois = await dreInvestidor(c.db, c.dono, { escopo: 'pj', ate: ATE });
+    expect(depois.meses[11]!.despesasOperacionais).toBe(60_000);
+    expect(depois.meses[11]!.resultadoFinanceiro).toBe(12_500);
+    expect(depois.esteAno.resultado).toBe(antes.esteAno.resultado);
+    const atual = await dre(c.db, c.dono, { escopo: 'pj', de: '2034-01-01', ate: '2034-03-01' });
+    expect(depois.esteAno.resultado).toBe(atual.resultadoCentavos);
   });
 
   it('só quem vê relatórios financeiros; escopo e data inválidos são pedido inválido', async () => {
@@ -99,7 +141,7 @@ describe('arquivos', () => {
     expect((doze.getCell('B12').value as ExcelJS.CellFormulaValue).formula).toBe('B9-B11');
     // Receita bruta (valor puro) e resultado em cache batem com a conta.
     expect(doze.getCell('M2').value).toBe(5_000);
-    expect((doze.getCell('M12').value as ExcelJS.CellFormulaValue).result).toBe((500_000 - 60_000 - 7_000) / 100);
+    expect((doze.getCell('M12').value as ExcelJS.CellFormulaValue).result).toBe(r.meses[11]!.resultado / 100);
     const anos = wb.getWorksheet('Este ano × ano passado')!;
     expect((anos.getCell('B9').value as ExcelJS.CellFormulaValue).formula).toBe('B6-B8');
     expect(anos.getCell('B2').value).toBe(8_000);

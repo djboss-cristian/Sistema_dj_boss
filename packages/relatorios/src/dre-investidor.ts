@@ -2,18 +2,22 @@
  * DRE para investidor: os 12 meses até uma data e o comparativo "este ano × ano passado", em colunas.
  * Construído sobre o `dre` do Financeiro (a mesma classificação), então o resultado fecha com a DRE da tela.
  *
- * Mapeamento das linhas (o DRE atual só separa receita, custo e despesa):
- * - receita bruta = receitas; custos = custos dos shows; despesas operacionais = despesas, menos "Ajustes e juros";
- * - resultado financeiro = despesas da categoria "Ajustes e juros" (juros e ajustes de fatura);
- * - deduções = 0 (o sistema ainda não tem categoria de imposto sobre a receita).
+ * Mapeamento das linhas (cada lançamento cai em uma só, na ordem abaixo; as mesmas regras e filtros do `dre`):
+ * - receita bruta: receitas;
+ * - deduções: comissão da agência (origem "comissao") e categorias de despesa com "Imposto" no nome;
+ * - resultado financeiro: ajustes de juros e multa e as categorias da configuração `dre_categorias_financeiras`;
+ * - custos: despesas ligadas a um show (ou "por evento") que sobraram; despesas operacionais: as demais.
+ * Sem depreciação (EBITDA = resultado antes do financeiro).
  * Valores em centavos e margens em pontos-base.
  */
 import ExcelJS from 'exceljs';
+import { sql } from 'drizzle-orm';
 import type { Db } from '@djboss/db';
 import { auditoria } from '@djboss/db/schema';
 import { AcessoNegado, executarComo, podeVerRelatorioFinanceiro, type Acesso } from '@djboss/core';
-import { CATEGORIA_AJUSTES, dre, hojeEmSaoPaulo, mesDe, somarMeses, type Escopo } from '@djboss/financeiro';
+import { doEscopo, hojeEmSaoPaulo, lerConfiguracao, mesDe, somarMeses, type Escopo } from '@djboss/financeiro';
 import type { Tabela } from './arquivos';
+import { linhas } from './financeiro';
 import { PedidoInvalido, pdfDeTabelas, type ArquivoGerado } from './gerador';
 
 export type LinhaDreInvestidor = 'receita' | 'deducao' | 'custo' | 'despesa' | 'financeiro';
@@ -80,14 +84,32 @@ const dataValida = (v: unknown): v is string => {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 };
 
-async function coluna(db: Db, a: Acesso, escopo: Escopo, rotulo: string, de: string, ate: string): Promise<ColunaDreInvestidor> {
-  const d = await dre(db, a, { escopo, de, ate });
-  return montarDreInvestidor(rotulo, [
-    { linha: 'receita', total: d.receitasCentavos },
-    { linha: 'custo', total: d.custosCentavos },
-    ...d.despesas.map((l) => ({ linha: (l.nome === CATEGORIA_AJUSTES ? 'financeiro' : 'despesa') as LinhaDreInvestidor, total: l.totalCentavos })),
-  ]);
+type LinhaMes = { linha: LinhaDreInvestidor; mes: string; total: number };
+
+/** Uma consulta só, por mês e por linha, com os mesmos filtros do `dre` (competência, sem cancelado, apagado ou sem valor). */
+async function totaisPorMes(db: Db, escopo: Escopo, de: string, ate: string): Promise<LinhaMes[]> {
+  const cfg = (await lerConfiguracao(db, 'dre_categorias_financeiras')) as { nome?: string }[] | null;
+  const nomes = (cfg ?? []).map((x) => (x.nome ?? '').trim().toLowerCase()).filter(Boolean);
+  const financeiras = nomes.length ? sql`lower(c.nome) in (${sql.join(nomes.map((n) => sql`${n}`), sql`, `)})` : sql`false`;
+  const r = await linhas<{ linha: LinhaDreInvestidor; mes: string; total: string | number }>(
+    db,
+    sql`select
+          case when l.tipo = 'receita' then 'receita'
+               when l.origem_evento = 'comissao' or c.nome ilike '%imposto%' then 'deducao'
+               when l.tipo_ajuste in ('juros', 'multa') or ${financeiras} then 'financeiro'
+               when l.evento_id is not null or l.tipo_despesa = 'por_evento' then 'custo'
+               else 'despesa' end as linha,
+          l.competencia::text as mes, sum(l.valor_centavos) as total
+        from lancamento l join categoria c on c.id = l.categoria_id
+        where l.tipo in ('receita', 'despesa') and l.status <> 'cancelado' and l.apagado_em is null and l.valor_centavos is not null
+          and l.competencia >= ${de} and l.competencia <= ${ate} ${doEscopo(escopo, sql`l.caixa_id`)}
+        group by 1, l.competencia`,
+  );
+  return r.map((x) => ({ linha: x.linha, mes: x.mes, total: Number(x.total) }));
 }
+
+const coluna = (rotulo: string, dados: LinhaMes[], de: string, ate: string) =>
+  montarDreInvestidor(rotulo, dados.filter((x) => x.mes >= de && x.mes <= ate));
 
 export async function dreInvestidor(db: Db, a: Acesso, d: { escopo: Escopo; ate?: string }): Promise<ResultadoDreInvestidor> {
   if (!podeVerRelatorioFinanceiro(a)) throw new AcessoNegado();
@@ -95,16 +117,21 @@ export async function dreInvestidor(db: Db, a: Acesso, d: { escopo: Escopo; ate?
   const ate = d.ate ?? hojeEmSaoPaulo();
   if (!dataValida(ate)) throw new PedidoInvalido('Data inválida.');
   const ultimoMes = mesDe(ate);
-  const meses: ColunaDreInvestidor[] = [];
-  for (let i = 11; i >= 0; i--) {
-    const m = somarMeses(ultimoMes, -i);
-    meses.push(await coluna(db, a, d.escopo, rotuloDoMes(m), m, m));
-  }
   const ano = Number(ate.slice(0, 4));
   const ateAnoPassado = somarMeses(ultimoMes, -12);
-  const esteAno = await coluna(db, a, d.escopo, `Este ano (jan a ${rotuloDoMes(ultimoMes)})`, `${ano}-01-01`, ultimoMes);
-  const anoPassado = await coluna(db, a, d.escopo, `Ano passado (jan a ${rotuloDoMes(ateAnoPassado)})`, `${ano - 1}-01-01`, ateAnoPassado);
-  return { escopo: d.escopo, ate, meses, esteAno, anoPassado };
+  // Janeiro do ano passado é anterior ao primeiro dos 12 meses: uma consulta cobre tudo.
+  const dados = await totaisPorMes(db, d.escopo, `${ano - 1}-01-01`, ultimoMes);
+  const meses = Array.from({ length: 12 }, (_, i) => {
+    const m = somarMeses(ultimoMes, i - 11);
+    return coluna(rotuloDoMes(m), dados, m, m);
+  });
+  return {
+    escopo: d.escopo,
+    ate,
+    meses,
+    esteAno: coluna(`Este ano (jan a ${rotuloDoMes(ultimoMes)})`, dados, `${ano}-01-01`, ultimoMes),
+    anoPassado: coluna(`Ano passado (jan a ${rotuloDoMes(ateAnoPassado)})`, dados, `${ano - 1}-01-01`, ateAnoPassado),
+  };
 }
 
 // ---------------------------------------------------------------------------

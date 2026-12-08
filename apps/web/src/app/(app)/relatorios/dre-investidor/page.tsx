@@ -121,7 +121,7 @@ export default async function PaginaDreInvestidor({ searchParams }: { searchPara
           </button>
         </div>
         <p className="ajuda lg:col-span-2">
-          Resultado financeiro: juros e ajustes lançados nas parcelas. Deduções (impostos sobre a receita) ainda não têm categoria própria e aparecem zeradas. A planilha traz os subtotais como fórmulas.
+          Deduções: comissão da agência e impostos. Resultado financeiro: juros, multa e as categorias definidas na Configuração (DRE: categorias do resultado financeiro). A planilha traz os subtotais como fórmulas.
         </p>
       </form>
 
