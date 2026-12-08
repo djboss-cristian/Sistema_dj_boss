@@ -43,9 +43,14 @@ const TOLERANCIA_PB = 500;
 /** Data que conta para comparar com o banco: compra (cartão), pagamento (pago) ou vencimento (previsto). */
 const dataDoLancamento = sql`(case when ${lancamento.cartaoId} is not null then ${lancamento.dataCompra} when ${lancamento.status} = 'pago' then ${lancamento.dataPagamento} else ${lancamento.vencimento} end)`;
 
-/** Já ligado a um movimento do banco (direto ou como parte de um grupo juntado). */
-const semMovimentoLigado = sql`not exists (select 1 from ${transacaoBancaria} where ${transacaoBancaria.lancamentoId} = ${lancamento.id})
-  and not exists (select 1 from ${juncao} where ${juncao.desfeitaEm} is null and ${juncao.transacaoId} is not null and ${lancamento.id} = any(${juncao.lancamentoIds}))`;
+/**
+ * Ainda sem movimento do banco ligado: nem direto, nem como parte de um grupo juntado, nem como parte
+ * de um cupom juntado a um lançamento que o banco já ligou direto (criado a partir do movimento ou conciliado à mão).
+ */
+export const semMovimentoLigado = sql`not exists (select 1 from ${transacaoBancaria} where ${transacaoBancaria.lancamentoId} = ${lancamento.id})
+  and not exists (select 1 from ${juncao} where ${juncao.desfeitaEm} is null and ${juncao.transacaoId} is not null and ${lancamento.id} = any(${juncao.lancamentoIds}))
+  and not exists (select 1 from ${juncao} jc where jc.desfeita_em is null and jc.tipo = 'cupom' and ${lancamento.id} = any(jc.criados_ids)
+    and exists (select 1 from ${transacaoBancaria} where ${transacaoBancaria.lancamentoId} = any(jc.lancamento_ids)))`;
 
 export interface FiltroCandidatos {
   tipo: 'receita' | 'despesa';
@@ -236,6 +241,8 @@ export async function candidatosParaCupom(
 export interface EstadoAnterior {
   lancamentos: { id: string; campos: Record<string, unknown> }[];
   transacao: { classe: Transacao['classe']; lancamentoId: string | null } | null;
+  /** Cupom juntado com lançamento já ligado ao movimento: a junção do movimento que recebeu os lançamentos novos. */
+  juncaoDoMovimentoId?: string | null;
 }
 
 type ResultadoJuncao = { id: string } | { falha: 'lancamento_ausente' | 'lancamento_ligado' | 'movimento_ligado' };
@@ -427,6 +434,19 @@ export async function juntarTransacao(db: Db, a: Acesso, transacaoId: string, la
   if (t.lancamentoId || t.repasseId || t.adiantamentoId) throw new Error('Este movimento já foi juntado.');
   if (t.classe !== 'pendente') throw new Error('Este movimento não está pendente.');
   return executarComo(db, a.usuarioId, async (tx) => {
+    // Saída só junta com despesa, entrada com receita; e o lançamento tem que ser do mesmo caixa (PJ ou PF) do movimento.
+    const ls = await tx
+      .select({ tipo: lancamento.tipo, caixaId: lancamento.caixaId })
+      .from(lancamento)
+      .where(inArray(lancamento.id, lancamentoIds));
+    const tipo = t.valorCentavos < 0 ? 'despesa' : 'receita';
+    if (ls.some((l) => l.tipo !== tipo)) {
+      throw new Error(tipo === 'despesa' ? 'Este movimento é uma saída: escolha uma despesa.' : 'Este movimento é uma entrada: escolha uma receita.');
+    }
+    const caixas = new Set(await caixasDoEscopo(tx, t.escopo));
+    if (ls.some((l) => !caixas.has(l.caixaId))) {
+      throw new Error('Este lançamento é de outro caixa: escolha um do mesmo caixa do movimento (PJ ou PF).');
+    }
     const r = await aplicarJuncao(tx, t, lancamentoIds, { automatica: false, usuarioId: a.usuarioId });
     if ('id' in r) return r.id;
     throw new Error(
@@ -561,8 +581,54 @@ export async function desfazerJuncao(db: Db, a: Acesso, juncaoId: string): Promi
         .where(and(inArray(lancamento.id, j.criadosIds), vivo(lancamento)));
       for (const { id } of vivos) await apagar(tx, a, 'lancamento', id);
     }
+    if (estado.juncaoDoMovimentoId && j.criadosIds.length) {
+      await retirarDaJuncaoDoMovimento(tx, estado.juncaoDoMovimentoId, j.criadosIds);
+    }
     if (j.cupomId) {
       await tx.update(cupom).set({ situacao: 'para_confirmar', naoJuntar: true }).where(eq(cupom.id, j.cupomId));
     }
   });
+}
+
+/**
+ * Cupom juntado com um lançamento que uma junção já ligou ao movimento: os lançamentos novos entram
+ * nessa junção (não aparecem como pagos sem movimento nem juntam de novo) e herdam o estado anterior do
+ * original (desfazer a junção do movimento devolve os novos também). Devolve o id da junção ou null.
+ */
+export async function incluirNaJuncaoDoMovimento(tx: Db, lancamentoId: string, novos: string[]): Promise<string | null> {
+  if (!novos.length) return null;
+  const [j] = await tx
+    .select()
+    .from(juncao)
+    .where(and(isNull(juncao.desfeitaEm), sql`${juncao.transacaoId} is not null`, sql`${lancamentoId} = any(${juncao.lancamentoIds})`))
+    .orderBy(desc(juncao.criadoEm))
+    .limit(1)
+    .for('update');
+  if (!j) return null;
+  const estado = j.estadoAnterior as EstadoAnterior;
+  const doOriginal = estado.lancamentos?.find((l) => l.id === lancamentoId)?.campos ?? {};
+  const novoEstado: EstadoAnterior = {
+    ...estado,
+    lancamentos: [...(estado.lancamentos ?? []), ...novos.map((id) => ({ id, campos: { ...doOriginal } }))],
+  };
+  await tx
+    .update(juncao)
+    .set({ lancamentoIds: [...j.lancamentoIds, ...novos], estadoAnterior: novoEstado })
+    .where(eq(juncao.id, j.id));
+  return j.id;
+}
+
+/** Desfazer a junção do cupom: tira os lançamentos novos da junção do movimento (ela segue valendo para o original). */
+async function retirarDaJuncaoDoMovimento(tx: Db, juncaoId: string, ids: string[]): Promise<void> {
+  const [j] = await tx.select().from(juncao).where(eq(juncao.id, juncaoId)).for('update');
+  if (!j) return;
+  const fora = new Set(ids);
+  const estado = j.estadoAnterior as EstadoAnterior;
+  await tx
+    .update(juncao)
+    .set({
+      lancamentoIds: j.lancamentoIds.filter((id) => !fora.has(id)),
+      estadoAnterior: { ...estado, lancamentos: (estado.lancamentos ?? []).filter((l) => !fora.has(l.id)) },
+    })
+    .where(eq(juncao.id, j.id));
 }

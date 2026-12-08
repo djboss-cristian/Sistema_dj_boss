@@ -11,6 +11,7 @@ import { lancamento, repasse, transacaoBancaria } from '@djboss/db/schema';
 import { exigir, type Acesso } from '@djboss/core';
 import { caixasDoEscopo, type Escopo } from './escopo';
 import { listarTransacoes, type TransacaoParaConferir } from './importacao';
+import { semMovimentoLigado } from './juncao';
 
 export interface LancamentoSemMovimento {
   id: string;
@@ -62,7 +63,8 @@ export async function conciliacao(db: Db, acesso: Acesso, o: { escopo: Escopo; d
         isNull(lancamento.repasseId),
         sql`${lancamento.formaPagamento} is distinct from 'dinheiro'`,
         between(lancamento.dataPagamento, o.de, o.ate),
-        notExists(db.select({ x: sql`1` }).from(transacaoBancaria).where(eq(transacaoBancaria.lancamentoId, lancamento.id))),
+        // Ligado ao movimento direto, como parte de um grupo juntado ou de um cupom juntado: não entra.
+        semMovimentoLigado,
       ),
     )
     .orderBy(asc(lancamento.dataPagamento), asc(lancamento.descricao));

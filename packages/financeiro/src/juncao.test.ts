@@ -4,7 +4,8 @@ import { cupom, juncao, lancamento, transacaoBancaria } from '@djboss/db/schema'
 import { AcessoNegado } from '@djboss/core';
 import { montarCenario } from './teste-apoio';
 import { conciliacao } from './conciliacao';
-import { importarTransacoes } from './importacao';
+import { importarTransacoes, lancarTransacao } from './importacao';
+import { confirmarCupom } from './cupons';
 import { criarLancamento, editarLancamento } from './lancamentos';
 import { criarConta } from './cadastros';
 import {
@@ -200,6 +201,28 @@ describe('junção sem duplicidade', () => {
     expect(js).toHaveLength(1);
   });
 
+  it('juntar à mão confere o tipo (saída com despesa, entrada com receita) e o caixa do movimento', async () => {
+    const receita = await receitaPrevista(4200, '2028-02-03', 'Receita exemplo do tipo');
+    const saida = await movimento('2028-02-03', -4200);
+    await expect(juntarTransacao(c.db, c.financeiro, saida.id, [receita])).rejects.toThrow('Este movimento é uma saída: escolha uma despesa.');
+    const despesa = await despesaPaga(4300, '2028-02-03', 'Despesa exemplo do tipo');
+    const entrada = await movimento('2028-02-03', 4300);
+    await expect(juntarTransacao(c.db, c.financeiro, entrada.id, [despesa])).rejects.toThrow('Este movimento é uma entrada: escolha uma receita.');
+    const { ids } = await criarLancamento(c.db, c.financeiro, {
+      tipo: 'despesa',
+      descricao: 'Despesa exemplo do PF',
+      categoriaId: c.catPf('Moradia'),
+      valorCentavos: 4400,
+      vencimento: '2028-02-03',
+      caixaId: c.caixas.pf,
+      formaPagamento: 'pix',
+    });
+    const saidaPj = await movimento('2028-02-03', -4400);
+    await expect(juntarTransacao(c.db, c.financeiro, saidaPj.id, ids)).rejects.toThrow('Este lançamento é de outro caixa: escolha um do mesmo caixa do movimento (PJ ou PF).');
+    expect(await lerTransacao(saida.id)).toMatchObject({ classe: 'pendente', lancamentoId: null });
+    expect(await lerTransacao(saidaPj.id)).toMatchObject({ classe: 'pendente', lancamentoId: null });
+  });
+
   it('fatura depois de cupom com 3 categorias', async () => {
     const [cp] = await c.db
       .insert(cupom)
@@ -293,5 +316,104 @@ describe('junção sem duplicidade', () => {
     const cand = await candidatosParaCupom(c.db, { valorCentavos: 6100, data: '2028-01-10', cartaoId: null, contaId: c.contaPj });
     expect(cand.exatos.map((k) => k.lancamentoIds)).toEqual([[livre]]);
     expect(cand.parecidos).toEqual([]);
+  });
+});
+
+describe('grupos juntados na conciliação', () => {
+  const novoCupom = async (nome: string) =>
+    (await c.db.insert(cupom).values({ caminho: `cupons/${nome}.jpg`, enviadoPor: c.financeiro.usuarioId }).returning())[0]!.id;
+  const dividir = (data: string, juntarCom: string[]) => ({
+    data,
+    descricao: 'Loja exemplo',
+    caixaId: c.caixas.pj,
+    formaPagamento: 'pix' as const,
+    contaId: c.contaPj,
+    cartaoId: null,
+    eventoId: null,
+    centroCustoId: null,
+    pagoPorPessoaId: null,
+    grupos: [
+      { categoriaId: c.cat('Administrativo'), valorCentavos: 5000 },
+      { categoriaId: c.cat('Logística'), valorCentavos: 3000 },
+    ],
+    juntarCom,
+  });
+  const semMovimento = async (de: string, ate: string) =>
+    (await conciliacao(c.db, c.financeiro, { escopo: 'pj', de, ate })).lancamentosSemMovimento.map((l) => l.id);
+
+  it('grupo do cupom juntado com um movimento não aparece como pago sem movimento', async () => {
+    const [cp] = await c.db
+      .insert(cupom)
+      .values({ caminho: 'cupons/exemplo-grupo-conta.jpg', situacao: 'confirmado', enviadoPor: c.financeiro.usuarioId })
+      .returning();
+    const ids = [await despesaPaga(5000, '2028-03-02', 'Loja exemplo A'), await despesaPaga(3000, '2028-03-02', 'Loja exemplo B')];
+    await c.db.update(lancamento).set({ cupomId: cp!.id }).where(sql`${lancamento.id} in ${ids}`);
+    const t = await movimento('2028-03-02', -8000);
+    expect(await juntarTransacoesSozinho(c.db, [t.id])).toBe(1);
+    const fora = await semMovimento('2028-03-01', '2028-03-31');
+    for (const id of ids) expect(fora).not.toContain(id);
+  });
+
+  it('cupom juntado com lançamento já ligado ao movimento entra na junção do movimento; desfazer tira', async () => {
+    // Previsto que a junção passou a pago: os novos do cupom também voltam se a junção do movimento for desfeita.
+    const { ids } = await criarLancamento(c.db, c.financeiro, {
+      tipo: 'despesa',
+      descricao: 'Loja exemplo',
+      categoriaId: c.cat('Administrativo'),
+      valorCentavos: 8000,
+      vencimento: '2028-04-02',
+      caixaId: c.caixas.pj,
+      contaId: c.contaPj,
+      formaPagamento: 'pix',
+    });
+    const l = ids[0]!;
+    const t = await movimento('2028-04-02', -8000);
+    expect(await juntarTransacoesSozinho(c.db, [t.id])).toBe(1);
+    const [jm] = await c.db.select().from(juncao).where(eq(juncao.transacaoId, t.id));
+
+    const res = await confirmarCupom(c.db, c.financeiro, await novoCupom('exemplo-ja-ligado'), dividir('2028-04-02', [l]));
+    const novo = res.lancamentoIds[1]!;
+    expect((await lerLancamento(novo)).status).toBe('pago');
+    expect((await c.db.select().from(juncao).where(eq(juncao.id, jm!.id)))[0]!.lancamentoIds).toEqual([l, novo]);
+    expect(await semMovimento('2028-04-01', '2028-04-30')).not.toContain(novo);
+    // Outro movimento igual não junta com o novo do cupom.
+    const t2 = await movimento('2028-04-02', -3000);
+    expect((await candidatosParaTransacao(c.db, t2.id)).exatos.flatMap((k) => k.lancamentoIds)).not.toContain(novo);
+
+    await desfazerJuncao(c.db, c.financeiro, res.juncaoId!);
+    expect((await c.db.select().from(juncao).where(eq(juncao.id, jm!.id)))[0]!.lancamentoIds).toEqual([l]);
+    expect(await lerLancamento(l)).toMatchObject({ valorCentavos: 8000, status: 'pago' });
+  });
+
+  it('desfazer a junção do movimento devolve também os novos do cupom para previsto', async () => {
+    const { ids } = await criarLancamento(c.db, c.financeiro, {
+      tipo: 'despesa',
+      descricao: 'Loja exemplo',
+      categoriaId: c.cat('Administrativo'),
+      valorCentavos: 8000,
+      vencimento: '2028-05-02',
+      caixaId: c.caixas.pj,
+      contaId: c.contaPj,
+      formaPagamento: 'pix',
+    });
+    const t = await movimento('2028-05-02', -8000);
+    expect(await juntarTransacoesSozinho(c.db, [t.id])).toBe(1);
+    const [jm] = await c.db.select().from(juncao).where(eq(juncao.transacaoId, t.id));
+    const res = await confirmarCupom(c.db, c.financeiro, await novoCupom('exemplo-desfaz-movimento'), dividir('2028-05-02', [ids[0]!]));
+    await desfazerJuncao(c.db, c.financeiro, jm!.id);
+    expect(await lerLancamento(ids[0]!)).toMatchObject({ status: 'previsto', dataPagamento: null });
+    expect(await lerLancamento(res.lancamentoIds[1]!)).toMatchObject({ status: 'previsto', dataPagamento: null });
+  });
+
+  it('cupom juntado com lançamento criado do movimento: o novo do cupom também conta como ligado', async () => {
+    const t = await movimento('2028-06-02', -8000);
+    const l = await lancarTransacao(c.db, c.financeiro, t.id, { categoriaId: c.cat('Administrativo') });
+    const res = await confirmarCupom(c.db, c.financeiro, await novoCupom('exemplo-criado-do-movimento'), dividir('2028-06-02', [l]));
+    const novo = res.lancamentoIds[1]!;
+    expect(await semMovimento('2028-06-01', '2028-06-30')).not.toContain(novo);
+    const t2 = await movimento('2028-06-02', -3000);
+    expect((await candidatosParaTransacao(c.db, t2.id)).exatos.flatMap((k) => k.lancamentoIds)).not.toContain(novo);
+    await desfazerJuncao(c.db, c.financeiro, res.juncaoId!);
+    expect(await semMovimento('2028-06-01', '2028-06-30')).not.toContain(l);
   });
 });

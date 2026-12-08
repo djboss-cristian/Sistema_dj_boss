@@ -6,7 +6,7 @@ import { AcessoNegado, executarComo, exigir, tem, type Acesso } from '@djboss/co
 import type { Aviso } from './avisos';
 import { lerConfiguracao } from './configuracao';
 import { caixasDoEscopo } from './escopo';
-import type { EstadoAnterior } from './juncao';
+import { incluirNaJuncaoDoMovimento, type EstadoAnterior } from './juncao';
 import { conferirCategoria, conferirShowOuCentro } from './conferir';
 import { criarLancamento, registrarAnexo, type FormaPagamento } from './lancamentos';
 import { temRateio } from './rateio';
@@ -555,7 +555,8 @@ async function juntarComExistente(
     criados.push(novo!.id);
   }
 
-  const estado: EstadoAnterior = { lancamentos: [{ id: l.id, campos }], transacao: null };
+  const juncaoDoMovimentoId = await incluirNaJuncaoDoMovimento(tx, l.id, criados);
+  const estado: EstadoAnterior = { lancamentos: [{ id: l.id, campos }], transacao: null, juncaoDoMovimentoId };
   const [j] = await tx
     .insert(juncao)
     .values({
