@@ -13,6 +13,9 @@ import { FiltroPeriodo, nomeDoPeriodo, Valor } from '../componentes';
 
 export const metadata: Metadata = { title: 'Conciliação' };
 
+/** Botão com rótulo longo (descrição do lançamento): quebra linha no celular em vez de alargar a página. */
+const QUEBRA_LINHA = 'h-auto whitespace-normal break-words rounded-2xl py-2 text-left';
+
 export default async function PaginaConciliacao({ searchParams }: { searchParams: Promise<Record<string, string | string[]>> }) {
   const acesso = await exigirModulo('financeiro');
   const podeEditar = tem(acesso, 'financeiro', 'editar');
@@ -152,7 +155,8 @@ export default async function PaginaConciliacao({ searchParams }: { searchParams
                       acao={conciliarAcao}
                       rotulo={`É o lançamento "${t.sugestao.descricao}" (${dataBR(t.sugestao.vencimento)})`}
                       variante="secundario"
-                      className="mt-2 text-sm"
+                      className="mt-2 min-w-0 text-sm"
+                      classeBotao={QUEBRA_LINHA}
                     >
                       <input type="hidden" name="id" value={t.id} />
                       <input type="hidden" name="lancamentoId" value={t.sugestao.id} />
