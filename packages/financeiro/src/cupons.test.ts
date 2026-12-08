@@ -1,8 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { AcessoNegado, carregarAcesso, criarUsuario } from '@djboss/core';
-import { cupom } from '@djboss/db/schema';
+import { anexo, cupom, juncao, lancamento, pessoa } from '@djboss/db/schema';
 import {
+  candidatosParaCupom,
+  confirmarCupom,
+  criarCartao,
+  criarLancamento,
+  desfazerJuncao,
   descartarCupom,
   ErroLeitorCupom,
   listarParaConfirmar,
@@ -240,5 +245,202 @@ describe('cupons', () => {
     expect((await sugestaoDoCupom(c.db, c.dono, r.cupomId)).eventoSugeridoId).toBe(e2!.id);
     const r2 = await registrarCupom(c.db, c.dono, { ...envio(), leitor: leitorFalso(leitura({ data: '2027-03-20' })) });
     expect((await sugestaoDoCupom(c.db, c.dono, r2.cupomId)).eventoSugeridoId).toBeNull();
+  });
+});
+
+describe('confirmar cupom', () => {
+  const lancamentosDoCupom = (cupomId: string) =>
+    c.db
+      .select()
+      .from(lancamento)
+      .where(and(eq(lancamento.cupomId, cupomId), isNull(lancamento.apagadoEm)))
+      .orderBy(lancamento.criadoEm, lancamento.id);
+  const confirmacao = (extra: Record<string, unknown> = {}) => ({
+    data: '2026-12-09',
+    descricao: 'Posto Exemplo',
+    caixaId: c.caixas.pj,
+    formaPagamento: 'pix' as const,
+    contaId: c.contaPj as string | null,
+    cartaoId: null as string | null,
+    eventoId: null,
+    centroCustoId: null,
+    pagoPorPessoaId: null as string | null,
+    grupos: [
+      { categoriaId: c.cat('Logística'), valorCentavos: 3000 },
+      { categoriaId: c.cat('Administrativo'), valorCentavos: 2000 },
+    ],
+    juntarCom: null as string[] | null,
+    ...extra,
+  });
+
+  /** Cartão novo (só deste cenário), uma compra de 21500 já vinda da fatura e um cupom do mesmo valor. */
+  async function compraDaFaturaECupom(final: string) {
+    const cartaoId = await criarCartao(c.db, c.dono, {
+      caixaId: c.caixas.pj,
+      apelido: `Cartão exemplo ${final}`,
+      bandeira: 'Exemplo',
+      ultimosDigitos: final,
+      diaFechamento: 3,
+      diaVencimento: 10,
+    });
+    const { ids } = await criarLancamento(c.db, c.financeiro, {
+      tipo: 'despesa',
+      descricao: 'POSTO EXEMPLO',
+      categoriaId: c.cat('Administrativo'),
+      valorCentavos: 21500,
+      vencimento: '2027-05-10',
+      dataCompra: '2027-05-10',
+      caixaId: c.caixas.pj,
+      cartaoId,
+      formaPagamento: 'cartao_credito',
+    });
+    const r = await registrarCupom(c.db, c.dono, {
+      ...envio(),
+      leitor: leitorFalso(leitura({ valorTotalCentavos: 21500, data: '2027-05-10', formaPagamento: 'cartao_credito', finalCartao: final })),
+    });
+    const cand = await candidatosParaCupom(c.db, { valorCentavos: 21500, data: '2027-05-10', cartaoId, contaId: null, ignorarCupomId: r.cupomId });
+    expect(cand.exatos).toHaveLength(1);
+    return { cartaoId, existenteId: ids[0]!, cupomId: r.cupomId, juntarCom: cand.exatos[0]!.lancamentoIds };
+  }
+  const daCompra = (cartaoId: string, juntarCom: string[]) =>
+    confirmacao({
+      data: '2027-05-10',
+      formaPagamento: 'cartao_credito',
+      contaId: null,
+      cartaoId,
+      grupos: [
+        { categoriaId: c.cat('Logística'), valorCentavos: 20000 },
+        { categoriaId: c.cat('Administrativo'), valorCentavos: 1500 },
+      ],
+      juntarCom,
+    });
+  const ativosDoCartao = (cartaoId: string) =>
+    c.db
+      .select()
+      .from(lancamento)
+      .where(and(eq(lancamento.cartaoId, cartaoId), isNull(lancamento.apagadoEm), sql`${lancamento.status} <> 'cancelado'`));
+
+  it('confirma separado em 2 categorias', async () => {
+    const d = envio();
+    const r = await registrarCupom(c.db, c.dono, { ...d, leitor: leitorFalso() });
+    await expect(confirmarCupom(c.db, c.leitor, r.cupomId, confirmacao())).rejects.toThrow(AcessoNegado);
+    const res = await confirmarCupom(c.db, c.financeiro, r.cupomId, confirmacao());
+    expect(res.juncaoId).toBeNull();
+    expect(res.lancamentoIds).toHaveLength(2);
+
+    const ls = await lancamentosDoCupom(r.cupomId);
+    expect(ls.map((l) => l.id)).toEqual(res.lancamentoIds);
+    expect(ls.reduce((t, l) => t + l.valorCentavos!, 0)).toBe(5000);
+    expect(ls[0]).toMatchObject({
+      descricao: 'Posto Exemplo · Logística',
+      categoriaId: c.cat('Logística'),
+      status: 'pago',
+      dataPagamento: '2026-12-09',
+      vencimento: '2026-12-09',
+      contaId: c.contaPj,
+      tipo: 'despesa',
+    });
+    expect(ls[1]).toMatchObject({ descricao: 'Posto Exemplo · Administrativo', status: 'pago' });
+
+    const anexos = await c.db.select().from(anexo).where(eq(anexo.caminho, d.caminho));
+    expect(anexos).toHaveLength(1);
+    expect(anexos[0]!.lancamentoId).toBe(res.lancamentoIds[0]);
+
+    const s = await situacao(r.cupomId);
+    expect(s).toMatchObject({ situacao: 'confirmado', confirmadoPor: c.financeiro.usuarioId });
+    expect(s.confirmadoEm).not.toBeNull();
+    await expect(confirmarCupom(c.db, c.financeiro, r.cupomId, confirmacao())).rejects.toThrow('Este cupom não está para confirmar.');
+  });
+
+  it('um grupo só leva só a descrição; pago por outra pessoa fica previsto', async () => {
+    const [p] = await c.db.insert(pessoa).values({ nomeCompleto: 'Pessoa Exemplo Cupom', criadoPor: c.dono.usuarioId }).returning();
+    const r = await registrarCupom(c.db, c.dono, { ...envio(), leitor: leitorFalso() });
+    const res = await confirmarCupom(
+      c.db,
+      c.financeiro,
+      r.cupomId,
+      confirmacao({ formaPagamento: 'dinheiro', pagoPorPessoaId: p!.id, grupos: [{ categoriaId: c.cat('Logística'), valorCentavos: 5000 }] }),
+    );
+    const [l] = await lancamentosDoCupom(r.cupomId);
+    expect(res.lancamentoIds).toEqual([l!.id]);
+    expect(l).toMatchObject({ descricao: 'Posto Exemplo', status: 'previsto', dataPagamento: null, contaId: null, pagoPorPessoaId: p!.id });
+  });
+
+  it('cartão: compra lançada na fatura', async () => {
+    const r = await registrarCupom(c.db, c.dono, { ...envio(), leitor: leitorFalso() });
+    await confirmarCupom(
+      c.db,
+      c.financeiro,
+      r.cupomId,
+      confirmacao({ formaPagamento: 'cartao_credito', contaId: null, cartaoId: c.cartaoPj, data: '2026-12-15' }),
+    );
+    const ls = await lancamentosDoCupom(r.cupomId);
+    expect(ls).toHaveLength(2);
+    for (const l of ls) expect(l).toMatchObject({ cartaoId: c.cartaoPj, dataCompra: '2026-12-15', status: 'previsto' });
+    expect(ls[0]!.faturaId).not.toBeNull();
+  });
+
+  it('junta com lançamento da fatura e divide', async () => {
+    const x = await compraDaFaturaECupom('2222');
+    const [antes] = await c.db.select().from(lancamento).where(eq(lancamento.id, x.existenteId));
+    const res = await confirmarCupom(c.db, c.financeiro, x.cupomId, daCompra(x.cartaoId, x.juntarCom));
+    expect(res.juncaoId).not.toBeNull();
+    expect(res.lancamentoIds[0]).toBe(x.existenteId);
+    expect(res.lancamentoIds).toHaveLength(2);
+
+    const ativos = await ativosDoCartao(x.cartaoId);
+    expect(ativos).toHaveLength(2);
+    expect(ativos.reduce((t, l) => t + l.valorCentavos!, 0)).toBe(21500);
+
+    const [existente] = await c.db.select().from(lancamento).where(eq(lancamento.id, x.existenteId));
+    expect(existente).toMatchObject({ valorCentavos: 20000, categoriaId: c.cat('Logística'), cupomId: x.cupomId });
+    const novo = ativos.find((l) => l.id !== x.existenteId)!;
+    expect(novo).toMatchObject({
+      valorCentavos: 1500,
+      categoriaId: c.cat('Administrativo'),
+      cupomId: x.cupomId,
+      cartaoId: x.cartaoId,
+      faturaId: antes!.faturaId,
+      status: antes!.status,
+      dataCompra: antes!.dataCompra,
+      vencimento: antes!.vencimento,
+      competencia: antes!.competencia,
+      contaId: antes!.contaId,
+    });
+
+    const [j] = await c.db.select().from(juncao).where(eq(juncao.id, res.juncaoId!));
+    expect(j).toMatchObject({ tipo: 'cupom', cupomId: x.cupomId, lancamentoIds: [x.existenteId], criadosIds: [novo.id], automatica: false, criadoPor: c.financeiro.usuarioId });
+    expect((await situacao(x.cupomId)).situacao).toBe('confirmado');
+  });
+
+  it('soma que não fecha dá erro', async () => {
+    const x = await compraDaFaturaECupom('3333');
+    const c2 = daCompra(x.cartaoId, x.juntarCom);
+    c2.grupos[1]!.valorCentavos = 1000;
+    await expect(confirmarCupom(c.db, c.financeiro, x.cupomId, c2)).rejects.toThrow('A soma das categorias tem que fechar com o valor do lançamento.');
+    const ativos = await ativosDoCartao(x.cartaoId);
+    expect(ativos).toHaveLength(1);
+    expect(ativos[0]!.valorCentavos).toBe(21500);
+    expect((await situacao(x.cupomId)).situacao).toBe('para_confirmar');
+  });
+
+  it('desfazer a junção do cupom devolve para confirmar', async () => {
+    const x = await compraDaFaturaECupom('4444');
+    const res = await confirmarCupom(c.db, c.financeiro, x.cupomId, daCompra(x.cartaoId, x.juntarCom));
+    await desfazerJuncao(c.db, c.financeiro, res.juncaoId!);
+
+    expect(await situacao(x.cupomId)).toMatchObject({ situacao: 'para_confirmar', naoJuntar: true });
+    const [original] = await c.db.select().from(lancamento).where(eq(lancamento.id, x.existenteId));
+    expect(original).toMatchObject({ valorCentavos: 21500, categoriaId: c.cat('Administrativo'), cupomId: null });
+    const ativos = await ativosDoCartao(x.cartaoId);
+    expect(ativos.map((l) => l.id)).toEqual([x.existenteId]);
+
+    // "Não juntar": só dá para lançar separado.
+    await expect(confirmarCupom(c.db, c.financeiro, x.cupomId, daCompra(x.cartaoId, x.juntarCom))).rejects.toThrow(
+      'Este cupom foi marcado para não juntar: lance separado.',
+    );
+    const sep = await confirmarCupom(c.db, c.financeiro, x.cupomId, daCompra(x.cartaoId, null as unknown as string[]));
+    expect(sep.juncaoId).toBeNull();
+    expect(sep.lancamentoIds).toHaveLength(2);
   });
 });

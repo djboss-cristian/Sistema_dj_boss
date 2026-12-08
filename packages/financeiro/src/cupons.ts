@@ -1,11 +1,13 @@
-import { and, count, eq, gte, isNull, lt, ne, sql, sum } from 'drizzle-orm';
+import { and, asc, count, eq, gte, inArray, isNull, lt, ne, sql, sum } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '@djboss/db';
-import { cartao, conta, cupom, evento, usuario } from '@djboss/db/schema';
+import { vivo, type Db } from '@djboss/db';
+import { caixa, cartao, categoria, conta, cupom, evento, juncao, lancamento, usuario } from '@djboss/db/schema';
 import { AcessoNegado, executarComo, exigir, tem, type Acesso } from '@djboss/core';
 import { lerConfiguracao } from './configuracao';
 import { caixasDoEscopo } from './escopo';
-import type { FormaPagamento } from './lancamentos';
+import type { EstadoAnterior } from './juncao';
+import { conferirCategoria, conferirShowOuCentro, criarLancamento, registrarAnexo, type FormaPagamento } from './lancamentos';
+import { temRateio } from './rateio';
 import { hojeEmSaoPaulo } from './regras';
 import { sugerirCategoria } from './sugestao';
 
@@ -340,4 +342,220 @@ export async function descartarCupom(db: Db, a: Acesso, cupomId: string): Promis
     if (!r.length) throw new Error(MSG_NAO_PENDENTE);
   });
   return { caminho: l.caminho };
+}
+
+export interface ConfirmacaoCupom {
+  data: string;
+  descricao: string;
+  caixaId: string;
+  formaPagamento: FormaPagamento;
+  contaId: string | null;
+  cartaoId: string | null;
+  eventoId: string | null;
+  centroCustoId: string | null;
+  pagoPorPessoaId: string | null;
+  grupos: { categoriaId: string; valorCentavos: number }[];
+  /** lancamentoIds de um candidato; null = lançar separado. */
+  juntarCom: string[] | null;
+}
+
+const MSG_NAO_PARA_CONFIRMAR = 'Este cupom não está para confirmar.';
+const MSG_SOMA = 'A soma das categorias tem que fechar com o valor do lançamento.';
+const MSG_NAO_JUNTAR = 'Este cupom foi marcado para não juntar: lance separado.';
+
+function tipoDaFoto(caminho: string): string {
+  const ext = caminho.toLowerCase().split('.').pop();
+  return ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'heic' ? 'image/heic' : 'image/jpeg';
+}
+
+async function nomesDasCategorias(tx: Db, ids: string[]): Promise<Map<string, string>> {
+  const linhas = await tx.select({ id: categoria.id, nome: categoria.nome }).from(categoria).where(inArray(categoria.id, ids));
+  return new Map(linhas.map((l) => [l.id, l.nome]));
+}
+
+/** Um lançamento por grupo, ligados pelo cupom; a foto fica no primeiro. */
+async function lancarSeparado(tx: Db, a: Acesso, cp: LinhaCupom, c: ConfirmacaoCupom, descricao: string): Promise<string[]> {
+  const nomes = await nomesDasCategorias(tx, c.grupos.map((g) => g.categoriaId));
+  const ids: string[] = [];
+  for (const g of c.grupos) {
+    const r = await criarLancamento(
+      tx,
+      a,
+      {
+        tipo: 'despesa',
+        descricao: c.grupos.length > 1 ? `${descricao} · ${nomes.get(g.categoriaId) ?? ''}`.trim() : descricao,
+        categoriaId: g.categoriaId,
+        valorCentavos: g.valorCentavos,
+        vencimento: c.data,
+        // Cartão: compra com fatura. Pago por outra pessoa: previsto (a reembolsar). O resto: pago na data.
+        dataCompra: c.cartaoId ? c.data : undefined,
+        pago: !c.cartaoId && !c.pagoPorPessoaId,
+        dataPagamento: c.data,
+        caixaId: c.caixaId,
+        contaId: c.contaId,
+        cartaoId: c.cartaoId,
+        formaPagamento: c.formaPagamento,
+        eventoId: c.eventoId,
+        centroCustoId: c.centroCustoId,
+        pagoPorPessoaId: c.pagoPorPessoaId,
+      },
+      { cupomId: cp.id },
+    );
+    ids.push(...r.ids);
+  }
+  await registrarAnexo(tx, a, {
+    lancamentoId: ids[0]!,
+    caminho: cp.caminho,
+    nomeArquivo: cp.caminho.split('/').pop() || cp.caminho,
+    tipoMime: tipoDaFoto(cp.caminho),
+    tamanhoBytes: 0,
+  });
+  return ids;
+}
+
+/**
+ * Junta o cupom com o lançamento que já existe (vindo da fatura ou do banco) e o divide nas categorias,
+ * mantendo o total: o existente fica com o primeiro grupo; os demais viram lançamentos novos com a mesma
+ * conta, cartão, fatura, status e datas. Grava a junção com o estado anterior para desfazer.
+ */
+async function juntarComExistente(
+  tx: Db,
+  a: Acesso,
+  cp: LinhaCupom,
+  c: ConfirmacaoCupom,
+  descricao: string,
+  juntarCom: string[],
+): Promise<{ lancamentoIds: string[]; juncaoId: string }> {
+  const ls = await tx
+    .select()
+    .from(lancamento)
+    .where(and(inArray(lancamento.id, juntarCom), vivo(lancamento), ne(lancamento.status, 'cancelado')))
+    .orderBy(asc(lancamento.criadoEm), asc(lancamento.id))
+    .for('update');
+  if (ls.length !== juntarCom.length) throw new Error('Lançamento não encontrado.');
+  if (ls.length > 1) throw new Error('Escolha um lançamento só para juntar com o cupom.');
+  const l = ls[0]!;
+  if (l.tipo !== 'despesa') throw new Error('O cupom só junta com uma despesa.');
+  if (l.cupomId) throw new Error('Este lançamento já é de outro cupom.');
+  if (l.valorCentavos == null) throw new Error('Este lançamento ainda não tem valor.');
+  const soma = c.grupos.reduce((t, g) => t + g.valorCentavos, 0);
+  if (soma !== l.valorCentavos) throw new Error(MSG_SOMA);
+  if (await temRateio(tx, l.id)) throw new Error('Este lançamento está dividido entre shows ou centros de custo: desfaça a divisão antes de juntar.');
+
+  const [cx] = await tx.select({ tipo: caixa.tipo }).from(caixa).where(eq(caixa.id, l.caixaId));
+  for (const g of c.grupos) await conferirCategoria(tx, g.categoriaId, 'despesa', cx!.tipo);
+  const trocaDestino = Boolean(c.eventoId || c.centroCustoId);
+  if (trocaDestino) await conferirShowOuCentro(tx, c.eventoId, c.centroCustoId);
+  const destino = trocaDestino
+    ? { eventoId: c.eventoId, centroCustoId: c.centroCustoId }
+    : { eventoId: l.eventoId, centroCustoId: l.centroCustoId };
+
+  // Só os campos que a junção muda: o desfazer devolve estes e deixa as outras edições.
+  const [g1, ...demais] = c.grupos as [ConfirmacaoCupom['grupos'][number], ...ConfirmacaoCupom['grupos']];
+  const campos: Record<string, unknown> = {
+    categoriaId: l.categoriaId,
+    subcategoriaId: l.subcategoriaId,
+    valorCentavos: l.valorCentavos,
+    cupomId: l.cupomId,
+  };
+  if (trocaDestino) {
+    campos.eventoId = l.eventoId;
+    campos.centroCustoId = l.centroCustoId;
+  }
+  await tx
+    .update(lancamento)
+    .set({
+      categoriaId: g1.categoriaId,
+      subcategoriaId: g1.categoriaId === l.categoriaId ? l.subcategoriaId : null,
+      valorCentavos: g1.valorCentavos,
+      cupomId: cp.id,
+      ...(trocaDestino ? destino : {}),
+      atualizadoPor: a.usuarioId,
+      atualizadoEm: new Date(),
+    })
+    .where(eq(lancamento.id, l.id));
+
+  const nomes = await nomesDasCategorias(tx, demais.map((g) => g.categoriaId));
+  const criados: string[] = [];
+  for (const g of demais) {
+    const [novo] = await tx
+      .insert(lancamento)
+      .values({
+        tipo: 'despesa',
+        tipoDespesa: l.tipoDespesa ?? 'eventual',
+        categoriaId: g.categoriaId,
+        descricao: `${descricao} · ${nomes.get(g.categoriaId) ?? ''}`.trim(),
+        valorCentavos: g.valorCentavos,
+        competencia: l.competencia,
+        vencimento: l.vencimento,
+        status: l.status,
+        dataPagamento: l.dataPagamento,
+        caixaId: l.caixaId,
+        contaId: l.contaId,
+        cartaoId: l.cartaoId,
+        dataCompra: l.dataCompra,
+        faturaId: l.faturaId,
+        formaPagamento: l.formaPagamento,
+        antesDoControle: l.antesDoControle,
+        ...destino,
+        cupomId: cp.id,
+        criadoPor: a.usuarioId,
+      })
+      .returning({ id: lancamento.id });
+    criados.push(novo!.id);
+  }
+
+  const estado: EstadoAnterior = { lancamentos: [{ id: l.id, campos }], transacao: null };
+  const [j] = await tx
+    .insert(juncao)
+    .values({
+      tipo: 'cupom',
+      cupomId: cp.id,
+      lancamentoIds: [l.id],
+      criadosIds: criados,
+      estadoAnterior: estado,
+      automatica: false,
+      criadoPor: a.usuarioId,
+    })
+    .returning({ id: juncao.id });
+  return { lancamentoIds: [l.id, ...criados], juncaoId: j!.id };
+}
+
+/**
+ * Dá o ok no cupom: lança separado (um lançamento por categoria) ou junta com um lançamento que já existe,
+ * dividindo-o nas categorias. Tudo numa transação só; o cupom fica "confirmado".
+ */
+export async function confirmarCupom(
+  db: Db,
+  a: Acesso,
+  cupomId: string,
+  c: ConfirmacaoCupom,
+): Promise<{ lancamentoIds: string[]; juncaoId: string | null }> {
+  exigir(a, 'financeiro', 'editar');
+  const descricao = c.descricao.trim();
+  if (!descricao) throw new Error('Descreva o lançamento.');
+  if (!c.grupos.length) throw new Error('Informe ao menos uma categoria.');
+  if (c.grupos.some((g) => !Number.isInteger(g.valorCentavos) || g.valorCentavos <= 0)) {
+    throw new Error('Informe um valor maior que zero em cada categoria.');
+  }
+  const juntarCom = c.juntarCom?.length ? [...new Set(c.juntarCom)] : null;
+  if (juntarCom && c.pagoPorPessoaId) throw new Error('Ao juntar com um lançamento que já existe, não dá para marcar como pago por outra pessoa.');
+
+  return executarComo(db, a.usuarioId, async (tx) => {
+    // Trava o cupom: duas confirmações ao mesmo tempo não lançam duas vezes.
+    const [cp] = await tx.select().from(cupom).where(eq(cupom.id, cupomId)).for('update');
+    if (!cp) throw new Error('Cupom não encontrado.');
+    if (cp.situacao !== 'para_confirmar') throw new Error(MSG_NAO_PARA_CONFIRMAR);
+    if (juntarCom && cp.naoJuntar) throw new Error(MSG_NAO_JUNTAR);
+
+    const r = juntarCom
+      ? await juntarComExistente(tx, a, cp, c, descricao, juntarCom)
+      : { lancamentoIds: await lancarSeparado(tx, a, cp, c, descricao), juncaoId: null };
+
+    await tx
+      .update(cupom)
+      .set({ situacao: 'confirmado', confirmadoPor: a.usuarioId, confirmadoEm: new Date() })
+      .where(eq(cupom.id, cupomId));
+    return r;
+  });
 }

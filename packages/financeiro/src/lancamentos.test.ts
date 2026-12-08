@@ -391,3 +391,27 @@ describe('editar datas', () => {
     await expect(editarDatas(c.db, c.leitor, ids[0]!, { vencimento: '2026-12-20' })).rejects.toThrow(AcessoNegado);
   });
 });
+
+describe('pago por outra pessoa (reembolso)', () => {
+  it('fica previsto, sem conta e sem data de pagamento; receita e cartão são recusados', async () => {
+    const { pessoa } = await import('@djboss/db/schema');
+    const [p] = await c.db.insert(pessoa).values({ nomeCompleto: 'Pessoa Exemplo Reembolso', criadoPor: c.dono.usuarioId }).returning();
+    const { ids } = await criarLancamento(
+      c.db,
+      c.financeiro,
+      despesa({ pago: true, dataPagamento: '2026-12-10', contaId: c.contaPj, pagoPorPessoaId: p!.id }),
+    );
+    const l = await obterLancamento(c.db, c.financeiro, ids[0]!);
+    expect(l).toMatchObject({ status: 'previsto', dataPagamento: null, contaId: null, pagoPorPessoaId: p!.id });
+    await expect(
+      criarLancamento(c.db, c.financeiro, despesa({ tipo: 'receita', categoriaId: c.cat('Shows'), pagoPorPessoaId: p!.id })),
+    ).rejects.toThrow('Só despesa pode ser paga por outra pessoa.');
+    await expect(
+      criarLancamento(
+        c.db,
+        c.financeiro,
+        despesa({ cartaoId: c.cartaoPj, formaPagamento: 'cartao_credito', dataCompra: '2026-12-10', pagoPorPessoaId: p!.id }),
+      ),
+    ).rejects.toThrow('Compra no cartão não pode ser paga por outra pessoa.');
+  });
+});

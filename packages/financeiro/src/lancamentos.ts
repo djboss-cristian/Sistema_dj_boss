@@ -13,6 +13,7 @@ import {
   lancamento,
   lancamentoDivisao,
   lancamentoEtiqueta,
+  pessoa,
   subcategoria,
   transacaoBancaria,
 } from '@djboss/db/schema';
@@ -101,6 +102,8 @@ export const esquemaLancamento = z.object({
   etiquetas: z.array(z.string()).optional(),
   divisao: esquemaDivisao,
   chaveOffline: z.string().trim().min(8).max(100).optional(),
+  /** Reembolso: pessoa que pagou do próprio bolso. A despesa fica prevista (a reembolsar), sem conta. */
+  pagoPorPessoaId: uuidOpcional,
 });
 export type NovoLancamento = z.input<typeof esquemaLancamento>;
 
@@ -160,14 +163,34 @@ async function faturaDoMes(tx: Db, cartaoId: string, dados: ReturnType<typeof fa
   return f!;
 }
 
+/** A categoria precisa ser do tipo do lançamento e do mesmo lado (PJ ou PF) do caixa. */
+export async function conferirCategoria(tx: Db, categoriaId: string, tipo: 'receita' | 'despesa', tipoCaixa: (typeof caixa.$inferSelect)['tipo']) {
+  const [cat] = await tx.select().from(categoria).where(eq(categoria.id, categoriaId));
+  if (!cat || cat.tipo !== tipo) throw new Error('Escolha uma categoria de ' + (tipo === 'receita' ? 'receita.' : 'despesa.'));
+  if (cat.escopo !== escopoDoTipoCaixa(tipoCaixa)) throw new Error(ERRO_ESCOPO);
+  return cat;
+}
+
+/** Show ou centro de custo (um dos dois, nunca os dois), e que exista. */
+export async function conferirShowOuCentro(tx: Db, eventoId: string | null, centroCustoId: string | null) {
+  if (eventoId && centroCustoId) throw new Error('Escolha o show ou o centro de custo, não os dois.');
+  if (eventoId) {
+    const [ev] = await tx.select({ id: evento.id }).from(evento).where(and(eq(evento.id, eventoId), vivo(evento)));
+    if (!ev) throw new Error('Show não encontrado.');
+  }
+  if (centroCustoId) await conferirCentroCusto(tx, centroCustoId);
+}
+
 /**
  * Lança receita ou despesa (também compra no cartão, à vista ou parcelada).
  * Com chave offline, reenviar o mesmo lançamento devolve o que já existe, sem duplicar.
+ * `interno.cupomId`: só para o próprio pacote (confirmação de cupom), fora do esquema público.
  */
 export async function criarLancamento(
   db: Db,
   acesso: Acesso,
   dados: NovoLancamento,
+  interno: { cupomId?: string } = {},
 ): Promise<{ ids: string[]; jaExistia: boolean }> {
   exigir(acesso, 'financeiro', 'editar');
   const d = validar(esquemaLancamento, dados);
@@ -179,6 +202,10 @@ export async function criarLancamento(
   if (d.tipo === 'receita' && d.valorCentavos == null) throw new Error('Receita precisa de valor.');
   if (d.divisao?.length) conferirDivisao(d.divisao, d.valorCentavos);
   if (d.eventoId && d.centroCustoId) throw new Error('Escolha o show ou o centro de custo, não os dois.');
+  if (d.pagoPorPessoaId) {
+    if (d.tipo !== 'despesa') throw new Error('Só despesa pode ser paga por outra pessoa.');
+    if (d.cartaoId) throw new Error('Compra no cartão não pode ser paga por outra pessoa.');
+  }
   const rateio = d.rateio?.destinos.length ? d.rateio : undefined;
   if (rateio && (d.parcelas ?? 1) > 1 && rateio.modo === 'manual' && rateio.destinos.some((x) => x.valorCentavos != null)) {
     throw new Error('Numa compra parcelada, divida em partes iguais, pelo cachê ou por percentual.');
@@ -188,18 +215,16 @@ export async function criarLancamento(
     const ids = await executarComo(db, acesso.usuarioId, async (tx) => {
       const [cx] = await tx.select().from(caixa).where(and(eq(caixa.id, d.caixaId), eq(caixa.ativo, true)));
       if (!cx) throw new Error('Caixa não encontrado ou desativado.');
-      const [cat] = await tx.select().from(categoria).where(eq(categoria.id, d.categoriaId));
-      if (!cat || cat.tipo !== d.tipo) throw new Error('Escolha uma categoria de ' + (d.tipo === 'receita' ? 'receita.' : 'despesa.'));
-      if (cat.escopo !== escopoDoTipoCaixa(cx.tipo)) throw new Error(ERRO_ESCOPO);
-      if (d.contaId) {
+      await conferirCategoria(tx, d.categoriaId, d.tipo, cx.tipo);
+      if (d.pagoPorPessoaId) {
+        const [p] = await tx.select({ id: pessoa.id }).from(pessoa).where(and(eq(pessoa.id, d.pagoPorPessoaId), vivo(pessoa)));
+        if (!p) throw new Error('Pessoa não encontrada.');
+      }
+      if (d.contaId && !d.pagoPorPessoaId) {
         const [ct] = await tx.select().from(conta).where(eq(conta.id, d.contaId));
         if (!ct || ct.caixaId !== d.caixaId) throw new Error('A conta escolhida é de outro caixa.');
       }
-      if (d.eventoId) {
-        const [ev] = await tx.select({ id: evento.id }).from(evento).where(and(eq(evento.id, d.eventoId), vivo(evento)));
-        if (!ev) throw new Error('Show não encontrado.');
-      }
-      if (d.centroCustoId) await conferirCentroCusto(tx, d.centroCustoId);
+      await conferirShowOuCentro(tx, d.eventoId ?? null, d.centroCustoId ?? null);
 
       const comum = {
         tipo: d.tipo,
@@ -212,6 +237,7 @@ export async function criarLancamento(
         eventoId: rateio ? null : (d.eventoId ?? null),
         centroCustoId: rateio ? null : (d.centroCustoId ?? null),
         observacoes: d.observacoes || null,
+        cupomId: interno.cupomId ?? null,
         criadoPor: acesso.usuarioId,
       };
 
@@ -255,7 +281,9 @@ export async function criarLancamento(
         }
       } else {
         if (d.formaPagamento === 'cartao_credito') throw new Error('Para cartão de crédito, escolha o cartão.');
-        const pago = Boolean(d.pago);
+        // Pago por outra pessoa: fica previsto (a reembolsar), sem conta e sem data de pagamento.
+        const pagoPor = d.pagoPorPessoaId ?? null;
+        const pago = !pagoPor && Boolean(d.pago);
         if (pago && d.valorCentavos == null) throw new Error('Informe o valor antes de marcar como pago.');
         const [l] = await tx
           .insert(lancamento)
@@ -266,7 +294,8 @@ export async function criarLancamento(
             vencimento: d.vencimento,
             status: pago ? 'pago' : 'previsto',
             dataPagamento: pago ? (d.dataPagamento ?? d.vencimento) : null,
-            contaId: d.contaId ?? null,
+            contaId: pagoPor ? null : (d.contaId ?? null),
+            pagoPorPessoaId: pagoPor,
             formaPagamento: d.formaPagamento,
             chaveOffline: d.chaveOffline ?? null,
           })
