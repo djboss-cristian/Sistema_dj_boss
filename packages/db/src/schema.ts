@@ -447,6 +447,9 @@ export const negociacao = pgTable(
     valorCentavos: centavos('valor_centavos'),
     motivoPerda: text('motivo_perda'),
     observacoes: text('observacoes'),
+    /** Próxima atividade combinada (ex.: "Ligar para confirmar") e a data dela. */
+    proximaAtividade: text('proxima_atividade'),
+    proximaAtividadeEm: date('proxima_atividade_em', { mode: 'string' }),
     /** Última movimentação (etapa, edição, anotação, hold): base do alerta de lead parado. */
     ultimaAtividadeEm: timestamp('ultima_atividade_em', { withTimezone: true }).notNull().defaultNow(),
     /** Quando saiu de "lead" pela primeira vez: base do tempo de resposta. */
@@ -1664,3 +1667,135 @@ export const limiteMensalAssistente = pgTable('limite_mensal_assistente', {
   limiteMaximo: integer('limite_maximo').notNull().default(300),
   atualizadoEm: timestamp('atualizado_em', { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ---------------------------------------------------------------------------
+// Bloco C (Extras)
+// ---------------------------------------------------------------------------
+
+/** "Sempre usar esta categoria": se a descrição contém o texto (sem maiúsculas e acentos), sugere a categoria. */
+export const regraCategoria = pgTable(
+  'regra_categoria',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    escopo: escopoFinanceiroEnum('escopo').notNull(),
+    texto: text('texto').notNull(),
+    categoriaId: uuid('categoria_id').notNull().references(() => categoria.id),
+    subcategoriaId: uuid('subcategoria_id').references(() => subcategoria.id),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+    apagadoEm: timestamp('apagado_em', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('regra_categoria_escopo_texto').on(t.escopo, sql`lower(${t.texto})`).where(sql`${t.apagadoEm} is null`),
+    check('regra_categoria_texto', sql`length(trim(${t.texto})) > 0`),
+  ],
+);
+
+/** Relatório salvo com parâmetros; pode ir por e-mail no dia 1 de cada mês. */
+export const modeloRelatorio = pgTable('modelo_relatorio', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  nome: text('nome').notNull(),
+  /** Id do relatório no gerador. */
+  relatorio: text('relatorio').notNull(),
+  parametros: jsonb('parametros').notNull(),
+  enviarEmail: boolean('enviar_email').notNull().default(false),
+  emails: text('emails').array().notNull().default(sql`'{}'::text[]`),
+  ultimoEnvio: date('ultimo_envio', { mode: 'string' }),
+  criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+  criadoEm: criadoEm(),
+  apagadoEm: timestamp('apagado_em', { withTimezone: true }),
+});
+
+/** Acerto pós-show: extras, descontos e reembolso do contratante, ligados aos lançamentos gerados. */
+export const acertoShow = pgTable(
+  'acerto_show',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventoId: uuid('evento_id').notNull().unique().references(() => evento.id),
+    extrasCentavos: centavos('extras_centavos').notNull().default(0),
+    descontosCentavos: centavos('descontos_centavos').notNull().default(0),
+    reembolsoCentavos: centavos('reembolso_centavos').notNull().default(0),
+    observacao: text('observacao'),
+    extrasLancamentoId: uuid('extras_lancamento_id').references(() => lancamento.id),
+    descontosLancamentoId: uuid('descontos_lancamento_id').references(() => lancamento.id),
+    reembolsoLancamentoId: uuid('reembolso_lancamento_id').references(() => lancamento.id),
+    registradoPor: uuid('registrado_por').notNull().references(() => usuario.id),
+    registradoEm: criadoEm('registrado_em'),
+    atualizadoPor: uuid('atualizado_por').references(() => usuario.id),
+    atualizadoEm: timestamp('atualizado_em', { withTimezone: true }),
+  },
+  (t) => [
+    check('acerto_show_valores', sql`${t.extrasCentavos} >= 0 and ${t.descontosCentavos} >= 0 and ${t.reembolsoCentavos} >= 0`),
+  ],
+);
+
+/** Link público do roteiro do dia de um show (sem login). */
+export const roteiroLink = pgTable(
+  'roteiro_link',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventoId: uuid('evento_id').notNull().references(() => evento.id),
+    token: varchar('token', { length: 64 }).notNull().unique(),
+    expiraEm: timestamp('expira_em', { withTimezone: true }).notNull(),
+    revogadoEm: timestamp('revogado_em', { withTimezone: true }),
+    geradoPor: uuid('gerado_por').notNull().references(() => usuario.id),
+    geradoEm: criadoEm('gerado_em'),
+  },
+  (t) => [index('roteiro_link_evento').on(t.eventoId)],
+);
+
+/** Link pessoal da agenda (assinatura de calendário .ics). */
+export const agendaLink = pgTable(
+  'agenda_link',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    usuarioId: uuid('usuario_id').notNull().references(() => usuario.id),
+    token: varchar('token', { length: 64 }).notNull().unique(),
+    criadoEm: criadoEm(),
+    revogadoEm: timestamp('revogado_em', { withTimezone: true }),
+  },
+  (t) => [index('agenda_link_usuario').on(t.usuarioId)],
+);
+
+/** Modelo de mensagem pronta para WhatsApp. */
+export const modeloMensagem = pgTable('modelo_mensagem', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  nome: text('nome').notNull(),
+  texto: text('texto').notNull(),
+  ordem: integer('ordem').notNull().default(0),
+  criadoPor: uuid('criado_por').references(() => usuario.id),
+  criadoEm: criadoEm(),
+  apagadoEm: timestamp('apagado_em', { withTimezone: true }),
+});
+
+/** Registro de cada mensagem aberta no WhatsApp (linha do tempo do cliente). Só aceita inserção. */
+export const mensagemEnviada = pgTable(
+  'mensagem_enviada',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    clienteId: uuid('cliente_id').notNull().references(() => cliente.id),
+    negociacaoId: uuid('negociacao_id').references(() => negociacao.id),
+    eventoId: uuid('evento_id').references(() => evento.id),
+    modeloId: uuid('modelo_id').references(() => modeloMensagem.id),
+    texto: text('texto').notNull(),
+    telefone: varchar('telefone', { length: 13 }).notNull(),
+    enviadoPor: uuid('enviado_por').notNull().references(() => usuario.id),
+    enviadoEm: criadoEm('enviado_em'),
+  },
+  (t) => [index('mensagem_enviada_cliente').on(t.clienteId)],
+);
+
+/** Link público de datas livres: de 1 a 12 meses (AAAA-MM). */
+export const linkDatasLivres = pgTable(
+  'link_datas_livres',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    token: varchar('token', { length: 64 }).notNull().unique(),
+    meses: text('meses').array().notNull(),
+    expiraEm: timestamp('expira_em', { withTimezone: true }).notNull(),
+    desativadoEm: timestamp('desativado_em', { withTimezone: true }),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [check('link_datas_livres_meses', sql`cardinality(${t.meses}) between 1 and 12`)],
+);

@@ -302,6 +302,13 @@
       "when": 1796347000000,
       "tag": "0042_transacao_nao_juntar",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796348000000,
+      "tag": "0043_bloco_c_extras",
+      "breakpoints": true
     }
   ]
 }
