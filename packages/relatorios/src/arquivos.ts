@@ -94,9 +94,9 @@ export async function paraXlsx(tabelas: Tabela[]): Promise<Uint8Array> {
 
 /** As fontes padrão do PDF só têm o alfabeto latino (WinAnsi): o resto vira "?". */
 const PERMITIDOS = new Set('–—•‘’“”…€›'.split(''));
-const seguro = (t: string) => t.replace(/[\r\n]+/g, ' ').replace('−', '-').replace(/[^\x20-\x7e\xa0-\xff]/g, (ch) => (PERMITIDOS.has(ch) ? ch : '?'));
+export const seguro = (t: string) => t.replace(/[\r\n]+/g, ' ').replace('−', '-').replace(/[^\x20-\x7e\xa0-\xff]/g, (ch) => (PERMITIDOS.has(ch) ? ch : '?'));
 
-function caber(texto: string, fonte: PDFFont, tamanho: number, largura: number): string {
+export function caber(texto: string, fonte: PDFFont, tamanho: number, largura: number): string {
   if (fonte.widthOfTextAtSize(texto, tamanho) <= largura) return texto;
   let t = texto;
   while (t.length > 1 && fonte.widthOfTextAtSize(`${t}…`, tamanho) > largura) t = t.slice(0, -1);

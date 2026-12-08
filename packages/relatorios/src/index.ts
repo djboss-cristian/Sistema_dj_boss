@@ -9,3 +9,4 @@ export * from './exportacao';
 export * from './rotina';
 export * from './gerador';
 export * from './dre-investidor';
+export * from './semanal';

@@ -11,6 +11,7 @@ export function abasDeRelatorios(a: Acesso): { href: string; texto: string }[] {
     financeiro && { href: '/relatorios', texto: 'Resumo do período' },
     RELATORIOS_GERADOR.some((r) => podeGerar(a, r)) && { href: '/relatorios/gerador', texto: 'Gerador' },
     financeiro && { href: '/relatorios/dre-investidor', texto: 'DRE para investidor' },
+    financeiro && { href: '/relatorios/semanal', texto: 'Semanal' },
     financeiro && { href: '/relatorios/mes-a-mes', texto: 'Mês a mês' },
     financeiro && { href: '/relatorios/previsao', texto: 'Previsão de caixa' },
     financeiro && { href: '/relatorios/dividas', texto: 'Dívidas' },
