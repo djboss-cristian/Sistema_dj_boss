@@ -9,14 +9,12 @@
  * Valores em centavos e margens em pontos-base.
  */
 import ExcelJS from 'exceljs';
-import { PDFDocument } from 'pdf-lib';
 import type { Db } from '@djboss/db';
 import { auditoria } from '@djboss/db/schema';
 import { AcessoNegado, executarComo, podeVerRelatorioFinanceiro, type Acesso } from '@djboss/core';
 import { CATEGORIA_AJUSTES, dre, hojeEmSaoPaulo, mesDe, somarMeses, type Escopo } from '@djboss/financeiro';
 import type { Tabela } from './arquivos';
-import { paraPdf } from './arquivos';
-import { PedidoInvalido, type ArquivoGerado } from './gerador';
+import { PedidoInvalido, pdfDeTabelas, type ArquivoGerado } from './gerador';
 
 export type LinhaDreInvestidor = 'receita' | 'deducao' | 'custo' | 'despesa' | 'financeiro';
 
@@ -244,15 +242,7 @@ export async function pdfDreInvestidor(r: ResultadoDreInvestidor, geradoEm: stri
     tabelaDoPdf('DRE para investidor: últimos 12 meses', base, r.meses),
     tabelaDoPdf('DRE para investidor: este ano × ano passado', base, [r.esteAno, r.anoPassado]),
   ];
-  const unico = await PDFDocument.create();
-  for (const t of tabelas) {
-    const parte = await PDFDocument.load(await paraPdf(t, geradoEm));
-    for (const pagina of await unico.copyPages(parte, parte.getPageIndices())) unico.addPage(pagina);
-  }
-  unico.setTitle(`DRE para investidor - gerado em ${dataBR(geradoEm)}`);
-  unico.setCreator('DJ Boss Sistema');
-  unico.setProducer('DJ Boss Sistema');
-  return unico.save();
+  return pdfDeTabelas(tabelas, geradoEm, `DRE para investidor - gerado em ${dataBR(geradoEm)}`);
 }
 
 // ---------------------------------------------------------------------------

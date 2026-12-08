@@ -537,13 +537,13 @@ export interface ArquivoGerado {
 }
 
 /** Um PDF por tabela, com as páginas juntas num arquivo só. */
-export async function pdfDeTabelas(tabelas: Tabela[], geradoEm: string): Promise<Uint8Array> {
+export async function pdfDeTabelas(tabelas: Tabela[], geradoEm: string, titulo?: string): Promise<Uint8Array> {
   const unico = await PDFDocument.create();
   for (const t of tabelas) {
     const parte = await PDFDocument.load(await paraPdf(t, geradoEm));
     for (const pagina of await unico.copyPages(parte, parte.getPageIndices())) unico.addPage(pagina);
   }
-  unico.setTitle(tabelas[0]?.titulo ?? 'Relatório');
+  unico.setTitle(titulo ?? tabelas[0]?.titulo ?? 'Relatório');
   unico.setCreator('DJ Boss Sistema');
   unico.setProducer('DJ Boss Sistema');
   return unico.save();

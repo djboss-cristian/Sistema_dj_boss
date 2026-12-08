@@ -1,10 +1,12 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
-import { categoria } from '@djboss/db/schema';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { auditoria, categoria } from '@djboss/db/schema';
 import { AcessoNegado } from '@djboss/core';
 import { CATEGORIA_AJUSTES, criarLancamento, dre } from '@djboss/financeiro';
 import { montarCenario } from '../../eventos/src/teste-apoio';
-import { baixarDreInvestidor, dreInvestidor, montarDreInvestidor, pdfDreInvestidor, planilhaDreInvestidor } from './dre-investidor';
+import { LINHAS_DRE_INVESTIDOR, baixarDreInvestidor, dreInvestidor, montarDreInvestidor, pdfDreInvestidor, planilhaDreInvestidor } from './dre-investidor';
 import { PedidoInvalido } from './gerador';
 
 let c: Awaited<ReturnType<typeof montarCenario>>;
@@ -108,6 +110,21 @@ describe('arquivos', () => {
     const r = await dreInvestidor(c.db, c.dono, { escopo: 'pj', ate: ATE });
     const pdf = await pdfDreInvestidor(r, '2034-04-01');
     expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe('%PDF-');
+    const doc = await PDFDocument.load(pdf);
+    expect(doc.getPageCount()).toBeGreaterThanOrEqual(2);
+    for (const p of doc.getPages()) expect(p.getWidth()).toBeGreaterThan(p.getHeight());
+    expect(doc.getTitle()).toContain('DRE para investidor');
+  });
+
+  it('as 13 colunas cabem na página (sem texto cortado) mesmo com valores de nove dígitos', async () => {
+    const doc = await PDFDocument.create();
+    const normal = await doc.embedFont(StandardFonts.Helvetica);
+    const negrito = await doc.embedFont(StandardFonts.HelveticaBold);
+    const tam = 8;
+    const util = 842 - 2 * 36;
+    const rotulo = Math.max(...LINHAS_DRE_INVESTIDOR.map((l) => normal.widthOfTextAtSize(l.nome, tam)), negrito.widthOfTextAtSize('Linha', tam)) + 8;
+    const numero = Math.max(normal.widthOfTextAtSize('-99.999.999', tam), negrito.widthOfTextAtSize('mar/2034', tam)) + 8;
+    expect(rotulo + 12 * numero).toBeLessThanOrEqual(util);
   });
 
   it('baixar valida o formato, nega sem acesso e registra na auditoria', async () => {
@@ -116,5 +133,8 @@ describe('arquivos', () => {
     const arq = await baixarDreInvestidor(c.db, c.dono, { escopo: 'pj', ate: ATE, formato: 'xlsx' });
     expect(arq.nome).toBe('dre-investidor-pj-2034-03-31.xlsx');
     expect(arq.bytes.length).toBeGreaterThan(1000);
+    const linhas = await c.db.select().from(auditoria).where(eq(auditoria.registroId, 'dre-investidor'));
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0]!.acao).toBe('EXPORTAR');
   });
 });
