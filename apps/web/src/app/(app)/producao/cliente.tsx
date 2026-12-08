@@ -1,6 +1,6 @@
 'use client';
 import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
-import { anexarArquivoAcao, usarModeloAcao } from './acoes';
+import { anexarArquivoAcao, linkDoRoteiroAcao, usarModeloAcao } from './acoes';
 
 const LADO_MAXIMO = 2000;
 
@@ -153,5 +153,38 @@ export function SeletorModelo({
         {estado.ok && !estado.erro && <span className="font-semibold text-pasto">{estado.ok}</span>}
       </p>
     </form>
+  );
+}
+
+/** "Copiar link" do roteiro do dia: pede o link ao servidor (gera se não houver) e copia com o endereço do sistema. */
+export function CopiarLinkRoteiro({ eventoId }: { eventoId: string }) {
+  const [mensagem, setMensagem] = useState<{ erro?: string; ok?: string }>({});
+  const [ocupado, setOcupado] = useState(false);
+  async function copiar() {
+    setOcupado(true);
+    try {
+      const r = await linkDoRoteiroAcao(eventoId);
+      if (r.erro || !r.caminho) return setMensagem({ erro: r.erro ?? 'Não foi possível gerar o link. Tente de novo.' });
+      const url = `${window.location.origin}${r.caminho}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        setMensagem({ ok: 'Link copiado.' });
+      } catch {
+        setMensagem({ ok: url });
+      }
+    } finally {
+      setOcupado(false);
+    }
+  }
+  return (
+    <div className="grid gap-1">
+      <button type="button" onClick={copiar} disabled={ocupado} className="botao-secundario w-full sm:w-auto">
+        {ocupado ? 'Gerando…' : 'Copiar link'}
+      </button>
+      <p aria-live="polite" className="min-h-5 break-all text-sm">
+        {mensagem.erro && <span className="font-semibold text-vermelho">{mensagem.erro}</span>}
+        {mensagem.ok && !mensagem.erro && <span className="font-semibold text-verde">{mensagem.ok}</span>}
+      </p>
+    </div>
   );
 }

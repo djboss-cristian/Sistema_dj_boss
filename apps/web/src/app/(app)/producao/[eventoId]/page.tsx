@@ -46,9 +46,10 @@ import {
   removerItemAcao,
   restaurarPadraoAcao,
   revogarLinkAcao,
+  revogarLinkRoteiroAcao,
   salvarSecaoAcao,
 } from '../acoes';
-import { BotaoCopiar, EnviarAnexo, LinkDoGrupo, SeletorModelo } from '../cliente';
+import { BotaoCopiar, CopiarLinkRoteiro, EnviarAnexo, LinkDoGrupo, SeletorModelo } from '../cliente';
 import { EditorDeQuartos, EditorDeVoos } from './listas';
 
 export const metadata: Metadata = { title: 'Ficha de produção' };
@@ -632,6 +633,23 @@ export default async function PaginaFicha({ params }: { params: Promise<{ evento
           )}
         </section>
       )}
+
+      {/* Roteiro do dia */}
+      <section className="painel mb-4" aria-label="Roteiro do dia">
+        <h2 className="text-lg font-bold">Roteiro do dia</h2>
+        <p className="ajuda">Uma página com horário, local, saídas, hotel, voos e equipe. Sem cachê nem valores. O link mostra sempre a versão mais nova e vale até 7 dias depois do show.</p>
+        <div className="mt-3 flex flex-wrap items-start gap-2">
+          <a href={`/producao/${eventoId}/roteiro`} className="botao-secundario w-full sm:w-auto">
+            Baixar PDF
+          </a>
+          {f.podeEditar && <CopiarLinkRoteiro eventoId={eventoId} />}
+          {f.podeEditar && (
+            <Formulario acao={revogarLinkRoteiroAcao} rotulo="Revogar link" rotuloEnviando="Revogando…" variante="perigo" limparAoSalvar={false}>
+              <input type="hidden" name="eventoId" value={eventoId} />
+            </Formulario>
+          )}
+        </div>
+      </section>
 
       {/* Seções na ordem do PDF */}
       <div className="grid items-start gap-4 lg:grid-cols-2">

@@ -7,7 +7,9 @@ import {
   adicionarItem,
   CAMPOS,
   dadosDasPessoas,
+  gerarLinkRoteiro,
   gerarPdfGrupo,
+  linkAtivoRoteiro,
   marcarItem,
   paraGrupo,
   registrarAnexo,
@@ -17,6 +19,7 @@ import {
   removerItem,
   restaurarPadrao,
   revogarLink,
+  revogarLinkRoteiro,
   salvarSecao,
   SECOES,
   usarModelo,
@@ -193,5 +196,23 @@ export async function revogarLinkAcao(_: Resultado, f: FormData): Promise<Result
     await revogarLink(db(), await obterAcesso(), texto(f, 'eventoId'));
     revalidar();
     return 'Link do grupo desligado.';
+  });
+}
+
+/** Link do roteiro do dia: reaproveita o que está em vigor; sem ele, gera um novo (o caminho vai para a tela copiar). */
+export async function linkDoRoteiroAcao(eventoId: string): Promise<{ erro?: string; caminho?: string }> {
+  const r = await rodar(async () => {
+    const acesso = await obterAcesso();
+    const l = (await linkAtivoRoteiro(db(), acesso, eventoId)) ?? (await gerarLinkRoteiro(db(), acesso, eventoId));
+    return `/roteiro/${l.token}`;
+  });
+  return r.erro ? { erro: r.erro } : { caminho: r.ok };
+}
+
+export async function revogarLinkRoteiroAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await revogarLinkRoteiro(db(), await obterAcesso(), texto(f, 'eventoId'));
+    revalidar();
+    return 'Link do roteiro desligado.';
   });
 }

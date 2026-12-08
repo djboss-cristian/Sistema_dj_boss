@@ -93,7 +93,8 @@ export async function podeVerFicha(db: Db, a: Acesso, eventoId: string): Promise
   }
 }
 
-async function exigirEdicao(db: Db, a: Acesso, eventoId: string): Promise<Evento> {
+/** Quem edita a ficha do show (a mesma regra vale para o roteiro do dia). */
+export async function exigirEdicao(db: Db, a: Acesso, eventoId: string): Promise<Evento> {
   const p = await permissao(db, a, eventoId);
   if (!p.podeEditar) {
     if (p.evento.status === 'cinza' && tem(a, 'producao', 'editar')) throw new Error('Show cancelado: a ficha fica só para consulta.');
