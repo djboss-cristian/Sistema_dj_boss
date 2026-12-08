@@ -39,7 +39,7 @@ export type DefinicaoItem =
   /** Texto longo: começa vazio, "a preencher", até o dono salvar o texto real. */
   | (ItemBase & { tipo: 'texto_longo' })
   /** Lista de linhas (room list, flight list): começa vazia, "a preencher", até o dono salvar. */
-  | (ItemBase & { tipo: 'lista'; colunas: ColunaLista[] })
+  | (ItemBase & { tipo: 'lista'; colunas: ColunaLista[]; padrao?: LinhaLista[] })
   | (ItemBase & { tipo: 'valor_mensal'; descricao: string; categoria: string; subcategoria?: string; referencia?: string })
   | (ItemBase & { tipo: 'marcador'; padrao: { boaBp: number; ressalvaBp: number } })
   | (ItemBase & { tipo: 'percentual' })
@@ -126,6 +126,34 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     formato: 'data',
     vazioValido: true,
     ajuda: 'Em branco: vale desde sempre. Saldos de abertura e parcelas já recebidas ficam em Configuração > Início do controle.',
+  },
+  {
+    chave: 'cupom_modelo',
+    secao: 'financeiro',
+    rotulo: 'Cupom: modelo da IA que lê a foto',
+    tipo: 'texto',
+    padrao: 'claude-haiku-5-5',
+    ajuda: 'Modelo da Anthropic que lê o cupom. Nunca troca sozinho por outro. Sem ANTHROPIC_API_KEY, a leitura fica desligada.',
+  },
+  {
+    chave: 'cupom_limite_mensal',
+    secao: 'financeiro',
+    rotulo: 'Cupom: limite mensal de leituras',
+    tipo: 'numero',
+    padrao: 300,
+    min: 1,
+    max: 100000,
+    unidade: 'leituras',
+    ajuda: 'Limite para toda a empresa. Passando dele, o cupom vai para "Para confirmar" sem leitura, para preencher à mão.',
+  },
+  {
+    chave: 'dre_categorias_financeiras',
+    secao: 'financeiro',
+    rotulo: 'DRE: categorias do resultado financeiro',
+    tipo: 'lista',
+    colunas: [{ chave: 'nome', rotulo: 'Categoria', dica: 'Ex.: Juros' }],
+    padrao: [{ nome: 'Juros' }, { nome: 'Tarifas bancárias' }, { nome: 'IOF' }],
+    ajuda: 'Categorias de despesa que o DRE para investidor mostra como resultado financeiro, junto com juros e multa.',
   },
   {
     chave: 'comissao_padrao_bp',
@@ -328,6 +356,7 @@ export async function itensDeConfiguracao(db: Db, acesso: Acesso): Promise<ItemC
   return ITENS_CONFIGURACAO.map((d) => {
     const g = gravados.find((x) => x.chave === d.chave);
     const padrao = d.tipo === 'texto' || d.tipo === 'marcador' || d.tipo === 'numero' || d.tipo === 'bp' ? d.padrao : undefined;
+    const padraoLista = d.tipo === 'lista' ? d.padrao : undefined;
     const vazio = d.tipo === 'texto_opcional' || d.tipo === 'texto_longo' || (d.tipo === 'texto' && d.padrao === undefined) ? '' : d.tipo === 'lista' ? [] : undefined;
     return {
       chave: d.chave,
@@ -335,8 +364,8 @@ export async function itensDeConfiguracao(db: Db, acesso: Acesso): Promise<ItemC
       rotulo: d.rotulo,
       tipo: d.tipo,
       definicao: d,
-      valor: g ? g.valor : (padrao ?? vazio ?? null),
-      status: g ? g.status : padrao !== undefined || (d.tipo === 'texto_opcional' && d.vazioValido) ? 'preenchido' : 'a_preencher',
+      valor: g ? g.valor : (padrao ?? padraoLista ?? vazio ?? null),
+      status: g ? g.status : padrao !== undefined || padraoLista !== undefined || (d.tipo === 'texto_opcional' && d.vazioValido) ? 'preenchido' : 'a_preencher',
       atualizadoEm: g?.atualizadoEm ?? null,
     };
   });
@@ -365,7 +394,7 @@ export async function lerConfiguracao(db: Db, chave: string): Promise<unknown> {
   if (d.tipo === 'texto') return d.padrao ?? '';
   if (d.tipo === 'numero' || d.tipo === 'bp') return d.padrao ?? null;
   if (d.tipo === 'texto_opcional' || d.tipo === 'texto_longo') return '';
-  return d.tipo === 'lista' ? [] : null;
+  return d.tipo === 'lista' ? (d.padrao ?? []) : null;
 }
 
 /** Linhas da lista: tira espaços, descarta linhas vazias, confere opções. */

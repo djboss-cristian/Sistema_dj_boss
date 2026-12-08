@@ -24,3 +24,4 @@ export * from './inicio';
 export * from './sugestao';
 export * from './rateio';
 export * from './explorar';
+export * from './cupons';
