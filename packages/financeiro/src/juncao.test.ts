@@ -6,6 +6,7 @@ import { montarCenario } from './teste-apoio';
 import { conciliacao } from './conciliacao';
 import { importarTransacoes } from './importacao';
 import { criarLancamento, editarLancamento } from './lancamentos';
+import { criarConta } from './cadastros';
 import {
   candidatosParaTransacao,
   desfazerJuncao,
@@ -57,7 +58,7 @@ async function despesaPaga(valorCentavos: number, data: string, descricao = 'Des
   return ids[0]!;
 }
 
-async function receitaPrevista(valorCentavos: number, vencimento: string, descricao = 'Cachê exemplo') {
+async function receitaPrevista(valorCentavos: number, vencimento: string, descricao = 'Cachê exemplo', contaId?: string) {
   const { ids } = await criarLancamento(c.db, c.financeiro, {
     tipo: 'receita',
     descricao,
@@ -65,6 +66,7 @@ async function receitaPrevista(valorCentavos: number, vencimento: string, descri
     valorCentavos,
     vencimento,
     caixaId: c.caixas.pj,
+    contaId,
     formaPagamento: 'pix',
   });
   return ids[0]!;
@@ -133,6 +135,37 @@ describe('junção sem duplicidade', () => {
     expect(await lerTransacao(t.id)).toMatchObject({ classe: 'conciliada', lancamentoId: l });
     const [j] = await c.db.select().from(juncao).where(eq(juncao.transacaoId, t.id));
     expect(j!.tipo).toBe('pix_cache');
+  });
+
+  it('pix de cachê com vencimento a 7 dias também quita', async () => {
+    const l = await receitaPrevista(410000, '2027-09-27', 'Cachê exemplo 7 dias');
+    const t = await movimento('2027-09-20', 410000);
+    expect(await juntarTransacoesSozinho(c.db, [t.id])).toBe(1);
+    expect(await lerLancamento(l)).toMatchObject({ status: 'pago', dataPagamento: '2027-09-20', contaId: c.contaPj });
+    const [j] = await c.db.select().from(juncao).where(eq(juncao.transacaoId, t.id));
+    expect(j!.tipo).toBe('pix_cache');
+  });
+
+  it('pix de cachê não quita receita de outra conta', async () => {
+    const outra = await criarConta(c.db, c.dono, { caixaId: c.caixas.pj, banco: 'Banco Exemplo', apelido: 'Outra conta PJ', ultimosDigitos: '0002' });
+    const l = await receitaPrevista(430000, '2027-09-25', 'Cachê da outra conta', outra);
+    const t = await movimento('2027-09-24', 430000);
+    expect(await candidatosParaTransacao(c.db, t.id)).toEqual({ exatos: [], parecidos: [] });
+    expect(await juntarTransacoesSozinho(c.db, [t.id])).toBe(0);
+    expect(await lerLancamento(l)).toMatchObject({ status: 'previsto', contaId: outra });
+    expect((await lerTransacao(t.id)).classe).toBe('pendente');
+  });
+
+  it('duas junções ao mesmo tempo não ligam o mesmo lançamento a dois movimentos', async () => {
+    const l = await receitaPrevista(270000, '2027-10-20', 'Cachê disputado');
+    const t1 = await movimento('2027-10-20', 270000);
+    const t2 = await movimento('2027-10-21', 270000);
+    const r = await Promise.all([juntarTransacoesSozinho(c.db, [t1.id]), juntarTransacoesSozinho(c.db, [t2.id])]);
+    expect(r[0] + r[1]).toBe(1);
+    const ligados = (await c.db.select().from(transacaoBancaria).where(eq(transacaoBancaria.lancamentoId, l)));
+    expect(ligados).toHaveLength(1);
+    const js = (await c.db.select().from(juncao)).filter((j) => j.lancamentoIds.includes(l));
+    expect(js).toHaveLength(1);
   });
 
   it('fatura depois de cupom com 3 categorias', async () => {

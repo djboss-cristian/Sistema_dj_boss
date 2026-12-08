@@ -183,6 +183,7 @@ async function candidatosDoMovimento(db: Db, t: Transacao): Promise<{ exatos: Ca
       data: t.data,
       dias: DIAS_PIX_CACHE,
       cartao: 'nenhum',
+      contaId: t.contaId,
       caixas,
       semMovimento: true,
       somentePrevistos: true,
@@ -227,19 +228,32 @@ export interface EstadoAnterior {
   transacao: { classe: Transacao['classe']; lancamentoId: string | null } | null;
 }
 
-/** Liga o movimento aos lançamentos e grava a junção. Devolve o id da junção, ou null se o movimento já foi ligado. */
+type ResultadoJuncao = { id: string } | { falha: 'lancamento_ausente' | 'lancamento_ligado' | 'movimento_ligado' };
+
+/**
+ * Liga o movimento aos lançamentos e grava a junção. Trava os lançamentos e confere de novo, dentro
+ * da transação, que nenhum deles já foi ligado a outro movimento (duas importações ao mesmo tempo).
+ */
 async function aplicarJuncao(
   tx: Db,
   t: Transacao,
   lancamentoIds: string[],
   o: { automatica: boolean; usuarioId: string | null },
-): Promise<string | null> {
+): Promise<ResultadoJuncao> {
   const ls = await tx
     .select()
     .from(lancamento)
     .where(and(inArray(lancamento.id, lancamentoIds), vivo(lancamento), ne(lancamento.status, 'cancelado')))
-    .orderBy(asc(lancamento.criadoEm), asc(lancamento.id));
-  if (ls.length !== new Set(lancamentoIds).size) throw new Error('Lançamento não encontrado.');
+    .orderBy(asc(lancamento.criadoEm), asc(lancamento.id))
+    .for('update');
+  if (ls.length !== new Set(lancamentoIds).size) return { falha: 'lancamento_ausente' };
+  // Consulta nova depois da trava: enxerga a junção que outra transação acabou de gravar.
+  const [ligado] = await tx
+    .select({ id: lancamento.id })
+    .from(lancamento)
+    .where(and(inArray(lancamento.id, lancamentoIds), sql`not (${semMovimentoLigado})`))
+    .limit(1);
+  if (ligado) return { falha: 'lancamento_ligado' };
   const daConta = !ehDoCartao(t);
   const tipo = daConta && t.valorCentavos > 0 && ls.every((l) => l.tipo === 'receita' && l.status === 'previsto') ? 'pix_cache' : 'transacao';
 
@@ -248,7 +262,7 @@ async function aplicarJuncao(
     .set({ classe: 'conciliada', lancamentoId: ls[0]!.id })
     .where(and(eq(transacaoBancaria.id, t.id), isNull(transacaoBancaria.lancamentoId), isNull(transacaoBancaria.repasseId)))
     .returning({ id: transacaoBancaria.id });
-  if (!ligada.length) return null;
+  if (!ligada.length) return { falha: 'movimento_ligado' };
 
   const estado: EstadoAnterior = { lancamentos: [], transacao: { classe: t.classe, lancamentoId: t.lancamentoId } };
   for (const l of ls) {
@@ -281,23 +295,28 @@ async function aplicarJuncao(
       criadoPor: o.usuarioId,
     })
     .returning({ id: juncao.id });
-  return j!.id;
+  return { id: j!.id };
 }
 
 /**
  * Junção automática, chamada depois da importação (sem pessoa por trás: não confere acesso).
- * Só junta quando há exatamente um candidato exato e nenhum parecido.
+ * Só junta quando há exatamente um candidato exato e nenhum parecido. Nunca lança erro:
+ * o movimento que não der para juntar fica em aberto (vira dúvida ou é conferido à mão).
  */
 export async function juntarTransacoesSozinho(db: Db, transacaoIds: string[]): Promise<number> {
   if (!transacaoIds.length) return 0;
   const ts = await db.select().from(transacaoBancaria).where(inArray(transacaoBancaria.id, transacaoIds)).orderBy(asc(transacaoBancaria.data), asc(transacaoBancaria.id));
   let juntou = 0;
   for (const t of ts) {
-    if (!estaAberta(t)) continue;
-    const { exatos, parecidos } = await candidatosDoMovimento(db, t);
-    if (exatos.length !== 1 || parecidos.length) continue;
-    const id = await db.transaction((tx) => aplicarJuncao(tx as unknown as Db, t, exatos[0]!.lancamentoIds, { automatica: true, usuarioId: null }));
-    if (id) juntou++;
+    try {
+      if (!estaAberta(t)) continue;
+      const { exatos, parecidos } = await candidatosDoMovimento(db, t);
+      if (exatos.length !== 1 || parecidos.length) continue;
+      const r = await db.transaction((tx) => aplicarJuncao(tx as unknown as Db, t, exatos[0]!.lancamentoIds, { automatica: true, usuarioId: null }));
+      if ('id' in r) juntou++;
+    } catch (e) {
+      console.error('Junção automática: movimento ficou em aberto.', t.id, e);
+    }
   }
   return juntou;
 }
@@ -310,15 +329,15 @@ export async function juntarTransacao(db: Db, a: Acesso, transacaoId: string, la
   if (t.lancamentoId || t.repasseId || t.adiantamentoId) throw new Error('Este movimento já foi juntado.');
   if (t.classe !== 'pendente') throw new Error('Este movimento não está pendente.');
   return executarComo(db, a.usuarioId, async (tx) => {
-    const [ligado] = await tx
-      .select({ id: lancamento.id })
-      .from(lancamento)
-      .where(and(inArray(lancamento.id, lancamentoIds), sql`not (${semMovimentoLigado})`))
-      .limit(1);
-    if (ligado) throw new Error('Este lançamento já está ligado a outro movimento.');
-    const id = await aplicarJuncao(tx, t, lancamentoIds, { automatica: false, usuarioId: a.usuarioId });
-    if (!id) throw new Error('Este movimento já foi juntado.');
-    return id;
+    const r = await aplicarJuncao(tx, t, lancamentoIds, { automatica: false, usuarioId: a.usuarioId });
+    if ('id' in r) return r.id;
+    throw new Error(
+      r.falha === 'lancamento_ausente'
+        ? 'Lançamento não encontrado.'
+        : r.falha === 'lancamento_ligado'
+          ? 'Este lançamento já está ligado a outro movimento.'
+          : 'Este movimento já foi juntado.',
+    );
   });
 }
 

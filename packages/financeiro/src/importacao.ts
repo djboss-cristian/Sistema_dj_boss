@@ -108,7 +108,12 @@ export async function importarTransacoes(
     return novas;
   });
   // Junta sozinho com o lançamento que já existe quando o par é certo (o resto vira dúvida).
-  await juntarTransacoesSozinho(db, r);
+  // Os movimentos já foram gravados: uma falha na junção não pode desfazer a importação.
+  try {
+    await juntarTransacoesSozinho(db, r);
+  } catch (e) {
+    console.error('Junção automática falhou depois da importação.', e);
+  }
   return { novas: r.length, repetidas: o.transacoes.length - r.length, cartoesNaoIdentificados: [...naoIdentificados] };
 }
 
