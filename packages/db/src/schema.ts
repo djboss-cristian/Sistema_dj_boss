@@ -1431,6 +1431,8 @@ export const transacaoBancaria = pgTable(
     repasseId: uuid('repasse_id').references(() => repasse.id),
     /** Movimento do banco conciliado com um adiantamento (entrega ou acerto), não com um lançamento. */
     adiantamentoId: uuid('adiantamento_id').references(() => adiantamento.id),
+    /** "Não é nenhum destes": a junção automática e as dúvidas pulam o movimento, que segue em movimento sem lançamento. */
+    naoJuntar: boolean('nao_juntar').notNull().default(false),
     importadoPor: uuid('importado_por').notNull().references(() => usuario.id),
     importadoEm: criadoEm('importado_em'),
   },

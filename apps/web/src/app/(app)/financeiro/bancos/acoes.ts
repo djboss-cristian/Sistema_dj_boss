@@ -4,16 +4,19 @@ import { tem } from '@djboss/core';
 import { lerPlanilha } from '@djboss/crm';
 import {
   conciliarTransacao,
+  desfazerJuncao,
   criarConexao,
   desligarConexao,
   hojeEmSaoPaulo,
   ignorarTransacao,
   importarTransacoes,
+  juntarTransacao,
   lancarTransacao,
   lerExtratoCsv,
   lerOfx,
   ligarComprasAoCartao,
   listarConexoes,
+  naoEhNenhumDestes,
   previaExtratoCsv,
   registrarConexaoPluggy,
   sincronizarConexao,
@@ -253,5 +256,31 @@ export async function ignorarAcao(_: Resultado, f: FormData): Promise<Resultado>
     await ignorarTransacao(db(), await obterAcesso(), texto(f, 'id'));
     revalidar();
     return 'Ignorado.';
+  });
+}
+
+/** Resolve uma dúvida: junta o movimento com o candidato escolhido (um lançamento ou o grupo de um cupom). */
+export async function juntarAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await juntarTransacao(db(), await obterAcesso(), texto(f, 'id'), f.getAll('lancamentoId').map(String).filter(Boolean));
+    revalidar();
+    return 'Juntado.';
+  });
+}
+
+/** "Não é nenhum destes": o movimento sai das dúvidas e segue em "No banco, sem lançamento". */
+export async function naoEhNenhumDestesAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await naoEhNenhumDestes(db(), await obterAcesso(), texto(f, 'id'));
+    revalidar();
+    return 'Certo. O movimento segue em "No banco, sem lançamento".';
+  });
+}
+
+export async function desfazerJuncaoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await desfazerJuncao(db(), await obterAcesso(), texto(f, 'id'));
+    revalidar();
+    return 'Junção desfeita.';
   });
 }

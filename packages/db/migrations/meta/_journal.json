@@ -295,6 +295,13 @@
       "when": 1796346000000,
       "tag": "0041_bloco_b_automacao",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796347000000,
+      "tag": "0042_transacao_nao_juntar",
+      "breakpoints": true
     }
   ]
 }

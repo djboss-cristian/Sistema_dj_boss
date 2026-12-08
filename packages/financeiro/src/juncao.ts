@@ -207,6 +207,7 @@ async function lerTransacao(db: Db, id: string): Promise<Transacao> {
 }
 
 const estaAberta = (t: Transacao) => t.classe === 'pendente' && !t.lancamentoId && !t.repasseId && !t.adiantamentoId;
+const podeJuntarSozinho = (t: Transacao) => estaAberta(t) && !t.naoJuntar;
 
 export async function candidatosParaTransacao(db: Db, transacaoId: string): Promise<{ exatos: Candidato[]; parecidos: Candidato[] }> {
   return candidatosDoMovimento(db, await lerTransacao(db, transacaoId));
@@ -398,7 +399,7 @@ export async function juntarTransacoesSozinho(db: Db, transacaoIds: string[]): P
   let juntou = 0;
   for (const t of ts) {
     try {
-      if (!estaAberta(t)) continue;
+      if (!podeJuntarSozinho(t)) continue;
       const doAdiantamento = await candidatosDeAdiantamento(db, t);
       const { exatos, parecidos } = await candidatosDoMovimento(db, t);
       if (doAdiantamento.length) {
@@ -438,6 +439,17 @@ export async function juntarTransacao(db: Db, a: Acesso, transacaoId: string, la
   });
 }
 
+/** "Não é nenhum destes": o movimento sai das dúvidas e não junta sozinho; segue em movimento sem lançamento. */
+export async function naoEhNenhumDestes(db: Db, a: Acesso, transacaoId: string): Promise<void> {
+  exigir(a, 'financeiro', 'editar');
+  const t = await lerTransacao(db, transacaoId);
+  if (t.lancamentoId || t.repasseId || t.adiantamentoId) throw new Error('Este movimento já foi juntado.');
+  if (t.classe !== 'pendente') throw new Error('Este movimento não está pendente.');
+  await executarComo(db, a.usuarioId, async (tx) => {
+    await tx.update(transacaoBancaria).set({ naoJuntar: true }).where(eq(transacaoBancaria.id, transacaoId));
+  });
+}
+
 /** Movimentos em aberto com candidato, mas sem par certo: dois ou mais, ou valor diferente. */
 export async function duvidas(db: Db, a: Acesso, o: { escopo: Escopo; de: string; ate: string }): Promise<Duvida[]> {
   exigir(a, 'financeiro', 'ver');
@@ -451,6 +463,7 @@ export async function duvidas(db: Db, a: Acesso, o: { escopo: Escopo; de: string
         isNull(transacaoBancaria.lancamentoId),
         isNull(transacaoBancaria.repasseId),
         isNull(transacaoBancaria.adiantamentoId),
+        eq(transacaoBancaria.naoJuntar, false),
         gte(transacaoBancaria.data, o.de),
         lte(transacaoBancaria.data, o.ate),
       ),

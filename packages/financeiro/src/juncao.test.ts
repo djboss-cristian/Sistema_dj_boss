@@ -14,6 +14,7 @@ import {
   duvidas,
   juntadosRecentes,
   juntarTransacao,
+  naoEhNenhumDestes,
   juntarTransacoesSozinho,
 } from './juncao';
 
@@ -111,6 +112,36 @@ describe('junção sem duplicidade', () => {
     expect(j).toMatchObject({ automatica: false, criadoPor: c.financeiro.usuarioId, lancamentoIds: [a] });
     expect(await lerTransacao(t.id)).toMatchObject({ classe: 'conciliada', lancamentoId: a });
     expect((await duvidas(c.db, c.financeiro, { escopo: 'pj', de: '2027-08-01', ate: '2027-08-31' })).map((x) => x.transacaoId)).not.toContain(t.id);
+  });
+
+  it('"Não é nenhum destes" tira da dúvida, não junta sozinho e segue em movimento sem lançamento', async () => {
+    await despesaPaga(23000, '2027-09-10', 'Fornecedor exemplo C');
+    await despesaPaga(23000, '2027-09-11', 'Fornecedor exemplo D');
+    const t = await movimento('2027-09-11', -23000);
+    const periodo = { escopo: 'pj' as const, de: '2027-09-01', ate: '2027-09-30' };
+    expect((await duvidas(c.db, c.financeiro, periodo)).map((x) => x.transacaoId)).toContain(t.id);
+
+    await expect(naoEhNenhumDestes(c.db, c.vendedor, t.id)).rejects.toThrow(AcessoNegado);
+    await expect(naoEhNenhumDestes(c.db, c.leitor, t.id)).rejects.toThrow(AcessoNegado);
+    await naoEhNenhumDestes(c.db, c.financeiro, t.id);
+
+    expect(await lerTransacao(t.id)).toMatchObject({ classe: 'pendente', naoJuntar: true });
+    expect((await duvidas(c.db, c.financeiro, periodo)).map((x) => x.transacaoId)).not.toContain(t.id);
+    // Mesmo com um único par exato, a junção automática pula o movimento marcado.
+    const unico = await movimento('2027-09-20', -47000);
+    await despesaPaga(47000, '2027-09-20', 'Fornecedor exemplo E');
+    await naoEhNenhumDestes(c.db, c.financeiro, unico.id);
+    expect(await juntarTransacoesSozinho(c.db, [t.id, unico.id])).toBe(0);
+    expect((await lerTransacao(unico.id)).classe).toBe('pendente');
+    const r = await conciliacao(c.db, c.financeiro, { escopo: 'pj', de: '2027-09-01', ate: '2027-09-30' });
+    expect(r.movimentosSemLancamento.map((x) => x.id)).toContain(t.id);
+  });
+
+  it('"Não é nenhum destes" só vale para movimento pendente e em aberto', async () => {
+    const l = await despesaPaga(31000, '2027-09-15', 'Gráfica exemplo B');
+    const t = await movimento('2027-09-15', -31000);
+    await juntarTransacao(c.db, c.financeiro, t.id, [l]);
+    await expect(naoEhNenhumDestes(c.db, c.financeiro, t.id)).rejects.toThrow('Este movimento já foi juntado.');
   });
 
   it('valor diferente vira dúvida', async () => {
