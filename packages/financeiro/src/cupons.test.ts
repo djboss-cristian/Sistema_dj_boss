@@ -3,11 +3,13 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { AcessoNegado, carregarAcesso, criarUsuario } from '@djboss/core';
 import { anexo, cupom, juncao, lancamento, pessoa } from '@djboss/db/schema';
 import {
+  aReembolsar,
   avisoDeCupomLido,
   caminhoDoCupom,
   candidatosParaCupom,
   confirmarCupom,
   contarParaConfirmar,
+  criarAdiantamento,
   criarCartao,
   criarLancamento,
   desfazerJuncao,
@@ -15,8 +17,11 @@ import {
   ErroLeitorCupom,
   listarParaConfirmar,
   obterLancamento,
+  lancarGastoDoAdiantamento,
   registrarCupom,
+  saldosPorCaixa,
   salvarConfiguracao,
+  situacaoDoAdiantamento,
   sugestaoDoCupom,
   usoDoMes,
   type LeituraCupom,
@@ -496,5 +501,88 @@ describe('confirmar cupom', () => {
     // A confirmação separada anexa de novo (caminho único).
     const anexosSep = await c.db.select().from(anexo).where(eq(anexo.caminho, caminho));
     expect(anexosSep.map((x2) => x2.lancamentoId)).toEqual([sep.lancamentoIds[0]]);
+  });
+
+  it('junta com gasto do adiantamento e divide: saldo e gasto do adiantamento não mudam; desfazer devolve', async () => {
+    const [p] = await c.db.insert(pessoa).values({ nomeCompleto: 'Pessoa Exemplo Viagem', criadoPor: c.dono.usuarioId }).returning();
+    const ad = await criarAdiantamento(c.db, c.financeiro, {
+      pessoaId: p!.id,
+      caixaId: c.caixas.pj,
+      contaId: c.contaPj,
+      valorCentavos: 100000,
+      data: '2031-05-01',
+      descricao: 'Viagem exemplo',
+    });
+    const gasto = await lancarGastoDoAdiantamento(c.db, c.financeiro, ad, {
+      descricao: 'Mercado exemplo',
+      categoriaId: c.cat('Administrativo'),
+      valorCentavos: 30000,
+      data: '2031-05-02',
+    });
+    const saldoPj = async () => (await saldosPorCaixa(c.db, c.dono, 'pj')).find((s) => s.caixaId === c.caixas.pj)!.saldoCentavos;
+    const saldoAntes = await saldoPj();
+    const r = await registrarCupom(c.db, c.dono, { ...envio(), leitor: leitorFalso() });
+    const res = await confirmarCupom(
+      c.db,
+      c.financeiro,
+      r.cupomId,
+      confirmacao({
+        data: '2031-05-02',
+        descricao: 'Mercado exemplo',
+        formaPagamento: 'dinheiro',
+        contaId: null,
+        grupos: [
+          { categoriaId: c.cat('Administrativo'), valorCentavos: 20000 },
+          { categoriaId: c.cat('Logística'), valorCentavos: 10000 },
+        ],
+        juntarCom: [gasto],
+      }),
+    );
+    const novo = (await c.db.select().from(lancamento).where(eq(lancamento.id, res.lancamentoIds[1]!)))[0]!;
+    expect(novo).toMatchObject({ valorCentavos: 10000, adiantamentoId: ad, contaId: null, formaPagamento: 'dinheiro' });
+    expect(await saldoPj()).toBe(saldoAntes);
+    expect((await situacaoDoAdiantamento(c.db, c.financeiro, ad)).gastoCentavos).toBe(30000);
+
+    await desfazerJuncao(c.db, c.financeiro, res.juncaoId!);
+    expect(await saldoPj()).toBe(saldoAntes);
+    expect((await situacaoDoAdiantamento(c.db, c.financeiro, ad)).gastoCentavos).toBe(30000);
+  });
+
+  it('junta com despesa paga por outra pessoa e divide: "A reembolsar" não muda; desfazer devolve', async () => {
+    const [p] = await c.db.insert(pessoa).values({ nomeCompleto: 'Pessoa Exemplo Reembolso', criadoPor: c.dono.usuarioId }).returning();
+    const { ids } = await criarLancamento(c.db, c.financeiro, {
+      tipo: 'despesa',
+      descricao: 'Táxi exemplo',
+      categoriaId: c.cat('Administrativo'),
+      valorCentavos: 8000,
+      vencimento: '2031-06-02',
+      caixaId: c.caixas.pj,
+      formaPagamento: 'pix',
+      pagoPorPessoaId: p!.id,
+    });
+    const total = async () => (await aReembolsar(c.db, c.financeiro, 'pj')).find((x) => x.pessoaId === p!.id)?.totalCentavos;
+    expect(await total()).toBe(8000);
+    const r = await registrarCupom(c.db, c.dono, { ...envio(), leitor: leitorFalso() });
+    const res = await confirmarCupom(
+      c.db,
+      c.financeiro,
+      r.cupomId,
+      confirmacao({
+        data: '2031-06-02',
+        descricao: 'Táxi exemplo',
+        contaId: null,
+        grupos: [
+          { categoriaId: c.cat('Administrativo'), valorCentavos: 5000 },
+          { categoriaId: c.cat('Logística'), valorCentavos: 3000 },
+        ],
+        juntarCom: [ids[0]!],
+      }),
+    );
+    const novo = (await c.db.select().from(lancamento).where(eq(lancamento.id, res.lancamentoIds[1]!)))[0]!;
+    expect(novo).toMatchObject({ valorCentavos: 3000, pagoPorPessoaId: p!.id, status: 'previsto' });
+    expect(await total()).toBe(8000);
+
+    await desfazerJuncao(c.db, c.financeiro, res.juncaoId!);
+    expect(await total()).toBe(8000);
   });
 });

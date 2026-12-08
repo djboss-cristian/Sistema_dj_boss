@@ -544,6 +544,9 @@ async function juntarComExistente(
         faturaId: l.faturaId,
         formaPagamento: l.formaPagamento,
         antesDoControle: l.antesDoControle,
+        // Gasto de adiantamento e despesa paga por outra pessoa continuam sendo: o saldo, o gasto e o "A reembolsar" não mudam.
+        adiantamentoId: l.adiantamentoId,
+        pagoPorPessoaId: l.pagoPorPessoaId,
         ...destino,
         cupomId: cp.id,
         criadoPor: a.usuarioId,
