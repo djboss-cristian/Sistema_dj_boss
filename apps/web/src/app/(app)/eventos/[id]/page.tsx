@@ -170,6 +170,14 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                   Recibo do cachê
                 </a>
               )}
+              {/* Roteiro do dia: link ou PDF sem login (produção). */}
+              {verFicha || e.financeiro ? (
+                <p className="ajuda mt-3">
+                  <Link href={`/producao/${id}`} className="text-sm font-semibold underline">
+                    Gerar ou copiar o link do roteiro do dia
+                  </Link>
+                </p>
+              ) : undefined}
             </div>
           ) : undefined
         }
