@@ -11,6 +11,7 @@ import {
   definirParcelas,
   duplicarEvento,
   editarEvento,
+  lancarDiarias,
   lancarValorDaEquipe,
   removerDeslocamento,
   removerEquipe,
@@ -125,6 +126,22 @@ export async function lancarValorDaEquipeAcao(_: Resultado, f: FormData): Promis
     await lancarValorDaEquipe(db(), await obterAcesso(), texto(f, 'id'), paraCentavos(texto(f, 'valor')));
     revalidar();
     return 'Despesa prevista lançada.';
+  });
+}
+
+/** Uma despesa prevista de diária por pessoa da equipe (dias × valor por dia). */
+export async function lancarDiariasAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const r = await lancarDiarias(db(), await obterAcesso(), {
+      eventoId: texto(f, 'eventoId'),
+      dias: Number(texto(f, 'dias')),
+      valorDiaCentavos: paraCentavos(texto(f, 'valorDia')),
+      categoriaId: texto(f, 'categoriaId'),
+    });
+    revalidar();
+    const criadas = r.criados === 1 ? '1 diária lançada' : `${r.criados} diárias lançadas`;
+    if (r.jaTinham === 0) return `${criadas}.`;
+    return `${criadas}. ${r.jaTinham === 1 ? '1 pessoa já tinha diária' : `${r.jaTinham} pessoas já tinham diária`}.`;
   });
 }
 

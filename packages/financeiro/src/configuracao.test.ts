@@ -55,6 +55,17 @@ describe('configuração', () => {
     expect(await item('regime_tributario')).toMatchObject({ status: 'preenchido', valor: 'simples_nacional' });
   });
 
+  it('diária da equipe: começa a preencher, guarda centavos e pode voltar a vazio', async () => {
+    expect(await item('diaria_equipe_centavos')).toMatchObject({ status: 'a_preencher', tipo: 'dinheiro_opcional', valor: null });
+    await salvarConfiguracao(c.db, c.dono, 'diaria_equipe_centavos', 8000, { hoje });
+    expect(await item('diaria_equipe_centavos')).toMatchObject({ status: 'preenchido', valor: 8000 });
+    expect(await lerConfiguracao(c.db, 'diaria_equipe_centavos')).toBe(8000);
+    await expect(salvarConfiguracao(c.db, c.dono, 'diaria_equipe_centavos', 0, { hoje })).rejects.toThrow(/maior que zero/);
+    await salvarConfiguracao(c.db, c.dono, 'diaria_equipe_centavos', null, { hoje });
+    expect((await item('diaria_equipe_centavos')).status).toBe('a_preencher');
+    expect(await lerConfiguracao(c.db, 'diaria_equipe_centavos')).toBeNull();
+  });
+
   it('alíquota de imposto: começa a preencher, aceita 0% a 100% e pode voltar a vazio', async () => {
     expect(await item('aliquota_imposto')).toMatchObject({ status: 'a_preencher', tipo: 'percentual', valor: null });
     await salvarConfiguracao(c.db, c.dono, 'aliquota_imposto', { aliquotaBp: 600 }, { hoje });

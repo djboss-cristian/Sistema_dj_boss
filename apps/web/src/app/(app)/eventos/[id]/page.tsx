@@ -6,6 +6,7 @@ import { contratanteDoShow, opcoesDeCliente } from '@djboss/crm';
 import {
   ajudaVersusViagem,
   ehGastoDeViagem,
+  diasDeViagem,
   equipeDoShow,
   gastosDoShow,
   listarParcelas,
@@ -18,7 +19,7 @@ import {
   veTodosOsShows,
   type ClasseMargem,
 } from '@djboss/eventos';
-import { hojeEmSaoPaulo, statusExibido } from '@djboss/financeiro';
+import { hojeEmSaoPaulo, lerConfiguracao, listarCategorias, statusExibido } from '@djboss/financeiro';
 import { podeVerFicha } from '@djboss/producao';
 import { BotaoApagar } from '@/components/apagar';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
@@ -34,6 +35,7 @@ import {
   definirParcelasAcao,
   duplicarEventoAcao,
   editarEventoAcao,
+  lancarDiariasAcao,
   lancarValorDaEquipeAcao,
   removerDeslocamentoAcao,
   removerEquipeAcao,
@@ -84,6 +86,20 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
   const equipe = await equipeDoShow(db(), acesso, id);
   const opcoesEquipe = editar ? await opcoesDaEquipe(db(), acesso) : null;
   const lancaFinanceiro = tem(acesso, 'financeiro', 'editar');
+  // "Lançar diárias": quem lança no Financeiro, com pessoas de equipe escaladas.
+  const podeLancarDiarias = lancaFinanceiro && aberto && equipe.some((p) => p.origem === 'equipe');
+  const diaria = podeLancarDiarias
+    ? await (async () => {
+        const valor = await lerConfiguracao(db(), 'diaria_equipe_centavos');
+        const categorias = (await listarCategorias(db(), acesso, 'pj')).filter((c) => c.tipo === 'despesa');
+        return {
+          valorCentavos: typeof valor === 'number' && valor > 0 ? valor : null,
+          categorias,
+          padrao: categorias.find((c) => c.nome === 'Logística')?.id ?? categorias[0]?.id,
+          dias: diasDeViagem(e.deslocamentos, e.data),
+        };
+      })()
+    : null;
   const vendedor = pessoas.find((p) => p.id === e.vendedorId)?.nome;
   const verCache = e.cacheCentavos != null || veTodosOsShows(acesso) || e.vendedorId === acesso.usuarioId;
   const verFicha = await podeVerFicha(db(), acesso, id);
@@ -223,6 +239,23 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
             )}
             {e.financeiro && equipe.some((p) => p.status === 'pendente') && (
               <p className="ajuda mt-2">Valor pendente: a pessoa está na equipe, mas a despesa ainda não foi lançada no financeiro.</p>
+            )}
+            {diaria && diaria.valorCentavos == null && (
+              <p role="alert" className="mt-3 text-sm font-semibold text-amarelo">
+                Falta configurar o valor da diária em Configurações. Você pode informar o valor em "Lançar diárias" só desta vez.
+              </p>
+            )}
+            {diaria && (
+              <details className="mt-3">
+                <summary className="cursor-pointer font-semibold">Lançar diárias</summary>
+                <Formulario acao={lancarDiariasAcao} rotulo="Lançar diárias" rotuloEnviando="Lançando…" limparAoSalvar={false} className="mt-3 grid gap-4 sm:grid-cols-3 [&>*]:min-w-0">
+                  <input type="hidden" name="eventoId" value={e.id} />
+                  <Campo rotulo="Dias" nome="dias" type="number" min={1} max={60} step={1} defaultValue={diaria.dias} required ajuda="Do dia da saída ao dia da chegada, contando os dois." />
+                  <Campo rotulo="Valor por dia (R$)" nome="valorDia" inputMode="decimal" defaultValue={valorParaCampo(diaria.valorCentavos)} placeholder="0,00" required />
+                  <Escolha rotulo="Categoria" nome="categoriaId" defaultValue={diaria.padrao} opcoes={diaria.categorias.map((c) => ({ valor: c.id, texto: c.nome }))} />
+                </Formulario>
+                <p className="ajuda mt-2">Uma despesa prevista por pessoa da equipe, com vencimento na data do show. Quem já tem diária neste show não ganha outra.</p>
+              </details>
             )}
             {editar && opcoesEquipe && (
               <details className="mt-3">

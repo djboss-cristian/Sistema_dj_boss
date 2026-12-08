@@ -48,7 +48,9 @@ export type DefinicaoItem =
   /** Texto que pode ficar vazio. `formato` confere CNPJ ou data (AAAA-MM-DD). `vazioValido`: vazio já conta como preenchido. */
   | (ItemBase & { tipo: 'texto_opcional'; formato?: 'cnpj' | 'data'; vazioValido?: boolean; dica?: string; contato?: boolean })
   /** Número inteiro com padrão (prazos em dias, raio em km). */
-  | (ItemBase & { tipo: 'numero'; padrao: number; min: number; max: number; unidade: string });
+  | (ItemBase & { tipo: 'numero'; padrao: number; min: number; max: number; unidade: string })
+  /** Valor em reais guardado em centavos (inteiro positivo). Opcional: sem valor, fica "a preencher". */
+  | (ItemBase & { tipo: 'dinheiro_opcional'; dica?: string });
 
 /**
  * Tipos de quarto da room list e as vagas de cada um. No tipo "outro" as vagas são
@@ -321,6 +323,13 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     ajuda: 'Texto que a ficha de cada show já traz. Cada show pode ajustar o seu.',
   },
   {
+    chave: 'diaria_equipe_centavos', secao: 'producao',
+    rotulo: 'Diária da equipe (por dia)',
+    tipo: 'dinheiro_opcional',
+    dica: 'Ex.: 80,00',
+    ajuda: 'Valor por pessoa e por dia de viagem. O botão "Lançar diárias" do show usa este valor; cada show pode ajustar na hora. Em branco, o botão avisa que falta configurar.',
+  },
+  {
     chave: 'room_list', secao: 'producao',
     rotulo: 'Room list (quartos)',
     tipo: 'lista',
@@ -565,6 +574,13 @@ export async function salvarConfiguracao(
     const maxBp = d.maxBp ?? 10000;
     const faixa = `O percentual vai de ${minBp / 100}% a ${maxBp / 100}%.`;
     gravar = validar(z.number({ message: 'Informe um percentual.' }).int('Informe um percentual.').min(minBp, faixa).max(maxBp, faixa), valor);
+  } else if (d.tipo === 'dinheiro_opcional') {
+    if (valor == null) {
+      gravar = null;
+      status = 'a_preencher';
+    } else {
+      gravar = validar(z.number({ message: 'Informe um valor.' }).int('Informe um valor.').positive('Informe um valor maior que zero.').max(100_000_000, 'Valor alto demais.'), valor);
+    }
   } else if (d.tipo === 'texto_opcional') {
     gravar = textoOpcional(d, valor);
     if (gravar === '' && !d.vazioValido) status = 'a_preencher';

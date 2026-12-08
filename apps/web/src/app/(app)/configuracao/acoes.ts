@@ -33,6 +33,9 @@ export async function salvarConfiguracaoAcao(_: Resultado, f: FormData): Promise
       const n = Number(texto(f, 'valor').replace(',', '.'));
       if (!Number.isFinite(n)) throw new Error('Informe um percentual.');
       valor = Math.round(n * 100);
+    } else if (item.tipo === 'dinheiro_opcional') {
+      const v = texto(f, 'valor');
+      valor = v ? paraCentavos(v) : null;
     } else if (item.tipo === 'percentual') {
       valor = { aliquotaBp: bpDePercentual(texto(f, 'valor')) };
     } else {

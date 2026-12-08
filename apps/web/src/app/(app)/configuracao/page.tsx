@@ -239,6 +239,17 @@ function CamposDoItem({ item }: { item: ItemConfiguracao }) {
       />
     );
   }
+  if (d.tipo === 'dinheiro_opcional') {
+    return (
+      <Campo
+        rotulo="Valor (R$)"
+        nome="valor"
+        inputMode="decimal"
+        placeholder={d.dica ?? 'Em branco: sem valor'}
+        defaultValue={typeof item.valor === 'number' ? valorParaCampo(item.valor) : ''}
+      />
+    );
+  }
   if (d.tipo === 'percentual') {
     const v = (item.valor ?? {}) as { aliquotaBp?: number | null };
     return (
