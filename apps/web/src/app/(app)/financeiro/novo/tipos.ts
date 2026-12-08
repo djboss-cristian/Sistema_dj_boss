@@ -36,6 +36,8 @@ export interface PayloadLancamento {
   /** "Dividir entre shows": as partes substituem o show direto. */
   rateio?: RateioDoFormulario | null;
   divisao: { integrante: string; tipo: 'percentual' | 'valor'; quantidade: string }[];
+  /** Reembolso: pessoa que pagou do próprio bolso. Vazio = saiu do caixa. Itens antigos da fila não têm. */
+  pagoPorPessoaId?: string;
 }
 
 export type RespostaLancamento = { erro?: string; ok?: string; id?: string; modeloId?: string };

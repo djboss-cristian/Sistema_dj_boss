@@ -4,6 +4,8 @@ export const ABAS_FINANCEIRO = [
   { chave: 'lancamentos', href: '/financeiro/lancamentos', texto: 'Lançamentos' },
   // Cupons enviados pelo celular esperando o ok. Só para quem edita o Financeiro; o layout soma a contagem.
   { chave: 'cupons', href: '/financeiro/cupons', texto: 'Para confirmar' },
+  // Despesas pagas por uma pessoa do próprio bolso, esperando o reembolso.
+  { chave: 'reembolsos', href: '/financeiro/reembolsos', texto: 'A reembolsar' },
   { chave: 'recebimentos', href: '/financeiro/recebimentos', texto: 'Recebimentos' },
   { chave: 'despesas-fixas', href: '/financeiro/despesas-fixas', texto: 'Despesas fixas' },
   { chave: 'ajustes', href: '/financeiro/ajustes', texto: 'Ajustes e juros' },

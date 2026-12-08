@@ -21,6 +21,8 @@ export interface DadosConfirmacao {
   grupos: { categoriaId: string; valor: string }[];
   /** lancamentoIds do candidato escolhido ("Juntar com este"); vazio = lançar separado. */
   juntarCom: string[];
+  /** Pessoa que pagou do próprio bolso (reembolso); vazio = saiu do caixa. */
+  pagoPorPessoaId?: string;
 }
 
 const ID = /^[0-9a-f-]{36}$/i;
@@ -52,7 +54,7 @@ export async function confirmarCupomAcao(_: Resultado, f: FormData): Promise<Res
       cartaoId: idOuNulo(d.cartaoId),
       eventoId: tipoDestino === 'evento' ? idOuNulo(destinoId ?? '') : null,
       centroCustoId: tipoDestino === 'centro' ? idOuNulo(destinoId ?? '') : null,
-      pagoPorPessoaId: null,
+      pagoPorPessoaId: !d.juntarCom?.length && d.formaPagamento !== 'cartao_credito' ? idOuNulo(d.pagoPorPessoaId ?? '') : null,
       grupos,
       juntarCom: Array.isArray(d.juntarCom) && d.juntarCom.length ? d.juntarCom.filter((x) => ID.test(x)) : null,
     });

@@ -13,6 +13,7 @@ import {
   listarContas,
   NOMES_FORMA,
   obterLancamento,
+  pessoasParaPagoPor,
   sugestaoDoCupom,
   type Candidato,
 } from '@djboss/financeiro';
@@ -56,13 +57,14 @@ export default async function PaginaConfirmarCupom({ params }: { params: Promise
   }
 
   const hoje = hojeEmSaoPaulo();
-  const [caixas, contas, cartoes, categorias, shows, centros] = await Promise.all([
+  const [caixas, contas, cartoes, categorias, shows, centros, pessoas] = await Promise.all([
     listarCaixas(db(), acesso),
     listarContas(db(), acesso),
     listarCartoes(db(), acesso),
     listarCategorias(db(), acesso),
     showsParaLancamento(db(), acesso, hoje),
     listarCentrosCusto(db(), acesso),
+    pessoasParaPagoPor(db(), acesso),
   ]);
 
   // "Já existe um lançamento parecido": despesas vindas da fatura ou do banco. Cupom marcado "não juntar" só lança separado.
@@ -122,6 +124,7 @@ export default async function PaginaConfirmarCupom({ params }: { params: Promise
         formas={FORMAS_PAGAMENTO.map((f) => ({ valor: f, texto: NOMES_FORMA[f] }))}
         shows={shows.map((x) => ({ id: x.id, nome: x.rotulo }))}
         centros={centros.map((c) => ({ id: c.id, nome: c.nome }))}
+        pessoas={pessoas.map((x) => ({ id: x.id, nome: x.nome }))}
         candidatos={candidatos}
         naoJuntar={s.naoJuntar}
       />

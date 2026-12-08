@@ -29,6 +29,8 @@ export interface DadosFormulario {
   shows: { id: string; rotulo: string; cacheCentavos?: number | null }[];
   /** Centros de custo além dos shows (Carro, Estúdio, turnê). */
   centros?: { id: string; nome: string }[];
+  /** Pessoas para o campo "Pago por" (reembolso). */
+  pessoas?: { id: string; nome: string }[];
   eventoInicial?: string;
   /** Show do dia (ou da véspera), já no formato da lista: "evento:<id>". */
   destinoSugerido?: string;
@@ -66,6 +68,7 @@ export function FormularioLancamento(d: DadosFormulario) {
   const [criadas, setCriadas] = useState<{ id: string; nome: string; tipo: 'receita' | 'despesa' }[]>([]);
   const [forma, setForma] = useState(d.cartaoInicial && d.modoInicial === 'despesa' ? 'cartao_credito' : d.repeticaoInicial === 'unica' ? 'pix' : 'boleto');
   const [jaPago, setJaPago] = useState(false);
+  const [pagoPor, setPagoPor] = useState('');
   const [divisao, setDivisao] = useState<Linha[]>([]);
   /** Centro de custo: "evento:<id>" (cada show é um centro de custo), "centro:<id>" ou vazio. */
   const destinoInicial = d.eventoInicial ? `evento:${d.eventoInicial}` : (d.destinoSugerido ?? '');
@@ -188,6 +191,10 @@ export function FormularioLancamento(d: DadosFormulario) {
   const divisaoAtiva = dividir && modo === 'despesa' && !recorrente;
   const partes = calcularPartes(centavosDoTexto(valorTexto), linhasRateio, modoRateio, tipoManual);
 
+  // "Pago por": só despesa avulsa, fora do cartão e sem repetição. Conta e "já paguei" ficam de fora: a despesa fica a reembolsar.
+  const pagoPorAtivo = Boolean(pagoPor) && modo === 'despesa' && !cartao && !recorrente && !debitoDoCartao;
+  const mostraPagoPor = modo === 'despesa' && !cartao && !recorrente && !debitoDoCartao && (d.pessoas?.length ?? 0) > 0;
+
   function montar(f: FormData): PayloadLancamento {
     const t = (k: string) => String(f.get(k) ?? '').trim();
     const ligado = modo !== 'transferencia' && !recorrente && !divisaoAtiva;
@@ -199,13 +206,13 @@ export function FormularioLancamento(d: DadosFormulario) {
       categoriaId: modo === 'transferencia' ? '' : categoriaId,
       subcategoriaId,
       caixaId,
-      contaId: t('contaId'),
+      contaId: pagoPorAtivo ? '' : t('contaId'),
       caixaDestinoId: t('caixaDestinoId'),
       formaPagamento: forma,
       cartaoId: cartao ? t('cartaoId') : debitoDoCartao ? cartaoDebito : '',
       parcelas: t('parcelas') || '1',
       data: t('data'),
-      jaPago: !recorrente && !cartao && !debitoDoCartao && jaPago,
+      jaPago: !recorrente && !cartao && !debitoDoCartao && !pagoPorAtivo && jaPago,
       dataPagamento: t('dataPagamento'),
       repeticao: modo === 'despesa' && !cartao ? repeticao : 'unica',
       termino: t('termino'),
@@ -223,6 +230,7 @@ export function FormularioLancamento(d: DadosFormulario) {
           }
         : null,
       divisao: modo === 'despesa' && !recorrente ? divisao : [],
+      pagoPorPessoaId: pagoPorAtivo ? pagoPor : '',
     };
   }
 
@@ -230,6 +238,7 @@ export function FormularioLancamento(d: DadosFormulario) {
     ref.current?.reset();
     zerarCategoria();
     setJaPago(false);
+    setPagoPor('');
     setDivisao([]);
     setChave(novaChave());
     pedidoDestino.current++;
@@ -629,7 +638,7 @@ export function FormularioLancamento(d: DadosFormulario) {
             </p>
           )}
         </div>
-      ) : debitoDoCartao ? null : (
+      ) : debitoDoCartao ? null : pagoPorAtivo ? null : (
         contas.length > 0 && (
           <label className="block">
             <span className="rotulo">{modo === 'transferencia' ? 'Conta de saída' : 'Conta'} (opcional)</span>
@@ -667,6 +676,25 @@ export function FormularioLancamento(d: DadosFormulario) {
         </>
       )}
 
+      {mostraPagoPor && (
+        <label className="block">
+          <span className="rotulo">Pago por (opcional)</span>
+          <select name="pagoPor" value={pagoPor} onChange={(e) => setPagoPor(e.target.value)} className="campo">
+            <option value="">Ninguém: saiu do caixa</option>
+            {d.pessoas!.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.nome}
+              </option>
+            ))}
+          </select>
+          {pagoPorAtivo && (
+            <span className="ajuda mt-1 block">
+              A despesa fica a reembolsar, sem conta. Ela já conta como custo, e o dinheiro só sai do caixa quando você reembolsar.
+            </span>
+          )}
+        </label>
+      )}
+
       {modo === 'despesa' && !cartao && (
         <fieldset className="grid gap-3">
           <legend className="rotulo">Repete?</legend>
@@ -696,7 +724,7 @@ export function FormularioLancamento(d: DadosFormulario) {
         </fieldset>
       )}
 
-      {modo !== 'transferencia' && !cartao && !recorrente && !debitoDoCartao && (
+      {modo !== 'transferencia' && !cartao && !recorrente && !debitoDoCartao && !pagoPorAtivo && (
         <div className="grid gap-3">
           <label className="flex min-h-11 items-center gap-3">
             <input type="checkbox" checked={jaPago} onChange={(e) => setJaPago(e.target.checked)} className="size-5 accent-couro" />

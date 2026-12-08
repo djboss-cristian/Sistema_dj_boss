@@ -26,3 +26,4 @@ export * from './sugestao';
 export * from './rateio';
 export * from './explorar';
 export * from './cupons';
+export * from './reembolsos';

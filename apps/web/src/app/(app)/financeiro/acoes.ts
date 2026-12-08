@@ -199,6 +199,7 @@ export async function salvarLancamento(p: PayloadLancamento): Promise<RespostaLa
       etiquetas: p.etiquetas.split(','),
       divisao: divisao.length ? divisao : undefined,
       chaveOffline: p.chaveOffline,
+      pagoPorPessoaId: p.modo === 'despesa' && !cartao && p.pagoPorPessoaId ? p.pagoPorPessoaId : null,
     });
     criado.id = ids[0];
     if (jaExistia) return 'Este lançamento já tinha sido registrado.';

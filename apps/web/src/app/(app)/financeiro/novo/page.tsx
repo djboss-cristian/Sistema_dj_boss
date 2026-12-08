@@ -8,6 +8,7 @@ import {
   listarCentrosCusto,
   listarContas,
   NOMES_FORMA,
+  pessoasParaPagoPor,
   nomeDoEscopo,
   tiposDoEscopo,
 } from '@djboss/financeiro';
@@ -33,7 +34,7 @@ export default async function PaginaNovo({ searchParams }: { searchParams: Promi
   const modo = (['despesa', 'receita', 'transferencia'] as Modo[]).includes(sp.tipo as Modo) ? (sp.tipo as Modo) : 'despesa';
   const hoje = hojeEmSaoPaulo();
   const escopo = await escopoAtual();
-  const [todosCaixas, contas, cartoes, categorias, shows, centros, sugestao] = await Promise.all([
+  const [todosCaixas, contas, cartoes, categorias, shows, centros, sugestao, pessoas] = await Promise.all([
     listarCaixas(db(), acesso),
     listarContas(db(), acesso),
     listarCartoes(db(), acesso),
@@ -41,6 +42,7 @@ export default async function PaginaNovo({ searchParams }: { searchParams: Promi
     escopo === 'pj' ? showsParaLancamento(db(), acesso, hoje) : Promise.resolve([]),
     listarCentrosCusto(db(), acesso),
     escopo === 'pj' ? sugerirCentroCusto(db(), acesso, hoje) : Promise.resolve(null),
+    pessoasParaPagoPor(db(), acesso),
   ]);
   // Só o caixa escolhido (PJ ou PF): as categorias e os cartões dele.
   const caixas = todosCaixas.filter((c) => tiposDoEscopo(escopo).includes(c.tipo));
@@ -73,6 +75,7 @@ export default async function PaginaNovo({ searchParams }: { searchParams: Promi
             formas={FORMAS_PAGAMENTO.map((f) => ({ valor: f, texto: NOMES_FORMA[f] }))}
             shows={shows}
             centros={centros.map((c) => ({ id: c.id, nome: c.nome }))}
+            pessoas={pessoas}
             eventoInicial={evento}
             destinoSugerido={evento ? undefined : sugerido || undefined}
           />

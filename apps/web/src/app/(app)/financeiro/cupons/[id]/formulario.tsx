@@ -47,6 +47,7 @@ export function FormularioCupom({
   formas,
   shows,
   centros,
+  pessoas,
   candidatos,
   naoJuntar,
 }: {
@@ -70,6 +71,8 @@ export function FormularioCupom({
   formas: { valor: string; texto: string }[];
   shows: Opcao[];
   centros: Opcao[];
+  /** Pessoas para "Pago por" (reembolso). */
+  pessoas: Opcao[];
   candidatos: CandidatoTela[];
   naoJuntar: boolean;
 }) {
@@ -82,6 +85,7 @@ export function FormularioCupom({
   const [contaId, setContaId] = useState(inicial.contaId);
   const [cartaoId, setCartaoId] = useState(inicial.cartaoId);
   const [destino, setDestino] = useState(inicial.destino);
+  const [pagoPor, setPagoPor] = useState('');
   const [grupos, setGrupos] = useState<Grupo[]>(inicial.grupos);
   // null = ainda não escolheu; '' = "Lançar separado"; senão a chave do candidato.
   const [juntar, setJuntar] = useState<string | null>(candidatos.length ? null : '');
@@ -92,6 +96,8 @@ export function FormularioCupom({
   const cartoesDoCaixa = cartoes.filter((c) => c.caixaId === caixaId);
   const escolhido = candidatos.find((c) => c.chave === juntar) ?? null;
   const alvo = escolhido ? escolhido.valorCentavos : inicial.totalLidoCentavos;
+  // "Pago por" não vale no cartão de crédito nem ao juntar com um lançamento que já existe.
+  const podePagoPor = pessoas.length > 0 && forma !== 'cartao_credito' && !escolhido;
   const soma = grupos.reduce((t, g) => t + (centavos(g.valor) ?? 0), 0);
 
   const dados: DadosConfirmacao = useMemo(
@@ -105,8 +111,9 @@ export function FormularioCupom({
       destino,
       grupos: grupos.map((g) => ({ categoriaId: g.categoriaId, valor: g.valor })),
       juntarCom: escolhido ? escolhido.lancamentoIds : [],
+      pagoPorPessoaId: podePagoPor ? pagoPor : '',
     }),
-    [data, descricao, caixaId, forma, contaId, cartaoId, destino, grupos, escolhido],
+    [data, descricao, caixaId, forma, contaId, cartaoId, destino, grupos, escolhido, podePagoPor, pagoPor],
   );
 
   const mudarGrupo = (i: number, m: Partial<Grupo>) => setGrupos((gs) => gs.map((g, j) => (j === i ? { ...g, ...m } : g)));
@@ -247,7 +254,7 @@ export function FormularioCupom({
                   ))}
                 </select>
               </label>
-            ) : usaConta(forma) ? (
+            ) : usaConta(forma) && !(podePagoPor && pagoPor) ? (
               <label className="block">
                 <span className="rotulo">Conta</span>
                 <select className="campo" value={contaId} onChange={(e) => setContaId(e.target.value)}>
@@ -260,6 +267,34 @@ export function FormularioCupom({
                 </select>
               </label>
             ) : null}
+            {pessoas.length > 0 && (
+              <label className="block sm:col-span-2">
+                <span className="rotulo">Pago por (opcional)</span>
+                <select
+                  className="campo"
+                  value={podePagoPor ? pagoPor : ''}
+                  onChange={(e) => setPagoPor(e.target.value)}
+                  disabled={!podePagoPor}
+                  aria-describedby="ajuda-pago-por"
+                >
+                  <option value="">Ninguém: saiu do caixa</option>
+                  {pessoas.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nome}
+                    </option>
+                  ))}
+                </select>
+                <span id="ajuda-pago-por" className="ajuda mt-1 block">
+                  {escolhido
+                    ? 'Não vale ao juntar com um lançamento que já existe.'
+                    : forma === 'cartao_credito'
+                      ? 'Não vale para compra no cartão de crédito.'
+                      : podePagoPor && pagoPor
+                        ? 'A despesa fica a reembolsar, sem conta. O dinheiro só sai do caixa quando você reembolsar.'
+                        : 'Se alguém pagou do próprio bolso, escolha a pessoa: a despesa vai para “A reembolsar”.'}
+                </span>
+              </label>
+            )}
             <label className="block sm:col-span-2">
               <span className="rotulo">Show ou centro de custo</span>
               <select className="campo" value={destino} onChange={(e) => setDestino(e.target.value)}>
