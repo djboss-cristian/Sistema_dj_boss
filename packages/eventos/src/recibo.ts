@@ -2,14 +2,16 @@
  * Recibo do cachê: dados (só com Financeiro) e PDF de 1 página.
  * O valor é a soma das receitas pagas do show; sem valor recebido, não há recibo.
  */
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import { vivo, type Db } from '@djboss/db';
 import { cliente, evento, lancamento } from '@djboss/db/schema';
 import { exigir, type Acesso } from '@djboss/core';
-import { lerConfiguracao } from '@djboss/financeiro';
+import { hojeEmSaoPaulo, lerConfiguracao } from '@djboss/financeiro';
 
 export class PedidoInvalido extends Error {}
+/** Show inexistente ou na lixeira. */
+export class ShowNaoEncontrado extends PedidoInvalido {}
 
 const UNIDADES = ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez', 'onze', 'doze', 'treze', 'quatorze', 'quinze', 'dezesseis', 'dezessete', 'dezoito', 'dezenove'];
 const DEZENAS = ['', '', 'vinte', 'trinta', 'quarenta', 'cinquenta', 'sessenta', 'setenta', 'oitenta', 'noventa'];
@@ -33,19 +35,19 @@ function inteiro(n: number): string {
     { valor: 1e6, singular: 'um milhão', plural: 'milhões' },
     { valor: 1e3, singular: 'mil', plural: 'mil' },
   ];
-  const partes: { texto: string; valor: number }[] = [];
+  const partes: { texto: string; q: number }[] = [];
   let resto = n;
   for (const e of escalas) {
     const q = Math.floor(resto / e.valor);
     resto %= e.valor;
-    if (q > 0) partes.push({ texto: q === 1 ? e.singular : `${inteiro(q)} ${e.plural}`, valor: q * e.valor });
+    if (q > 0) partes.push({ texto: q === 1 ? e.singular : `${inteiro(q)} ${e.plural}`, q });
   }
-  if (resto > 0) partes.push({ texto: ate999(resto), valor: resto });
+  if (resto > 0) partes.push({ texto: ate999(resto), q: resto });
   // "e" antes da última parte quando ela é menor que 100 ou redonda em centenas ("dois mil e quinhentos").
   return partes.reduce((acc, p, i) => {
     if (i === 0) return p.texto;
     const ultima = i === partes.length - 1;
-    const liga = ultima && (p.valor < 100 || p.valor % 100 === 0);
+    const liga = ultima && (p.q < 100 || p.q % 100 === 0);
     return `${acc}${liga ? ' e ' : ' '}${p.texto}`;
   }, '');
 }
@@ -83,15 +85,16 @@ export async function dadosDoRecibo(db: Db, a: Acesso, eventoId: string): Promis
     .select({ nome: evento.nome, data: evento.data, cidade: evento.cidade, contratante: evento.contratante, clienteId: evento.clienteId })
     .from(evento)
     .where(and(eq(evento.id, eventoId), vivo(evento)));
-  if (!e) throw new PedidoInvalido('Show não encontrado.');
+  if (!e) throw new ShowNaoEncontrado('Show não encontrado.');
   const recebidos = await db
-    .select({ valorCentavos: lancamento.valorCentavos, dataPagamento: lancamento.dataPagamento })
+    .select({ valorCentavos: lancamento.valorCentavos, dataPagamento: lancamento.dataPagamento, vencimento: lancamento.vencimento })
     .from(lancamento)
-    .where(and(eq(lancamento.eventoId, eventoId), eq(lancamento.tipo, 'receita'), eq(lancamento.status, 'pago'), vivo(lancamento)))
+    .where(and(eq(lancamento.eventoId, eventoId), eq(lancamento.tipo, 'receita'), eq(lancamento.status, 'pago'), isNull(lancamento.ajusteDeId), vivo(lancamento)))
     .orderBy(asc(lancamento.dataPagamento));
+  // Pago sem data (não deveria): cai no vencimento.
   const total = recebidos.reduce((s, r) => s + (r.valorCentavos ?? 0), 0);
   if (total <= 0) throw new PedidoInvalido('Nenhum valor recebido deste show ainda.');
-  const recebidoEm = recebidos.map((r) => r.dataPagamento).filter((d): d is string => !!d).at(-1)!;
+  const recebidoEm = recebidos.map((r) => r.dataPagamento ?? r.vencimento).sort().at(-1) ?? hojeEmSaoPaulo();
 
   let contratante = e.contratante ?? '';
   if (e.clienteId) {
@@ -113,7 +116,7 @@ export async function dadosDoRecibo(db: Db, a: Acesso, eventoId: string): Promis
 
 /** As fontes padrão do PDF só têm o alfabeto latino (WinAnsi): o resto vira "?". */
 const PERMITIDOS = new Set('–—•‘’“”…€›'.split(''));
-const seguro = (t: string) => t.replace(/[\r\n]+/g, ' ').replace('−', '-').replace(/[^\x20-\x7e\xa0-\xff]/g, (ch) => (PERMITIDOS.has(ch) ? ch : '?'));
+const seguro = (t: string) => t.replace(/[\r\n]+/g, ' ').replaceAll('−', '-').replace(/[^\x20-\x7e\xa0-\xff]/g, (ch) => (PERMITIDOS.has(ch) ? ch : '?'));
 const dataBR = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 const reais = (c: number) => `R$ ${(c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -157,7 +160,7 @@ export async function pdfRecibo(r: DadosDoRecibo, geradoEm: string): Promise<Uin
     y -= tam + 6;
   };
 
-  linha(r.emitente.nome, 12, negrito);
+  for (const l of quebrar(r.emitente.nome, negrito, 12, util)) linha(l, 12, negrito);
   if (r.emitente.cnpj) linha(`CNPJ ${r.emitente.cnpj}`, 10, normal, suave);
   if (r.emitente.endereco) for (const l of quebrar(r.emitente.endereco, normal, 10, util)) linha(l, 10, normal, suave);
   y -= 30;
@@ -179,7 +182,7 @@ export async function pdfRecibo(r: DadosDoRecibo, geradoEm: string): Promise<Uin
   y -= 70;
   pagina.drawLine({ start: { x: M, y }, end: { x: M + 240, y }, thickness: 0.8, color: texto });
   y -= 4;
-  linha(r.emitente.nome, 10, normal, suave);
+  for (const l of quebrar(r.emitente.nome, normal, 10, util)) linha(l, 10, normal, suave);
   if (r.emitente.cnpj) linha(`CNPJ ${r.emitente.cnpj}`, 10, normal, suave);
 
   const rodape = seguro(`DJ Boss Sistema · gerado em ${dataBR(geradoEm)}`);

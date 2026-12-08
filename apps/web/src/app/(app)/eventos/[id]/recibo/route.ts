@@ -1,5 +1,5 @@
 import { AcessoNegado } from '@djboss/core';
-import { dadosDoRecibo, PedidoInvalido, pdfRecibo } from '@djboss/eventos';
+import { dadosDoRecibo, PedidoInvalido, pdfRecibo, ShowNaoEncontrado } from '@djboss/eventos';
 import { hojeEmSaoPaulo } from '@djboss/financeiro';
 import { db } from '@/lib/db';
 import { obterAcesso } from '@/lib/sessao';
@@ -25,6 +25,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     });
   } catch (e) {
     if (e instanceof AcessoNegado) return texto('Você não tem acesso a este recibo.', 403);
+    if (e instanceof ShowNaoEncontrado) return texto(e.message, 404);
     if (e instanceof PedidoInvalido) return texto(e.message, 422);
     // Erro inesperado: o detalhe técnico fica só no servidor.
     console.error('Recibo do cachê: falha ao gerar o PDF.', e);

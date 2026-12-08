@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 import { AcessoNegado } from '@djboss/core';
-import { criarLancamento, marcarComoPago, salvarConfiguracao } from '@djboss/financeiro';
+import { criarLancamento, marcarComoPago, registrarAjuste, salvarConfiguracao } from '@djboss/financeiro';
 import { criarEvento } from './eventos';
-import { dadosDoRecibo, PedidoInvalido, pdfRecibo, valorPorExtenso } from './recibo';
+import { dadosDoRecibo, PedidoInvalido, pdfRecibo, ShowNaoEncontrado, valorPorExtenso } from './recibo';
 import { montarCenario, SHOW_VERDE } from './teste-apoio';
 
 let c: Awaited<ReturnType<typeof montarCenario>>;
@@ -52,6 +52,9 @@ describe('valor por extenso', () => {
     expect(valorPorExtenso(250000)).toBe('dois mil e quinhentos reais');
     expect(valorPorExtenso(10000000)).toBe('cem mil reais');
     expect(valorPorExtenso(1)).toBe('um centavo');
+    expect(valorPorExtenso(123400000)).toBe('um milhão duzentos e trinta e quatro mil reais');
+    expect(valorPorExtenso(150000000)).toBe('um milhão e quinhentos mil reais');
+    expect(valorPorExtenso(120000000)).toBe('um milhão e duzentos mil reais');
   });
 });
 
@@ -82,6 +85,27 @@ describe('recibo do cachê', () => {
     const bytes = await pdfRecibo(r, '2027-03-16');
     expect(Buffer.from(bytes.slice(0, 5)).toString()).toBe('%PDF-');
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+  });
+
+  it('show inexistente é "não encontrado"', async () => {
+    await expect(dadosDoRecibo(c.db, c.financeiro, '00000000-0000-4000-8000-000000000000')).rejects.toThrow(ShowNaoEncontrado);
+  });
+
+  it('desconto e juros são ajustes de despesa: não mexem no que foi recebido', async () => {
+    const { ids } = await criarLancamento(c.db, c.financeiro, {
+      tipo: 'despesa',
+      descricao: 'Hotel (exemplo)',
+      categoriaId: c.cat('Logística'),
+      valorCentavos: 30000,
+      vencimento: '2027-03-13',
+      caixaId: c.caixas.pj,
+      formaPagamento: 'pix',
+      eventoId: pago,
+    });
+    await marcarComoPago(c.db, c.financeiro, ids[0]!, { dataPagamento: '2027-03-12' });
+    await registrarAjuste(c.db, c.financeiro, ids[0]!, { tipo: 'desconto', valorCentavos: 5000, data: '2027-03-12' });
+    await registrarAjuste(c.db, c.financeiro, ids[0]!, { tipo: 'juros', valorCentavos: 2000, data: '2027-03-12' });
+    expect((await dadosDoRecibo(c.db, c.financeiro, pago)).recebidoCentavos).toBe(1000000);
   });
 
   it('o vendedor não vê', async () => {
