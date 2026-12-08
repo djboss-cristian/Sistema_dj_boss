@@ -152,14 +152,21 @@ export async function relatorioSemanal(db: Db, a: Acesso, d: { referencia: strin
 const dm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 const dmy = (d: string) => `${dm(d)}/${d.slice(0, 4)}`;
 
-export async function pdfSemanal(r: RelatorioSemanal, geradoEm: string): Promise<Uint8Array> {
+/** Margem da página A4 (pontos): o conteúdo não pode descer abaixo dela. */
+export const MARGEM_SEMANAL = 36;
+
+/** Desenha a página e devolve também onde o conteúdo terminou (y) e as linhas "+N", para conferir que coube. */
+export async function desenharSemanal(
+  r: RelatorioSemanal,
+  geradoEm: string,
+): Promise<{ bytes: Uint8Array; yFinal: number; margemInferior: number; linhasMais: string[] }> {
   const doc = await PDFDocument.create();
   doc.setTitle(seguro(`Relatório semanal ${dmy(r.semana.de)} a ${dmy(r.semana.ate)}`));
   doc.setCreator('DJ Boss Sistema');
   doc.setProducer('DJ Boss Sistema');
   const normal = await doc.embedFont(StandardFonts.Helvetica);
   const negrito = await doc.embedFont(StandardFonts.HelveticaBold);
-  const [L, A, M] = [595, 842, 36];
+  const [L, A, M] = [595, 842, MARGEM_SEMANAL];
   const util = L - 2 * M;
   const cor = { texto: rgb(0.15, 0.13, 0.12), suave: rgb(0.42, 0.38, 0.34), faixa: rgb(0.95, 0.93, 0.9) };
   const pagina: PDFPage = doc.addPage([L, A]);
@@ -179,7 +186,12 @@ export async function pdfSemanal(r: RelatorioSemanal, geradoEm: string): Promise
     texto(t, M + 4, 10, negrito);
     y -= 18;
   };
-  const mais = (n: number, o: string) => n > 0 && linha(`+${n} ${o}`, 8, normal, cor.suave);
+  const linhasMais: string[] = [];
+  const mais = (n: number, o: string) => {
+    if (n <= 0) return;
+    linhasMais.push(`+${n} ${o}`);
+    linha(`+${n} ${o}`, 8, normal, cor.suave);
+  };
 
   texto('Relatório semanal', M, 16, negrito);
   y -= 18;
@@ -240,6 +252,7 @@ export async function pdfSemanal(r: RelatorioSemanal, geradoEm: string): Promise
       texto(formatarReais(d.semanaAnteriorCentavos), M + util - 100, 9, normal, cor.suave, 100, true);
       y -= 13;
     }
+    mais(r.maioresDespesas.length - LIMITES_SEMANAL.despesas, 'categorias');
   }
 
   secao('Próxima semana');
@@ -252,7 +265,11 @@ export async function pdfSemanal(r: RelatorioSemanal, geradoEm: string): Promise
   linha(`Contas a pagar na próxima semana: ${formatarReais(p.contasAPagarCentavos)}`);
   if (p.quarta) linha(`Quarta ${dm(p.quarta.data)}: ${formatarReais(p.quarta.esperadoCentavos)} esperados da agência`);
 
-  return doc.save();
+  return { bytes: await doc.save(), yFinal: y, margemInferior: M, linhasMais };
+}
+
+export async function pdfSemanal(r: RelatorioSemanal, geradoEm: string): Promise<Uint8Array> {
+  return (await desenharSemanal(r, geradoEm)).bytes;
 }
 
 // ---------------------------------------------------------------------------

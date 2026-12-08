@@ -367,7 +367,7 @@ function CartaoResumo({ r, aberto }: { r: ResumoSemanal; aberto: boolean }) {
           </div>
         )}
       </div>
-      {r.resultados && (
+      {r.resultados && r.shows && (
         <a href={`/relatorios/semanal/pdf?referencia=${r.semana.de}`} className="botao-secundario mt-4 inline-block">
           Baixar PDF
         </a>
