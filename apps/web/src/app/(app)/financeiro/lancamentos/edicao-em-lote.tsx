@@ -63,7 +63,7 @@ export function EdicaoEmLote({
 
       {marcados > 0 && (
         <section className="painel mb-4 grid min-w-0 gap-3 sm:grid-cols-2" aria-label="Editar selecionados">
-          <h2 className="text-lg font-bold sm:col-span-2">Editar selecionados</h2>
+          <h2 className="text-lg font-bold sm:col-span-2">Mudar de uma vez</h2>
           <label className="block min-w-0">
             <span className="rotulo">O que mudar</span>
             <select name="campo" className="campo" value={campo} onChange={(e) => setCampo(e.target.value as typeof campo)}>
@@ -144,7 +144,7 @@ export function EdicaoEmLote({
 
           <div className="grid min-w-0 gap-2 sm:col-span-2">
             <button type="submit" disabled={enviando} className="botao-principal w-full whitespace-normal sm:w-auto">
-              {enviando ? 'Salvando…' : 'Aplicar aos selecionados'}
+              {enviando ? 'Salvando…' : 'Editar selecionados'}
             </button>
           </div>
         </section>

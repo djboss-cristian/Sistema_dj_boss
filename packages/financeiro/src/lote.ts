@@ -1,7 +1,8 @@
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { vivo, type Db } from '@djboss/db';
-import { fatura, juncao, lancamento, transacaoBancaria } from '@djboss/db/schema';
-import { executarComo, exigir, type Acesso } from '@djboss/core';
+import { juncao, lancamento, transacaoBancaria } from '@djboss/db/schema';
+import { AcessoNegado, executarComo, exigir, type Acesso } from '@djboss/core';
 import { conferirCentroCusto } from './rateio';
 import { criarLancamento, editarLancamento, marcarComoPago, obterLancamento } from './lancamentos';
 import { rateioDoLancamento, temRateio } from './rateio';
@@ -11,6 +12,15 @@ import { hojeEmSaoPaulo } from './regras';
 export class PedidoInvalido extends Error {}
 
 const LIMITE_LOTE = 200;
+
+
+/** Mensagem que pode ir para a tela: de pedido, de acesso ou de regra do lançamento. Erro de banco não. */
+function motivoSeguro(e: unknown): string | null {
+  if (e instanceof AcessoNegado || e instanceof PedidoInvalido) return e.message;
+  if (!(e instanceof Error) || !e.message) return null;
+  if ('cause' in e || 'code' in e || /^Failed query/i.test(e.message)) return null;
+  return e.message;
+}
 
 /**
  * Cria uma cópia prevista do lançamento, com vencimento em `hoje`. A cópia não leva pagamento, anexo, cupom,
@@ -77,7 +87,6 @@ async function travadoPor(tx: Db, l: Linha): Promise<string | null> {
     const [p] = await tx
       .select({ id: lancamento.id })
       .from(lancamento)
-      .innerJoin(fatura, eq(fatura.id, lancamento.faturaPagaId))
       .where(and(eq(lancamento.faturaPagaId, l.faturaId), ne(lancamento.status, 'cancelado'), vivo(lancamento)))
       .limit(1);
     if (p) return 'A fatura do cartão já foi paga. Cancele o pagamento dela antes.';
@@ -106,6 +115,8 @@ async function voltarParaPrevisto(db: Db, a: Acesso, l: Linha): Promise<void> {
     if (l.cartaoId) throw new Error('Compras no cartão são pagas junto com a fatura.');
     if (l.ajusteDeId) throw new Error('Juros, multa e desconto não voltam para previsto.');
     if (l.antesDoControle) throw new Error('Foi recebido antes do início do controle.');
+    if (l.pagoPorPessoaId) throw new Error('É um reembolso já feito a uma pessoa. Cancele o reembolso antes.');
+    if (l.adiantamentoId) throw new Error('Faz parte de um adiantamento já acertado. Desfaça o acerto antes.');
     if (l.repasseId) throw new Error('Está num recebimento de quarta. Cancele o recebimento antes.');
     await tx
       .update(lancamento)
@@ -124,18 +135,21 @@ export async function editarEmLote(
   a: Acesso,
   ids: string[],
   m: MudancaEmLote,
-): Promise<{ alterados: number; pulados: { id: string; motivo: string }[] }> {
+): Promise<{ alterados: number; pulados: { id: string; descricao: string; motivo: string }[] }> {
   exigir(a, 'financeiro', 'editar');
   const lista = [...new Set(ids)];
   if (lista.length === 0) throw new PedidoInvalido('Escolha ao menos um lançamento.');
+  if (lista.some((id) => !z.uuid().safeParse(id).success)) throw new PedidoInvalido('Algum lançamento escolhido é inválido. Recarregue a página e tente de novo.');
   if (lista.length > LIMITE_LOTE) throw new PedidoInvalido(`Escolha no máximo ${LIMITE_LOTE} lançamentos por vez.`);
 
   let alterados = 0;
-  const pulados: { id: string; motivo: string }[] = [];
+  const pulados: { id: string; descricao: string; motivo: string }[] = [];
   for (const id of lista) {
+    let descricao = 'Lançamento';
     try {
       const [l] = await db.select().from(lancamento).where(and(eq(lancamento.id, id), vivo(lancamento)));
       if (!l) throw new Error('Lançamento não encontrado.');
+      descricao = l.descricao;
       if (m.campo !== 'centroCusto') {
         const motivo = await travadoPor(db, l);
         if (motivo) throw new Error(motivo);
@@ -154,7 +168,12 @@ export async function editarEmLote(
       }
       alterados++;
     } catch (e) {
-      pulados.push({ id, motivo: e instanceof Error && e.message ? e.message : 'Não foi possível alterar.' });
+      let motivo = motivoSeguro(e);
+      if (motivo == null) {
+        console.error(e);
+        motivo = 'Não foi possível alterar este lançamento.';
+      }
+      pulados.push({ id, descricao, motivo });
     }
   }
   return { alterados, pulados };

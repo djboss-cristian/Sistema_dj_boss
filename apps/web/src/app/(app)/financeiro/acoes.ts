@@ -25,7 +25,6 @@ import {
   informarValor,
   lancarDebito,
   marcarComoPago,
-  obterLancamento,
   pagarFatura,
   paraCentavos,
   registrarAnexo,
@@ -441,12 +440,10 @@ export async function editarSelecionadosAcao(_: ResultadoLote, f: FormData): Pro
     }
     const r = await editarEmLote(db(), acesso, ids, m);
     revalidarFinanceiro();
-    const nomes = new Map<string, string>();
-    for (const p of r.pulados) nomes.set(p.id, (await obterLancamento(db(), acesso, p.id).catch(() => null))?.descricao ?? 'Lançamento');
     const conta = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
     return {
       ok: `${conta(r.alterados, 'alterado', 'alterados')}, ${conta(r.pulados.length, 'pulado', 'pulados')}.`,
-      pulados: r.pulados.map((p) => ({ id: p.id, descricao: nomes.get(p.id) ?? 'Lançamento', motivo: p.motivo })),
+      pulados: r.pulados,
     };
   } catch (e) {
     if (e instanceof AcessoNegado || e instanceof PedidoInvalido) return { erro: e.message };

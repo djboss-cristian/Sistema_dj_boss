@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { conta as contaTabela, cupom, lancamento, transacaoBancaria } from '@djboss/db/schema';
+import { conta as contaTabela, cupom, lancamento, pessoa, transacaoBancaria } from '@djboss/db/schema';
 import { AcessoNegado } from '@djboss/core';
 import { montarCenario } from './teste-apoio';
 import {
@@ -9,8 +9,10 @@ import {
   duplicarLancamento,
   editarEmLote,
   marcarComoPago,
+  faturasDoCartao,
   obterLancamento,
   PedidoInvalido,
+  rateioDoLancamento,
 } from './index';
 
 let c: Awaited<ReturnType<typeof montarCenario>>;
@@ -70,6 +72,18 @@ describe('duplicar lançamento', () => {
     });
     const copia = await duplicarLancamento(c.db, c.financeiro, id);
     expect(copia).not.toBe(id);
+    const partes = (await rateioDoLancamento(c.db, c.financeiro, copia)).destinos;
+    expect(partes.map((d) => d.centroCustoId).sort()).toEqual([a, b].sort());
+    expect(partes.reduce((t, d) => t + d.valorCentavos, 0)).toBe(10000);
+  });
+
+  it('duplica compra no cartão: nova compra com data de hoje, na fatura certa', async () => {
+    const id = await novo({ descricao: 'Compra cartão (lote)', cartaoId: c.cartaoPj, formaPagamento: 'cartao_credito', valorCentavos: 4200 });
+    const copia = await duplicarLancamento(c.db, c.financeiro, id, '2026-12-20');
+    const l = await obterLancamento(c.db, c.financeiro, copia);
+    expect(l).toMatchObject({ cartaoId: c.cartaoPj, dataCompra: '2026-12-20', valorCentavos: 4200, status: 'previsto' });
+    const f = (await faturasDoCartao(c.db, c.financeiro, c.cartaoPj)).find((x) => x.id === l.faturaId);
+    expect(f).toBeTruthy();
   });
 
   it('vendedor não duplica', async () => {
@@ -134,6 +148,27 @@ describe('editar vários lançamentos', () => {
     expect(r.alterados).toBe(1);
     expect(r.pulados.map((p) => p.id)).toEqual([preso]);
     expect(await obterLancamento(c.db, c.financeiro, livre)).toMatchObject({ status: 'previsto', dataPagamento: null });
+  });
+
+  it('não volta para previsto o que já foi reembolsado a uma pessoa', async () => {
+    const [p] = await c.db.insert(pessoa).values({ nomeCompleto: 'Pessoa Lote Exemplo', criadoPor: c.dono.usuarioId }).returning();
+    const id = await novo({ contaId: c.contaPj });
+    await marcarComoPago(c.db, c.financeiro, id, { dataPagamento: '2026-12-10' });
+    await c.db.update(lancamento).set({ pagoPorPessoaId: p!.id }).where(eq(lancamento.id, id));
+    const r = await editarEmLote(c.db, c.financeiro, [id], { campo: 'status', status: 'previsto' });
+    expect(r.alterados).toBe(0);
+    expect(r.pulados[0]!.motivo).toMatch(/reembolso/i);
+    expect((await obterLancamento(c.db, c.financeiro, id)).status).toBe('pago');
+  });
+
+  it('id que não é uuid é pedido inválido, sem texto de banco', async () => {
+    await expect(editarEmLote(c.db, c.financeiro, ['abc'], { campo: 'status', status: 'previsto' })).rejects.toThrow(PedidoInvalido);
+  });
+
+  it('erro de banco num item não vaza para o motivo', async () => {
+    const r = await editarEmLote(c.db, c.financeiro, ['00000000-0000-4000-8000-000000000001'], { campo: 'status', status: 'previsto' });
+    expect(r.pulados[0]!.motivo).not.toMatch(/failed query/i);
+    expect(r.pulados[0]!.descricao).toBeTruthy();
   });
 
   it('troca o centro de custo e pula o que está dividido em rateio', async () => {
