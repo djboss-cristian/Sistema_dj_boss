@@ -7,3 +7,4 @@ export * from './system-one';
 export * from './inicio';
 export * from './recibo';
 export * from './diarias';
+export * from './acerto';

@@ -15,6 +15,7 @@ import {
   lancarValorDaEquipe,
   removerDeslocamento,
   removerEquipe,
+  salvarAcerto,
   TIPOS_DESLOCAMENTO,
   type EdicaoEvento,
 } from '@djboss/eventos';
@@ -142,6 +143,20 @@ export async function lancarDiariasAcao(_: Resultado, f: FormData): Promise<Resu
     const criadas = r.criados === 1 ? '1 diária lançada' : `${r.criados} diárias lançadas`;
     if (r.jaTinham === 0) return `${criadas}.`;
     return `${criadas}. ${r.jaTinham === 1 ? '1 pessoa já tinha diária' : `${r.jaTinham} pessoas já tinham diária`}.`;
+  });
+}
+
+/** Acerto pós-show: extras, descontos e reembolso do contratante viram lançamentos previstos do show. */
+export async function salvarAcertoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await salvarAcerto(db(), await obterAcesso(), texto(f, 'eventoId'), {
+      extrasCentavos: valorOuZero(texto(f, 'extras')),
+      descontosCentavos: valorOuZero(texto(f, 'descontos')),
+      reembolsoCentavos: valorOuZero(texto(f, 'reembolso')),
+      observacao: texto(f, 'observacao'),
+    });
+    revalidar();
+    return 'Acerto salvo.';
   });
 }
 

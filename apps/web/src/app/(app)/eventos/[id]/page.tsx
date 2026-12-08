@@ -12,6 +12,7 @@ import {
   listarParcelas,
   margemDoEvento,
   NOMES_DESLOCAMENTO,
+  obterAcerto,
   obterEvento,
   opcoesDaEquipe,
   pessoasDoSistema,
@@ -39,6 +40,7 @@ import {
   lancarValorDaEquipeAcao,
   removerDeslocamentoAcao,
   removerEquipeAcao,
+  salvarAcertoAcao,
 } from '../acoes';
 import { CamposPagamento } from '../../crm/negociacao/[id]/pagamento';
 import { VendaDoShow } from '../../crm/venda-do-show';
@@ -82,6 +84,8 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
   const gastos = e.financeiro ? await gastosDoShow(db(), acesso, id) : [];
   const totalGastos = gastos.reduce((s, g) => s + (g.valorCentavos ?? 0), 0);
   const viagem = e.financeiro && (e.ajudaCustoCentavos ?? 0) > 0 ? await ajudaVersusViagem(db(), acesso, id) : null;
+  // "Acerto do show": só show verde com data de hoje ou passada, para quem vê o Financeiro do show.
+  const acerto = e.financeiro && e.status === 'verde' && !e.semFinanceiro && e.data <= hoje ? await obterAcerto(db(), acesso, id) : null;
   const pessoas = editar || veTodosOsShows(acesso) ? await pessoasDoSistema(db(), acesso) : [];
   const equipe = await equipeDoShow(db(), acesso, id);
   const opcoesEquipe = editar ? await opcoesDaEquipe(db(), acesso) : null;
@@ -517,6 +521,53 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                 <Link href={`/financeiro/novo?evento=${e.id}&repeticao=por_evento`} className="botao-secundario mt-3 w-full sm:w-auto">
                   Lançar custo deste show
                 </Link>
+              )}
+            </section>
+          )}
+
+          {acerto && (
+            <section className="painel" aria-label="Acerto do show">
+              <h2 className="text-lg font-bold">Acerto do show</h2>
+              <p className="ajuda mt-1">
+                Extras e reembolso viram receita prevista; descontos viram despesa prevista, todos com vencimento na data do show. A comissão do escritório não muda.
+              </p>
+              <dl className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2 [&>*]:min-w-0">
+                <div>
+                  <dt className="text-sm text-texto-suave">Cachê combinado</dt>
+                  <dd className="font-semibold"><Valor centavos={acerto.cacheCombinadoCentavos} /></dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-texto-suave">Extras</dt>
+                  <dd className="font-semibold"><Valor centavos={acerto.extrasCentavos} /></dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-texto-suave">Descontos</dt>
+                  <dd className="font-semibold"><Valor centavos={acerto.descontosCentavos} sinal="-" /></dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-texto-suave">Reembolso do contratante</dt>
+                  <dd className="font-semibold"><Valor centavos={acerto.reembolsoCentavos} /></dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-sm text-texto-suave">Total do show</dt>
+                  <dd className="text-lg font-bold"><Valor centavos={acerto.totalCentavos} /></dd>
+                </div>
+              </dl>
+              {acerto.observacao && <p className="mt-2 min-w-0 break-words text-sm">{acerto.observacao}</p>}
+              {lancaFinanceiro && (
+                <details className="mt-3">
+                  <summary className="cursor-pointer font-semibold">Acerto do show</summary>
+                  <Formulario acao={salvarAcertoAcao} rotulo="Salvar acerto" rotuloEnviando="Salvando…" limparAoSalvar={false} className="mt-3 grid gap-4 sm:grid-cols-3 [&>*]:min-w-0">
+                    <input type="hidden" name="eventoId" value={e.id} />
+                    <Campo rotulo="Extras (R$)" nome="extras" inputMode="decimal" defaultValue={valorParaCampo(acerto.extrasCentavos)} placeholder="0,00" />
+                    <Campo rotulo="Descontos (R$)" nome="descontos" inputMode="decimal" defaultValue={valorParaCampo(acerto.descontosCentavos)} placeholder="0,00" />
+                    <Campo rotulo="Reembolso do contratante (R$)" nome="reembolso" inputMode="decimal" defaultValue={valorParaCampo(acerto.reembolsoCentavos)} placeholder="0,00" />
+                    <div className="sm:col-span-3">
+                      <Campo rotulo="Observação" nome="observacao" defaultValue={acerto.observacao ?? ''} maxLength={2000} />
+                    </div>
+                  </Formulario>
+                  <p className="ajuda mt-2">Valor zero tira o lançamento. O que já foi pago ou recebido não muda de valor.</p>
+                </details>
               )}
             </section>
           )}
