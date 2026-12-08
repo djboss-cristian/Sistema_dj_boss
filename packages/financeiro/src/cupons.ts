@@ -21,6 +21,16 @@ export interface LeituraCupom {
   finalCartao: string | null;
   itens: ItemLido[];
 }
+/** A IA respondeu, mas a saída não serve: a chamada foi cobrada, então os tokens contam para o limite. */
+export class ErroLeitorCupom extends Error {
+  constructor(
+    mensagem: string,
+    public readonly tokens: number,
+  ) {
+    super(mensagem);
+    this.name = 'ErroLeitorCupom';
+  }
+}
 export type LeitorCupom = (foto: { bytes: Uint8Array; tipoMime: string }, modelo: string) => Promise<{ leitura: LeituraCupom; tokens: number }>;
 
 function dataReal(v: string): boolean {
@@ -132,8 +142,13 @@ export async function registrarCupom(
         leitura = v.data;
         if (leitura.valorTotalCentavos === null) erroLeitura = MSG_SEM_VALOR;
       }
-    } catch {
+    } catch (e) {
       erroLeitura = MSG_FALHA;
+      // Resposta fora do esquema: a chamada foi cobrada. Qualquer outro erro não conta.
+      if (e instanceof ErroLeitorCupom) {
+        respondeu = true;
+        tokens = Number.isFinite(e.tokens) ? Math.max(0, Math.trunc(e.tokens)) : 0;
+      }
     }
   }
 

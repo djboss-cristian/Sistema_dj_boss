@@ -4,6 +4,7 @@ import { AcessoNegado, carregarAcesso, criarUsuario } from '@djboss/core';
 import { cupom } from '@djboss/db/schema';
 import {
   descartarCupom,
+  ErroLeitorCupom,
   listarParaConfirmar,
   registrarCupom,
   salvarConfiguracao,
@@ -105,6 +106,20 @@ describe('cupons', () => {
     expect(leitor).toHaveBeenCalledTimes(1);
     expect(leitor.mock.calls[0]![1]).toBe('claude-haiku-5-5');
     expect((await situacao(r.cupomId)).erroLeitura).toBe('Não foi possível ler a foto: preencha à mão.');
+  });
+
+  it('resposta fora do esquema (ErroLeitorCupom) conta como leitura cobrada', async () => {
+    const leitor = vi.fn<LeitorCupom>(async () => {
+      throw new ErroLeitorCupom('fora do esquema', 777);
+    });
+    const r = await registrarCupom(c.db, c.dono, { ...envio(), leitor });
+    const s = await situacao(r.cupomId);
+    expect(r.lido).toBe(true);
+    expect(s.erroLeitura).toBe('Não foi possível ler a foto: preencha à mão.');
+    const [linha] = await c.db.select().from(cupom).where(eq(cupom.id, r.cupomId));
+    expect(linha!.tokensUsados).toBe(777);
+    expect(linha!.lidoEm).not.toBeNull();
+    expect(linha!.modelo).toBe('claude-haiku-5-5');
   });
 
   it('saída inválida da IA vira erro de leitura', async () => {
