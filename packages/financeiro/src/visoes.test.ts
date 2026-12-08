@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AcessoNegado } from '@djboss/core';
+import { pessoa } from '@djboss/db/schema';
 import { montarCenario } from './teste-apoio';
 import { alertasDeOrcamento, criarLancamento, definirOrcamento, fluxoDeCaixa, resumoDoPainel } from './index';
 
@@ -82,6 +83,17 @@ describe('painel', () => {
     ]);
     expect(p.receberAtrasadas.map((x) => x.descricao)).toEqual(['Cachê atrasado']);
     expect(p.itensSemValor).toBeGreaterThanOrEqual(1);
+  });
+
+  it('despesa paga por outra pessoa fica fora das contas a pagar (tem a aba "A reembolsar")', async () => {
+    const hoje = '2027-09-10';
+    const [p] = await c.db.insert(pessoa).values({ nomeCompleto: 'Pessoa Exemplo Painel', criadoPor: c.dono.usuarioId }).returning();
+    const { ids: [vencida] } = await lancar({ descricao: 'Táxi pago por outra pessoa', valorCentavos: 4000, vencimento: '2027-09-01', pagoPorPessoaId: p!.id });
+    const { ids: [proxima] } = await lancar({ descricao: 'Almoço pago por outra pessoa', valorCentavos: 2500, vencimento: '2027-09-12', pagoPorPessoaId: p!.id });
+    const r = await resumoDoPainel(c.db, c.dono, hoje, 'pj');
+    const ids = [...r.pagarAtrasadas, ...r.pagarProximas].map((x) => x.id);
+    expect(ids).not.toContain(vencida);
+    expect(ids).not.toContain(proxima);
   });
 
   it('sem permissão, nada', async () => {

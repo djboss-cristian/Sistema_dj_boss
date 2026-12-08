@@ -371,8 +371,10 @@ export async function resumoDoPainel(db: Db, acesso: Acesso, hoje: string, escop
   const limite = somarDias(hoje, dias);
   const abertos = await linhas<{ id: string; tipo: string; descricao: string; vencimento: string; valor: string | number }>(
     db,
+    // Despesa paga por outra pessoa não é conta a pagar: aparece em "A reembolsar".
     sql`select id, tipo, descricao, vencimento::text, valor_centavos as valor from lancamento
         where status = 'previsto' and valor_centavos is not null and cartao_id is null and apagado_em is null
+          and pago_por_pessoa_id is null
           and tipo in ('receita', 'despesa') and vencimento <= ${limite} ${doEscopo(escopo, sql`caixa_id`)}`,
   );
   const faturas = await linhas<{ id: string; apelido: string; mes_referencia: string; vencimento: string; total: string | number }>(
