@@ -49,11 +49,26 @@ describe('orçamento', () => {
     await lancar({ categoriaId: c.cat('Logística'), valorCentavos: 40000, vencimento: '2027-05-10' });
     await lancar({ categoriaId: c.cat('Logística'), valorCentavos: null, vencimento: '2027-05-10' });
     let [a] = (await alertasDeOrcamento(c.db, c.dono, mes)).filter((x) => x.categoriaId === c.cat('Logística'));
-    expect(a).toMatchObject({ gastoCentavos: 40000, limiteCentavos: 50000, atingido: false });
+    expect(a).toMatchObject({ gastoCentavos: 40000, limiteCentavos: 50000, atingido: false, alerta: true, percentual: 80 });
 
     await lancar({ categoriaId: c.cat('Logística'), valorCentavos: 10000, formaPagamento: 'cartao_credito', cartaoId: c.cartaoPj, dataCompra: '2027-05-11' });
     [a] = (await alertasDeOrcamento(c.db, c.dono, mes)).filter((x) => x.categoriaId === c.cat('Logística'));
-    expect(a).toMatchObject({ gastoCentavos: 50000, atingido: true, percentual: 100 });
+    expect(a).toMatchObject({ gastoCentavos: 50000, atingido: true, alerta: false, percentual: 100 });
+  });
+
+  it('marca alerta em 80% e respeita o limite configurado', async () => {
+    const mes = '2027-05-01';
+    await definirOrcamento(c.db, c.financeiro, c.cat('Equipe'), 100000);
+    await lancar({ categoriaId: c.cat('Equipe'), valorCentavos: 79999, vencimento: '2027-05-02' });
+    let [a] = (await alertasDeOrcamento(c.db, c.dono, mes)).filter((x) => x.categoriaId === c.cat('Equipe'));
+    expect(a).toMatchObject({ alerta: false, atingido: false });
+
+    await lancar({ categoriaId: c.cat('Equipe'), valorCentavos: 1, vencimento: '2027-05-03' });
+    [a] = (await alertasDeOrcamento(c.db, c.dono, mes)).filter((x) => x.categoriaId === c.cat('Equipe'));
+    expect(a).toMatchObject({ alerta: true, atingido: false, percentual: 80 });
+
+    [a] = (await alertasDeOrcamento(c.db, c.dono, mes, undefined, 9000)).filter((x) => x.categoriaId === c.cat('Equipe'));
+    expect(a).toMatchObject({ alerta: false, atingido: false });
   });
 
   it('só quem edita define orçamento', async () => {

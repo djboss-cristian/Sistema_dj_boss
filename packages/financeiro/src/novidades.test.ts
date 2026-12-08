@@ -194,6 +194,24 @@ describe('saúde do caixa', () => {
     const r = recomendar('pj', { ...base, saldoCentavos: 150_000, reservaCentavos: 0 });
     expect(r.recomendacoes.map((x) => x.chave)).toEqual(expect.arrayContaining(['folego-curto', 'reserva-baixa']));
   });
+  it('avisa orçamento perto do limite com o percentual configurado', () => {
+    const r = recomendar('pj', {
+      ...base,
+      orcamentosEmAlerta: [{ nome: 'Combustível', percentual: 82 }],
+      alertaOrcamentoPct: 80,
+    });
+    expect(r.recomendacoes.find((x) => x.chave === 'orcamento-alerta')?.texto).toBe(
+      'Combustível passou de 80% do mês',
+    );
+    const r90 = recomendar('pj', {
+      ...base,
+      orcamentosEmAlerta: [{ nome: 'Combustível', percentual: 92 }],
+      alertaOrcamentoPct: 90,
+    });
+    expect(r90.recomendacoes.find((x) => x.chave === 'orcamento-alerta')?.texto).toBe(
+      'Combustível passou de 90% do mês',
+    );
+  });
 });
 
 describe('metas', () => {

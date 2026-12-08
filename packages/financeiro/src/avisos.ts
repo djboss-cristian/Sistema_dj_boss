@@ -7,12 +7,13 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '@djboss/db';
 import { avisoEnviado, inscricaoPush } from '@djboss/db/schema';
 import { executarComo, exigir, type Acesso } from '@djboss/core';
+import { lerConfiguracao } from './configuracao';
 import { avisosDeConsentimento } from './conexoes';
 import { nomeDoEscopo, type Escopo } from './escopo';
 import { listarCartoes } from './cadastros';
 import { resumoFaturaAberta } from './lancamentos';
-import { somarDias } from './regras';
-import { resumoDoPainel, type ItemAPagar } from './visoes';
+import { mesDe, somarDias } from './regras';
+import { alertasDeOrcamento, resumoDoPainel, type ItemAPagar } from './visoes';
 
 export interface Aviso {
   /** Única por item e dia: evita avisar duas vezes. */
@@ -83,6 +84,19 @@ export async function avisosDoDia(db: Db, acesso: Acesso, hoje: string): Promise
       titulo: `${k.apelido}: ${res.usadoPct}% do limite`,
       corpo: `${reais(res.usadoCentavos)} de ${reais(res.limiteCentavos)} usados (${res.usadoPct}%).`,
       url: '/financeiro/cartoes',
+    });
+  }
+  // Orçamento: um aviso por categoria e mês, quando passa do percentual de alerta (sem ter estourado).
+  const alertaBp = Number((await lerConfiguracao(db, 'orcamento_alerta_bp')) ?? 8000);
+  const alertaPct = Math.floor(alertaBp / 100);
+  const mes = mesDe(hoje);
+  for (const o of await alertasDeOrcamento(db, acesso, mes, undefined, alertaBp)) {
+    if (!o.alerta) continue;
+    r.push({
+      chave: `orcamento:${o.categoriaId}:${mes}`,
+      titulo: `Orçamento: ${o.nome} passou de ${alertaPct}%`,
+      corpo: `${o.nome} passou de ${alertaPct}% do mês (${o.percentual}% usado).`,
+      url: '/financeiro/orcamento',
     });
   }
   return r;

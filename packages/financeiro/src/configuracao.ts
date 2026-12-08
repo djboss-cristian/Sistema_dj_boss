@@ -44,7 +44,7 @@ export type DefinicaoItem =
   | (ItemBase & { tipo: 'marcador'; padrao: { boaBp: number; ressalvaBp: number } })
   | (ItemBase & { tipo: 'percentual' })
   /** Percentual guardado em pontos-base (2000 = 20%), com padrão. Na tela vai em %. */
-  | (ItemBase & { tipo: 'bp'; padrao: number })
+  | (ItemBase & { tipo: 'bp'; padrao: number; minBp?: number; maxBp?: number })
   /** Texto que pode ficar vazio. `formato` confere CNPJ ou data (AAAA-MM-DD). `vazioValido`: vazio já conta como preenchido. */
   | (ItemBase & { tipo: 'texto_opcional'; formato?: 'cnpj' | 'data'; vazioValido?: boolean; dica?: string; contato?: boolean })
   /** Número inteiro com padrão (prazos em dias, raio em km). */
@@ -184,6 +184,16 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     max: LIMITE_SESSAO_MAX,
     unidade: 'minutos',
     ajuda: 'Maior tempo sem uso que o administrador pode escolher. No máximo 480 minutos (8 horas).',
+  },
+  {
+    chave: 'orcamento_alerta_bp',
+    secao: 'financeiro',
+    rotulo: 'Avisar orçamento a partir de',
+    tipo: 'bp',
+    padrao: 8000,
+    minBp: 5000,
+    maxBp: 9900,
+    ajuda: 'Quando o gasto da categoria chega a este percentual do limite (sem ter estourado), o sistema avisa.',
   },
   {
     chave: 'lixeira_dias',
@@ -551,10 +561,10 @@ export async function salvarConfiguracao(
     gravar = validar(z.number({ message: 'Informe um número inteiro.' }).int('Informe um número inteiro.').min(d.min, faixa).max(d.max, faixa), valor);
     if (chave === 'sessao_max_outros_min' || chave === 'sessao_max_admin_min') await conferirLimitesDeSessao(db, chave, gravar as number);
   } else if (d.tipo === 'bp') {
-    gravar = validar(
-      z.number({ message: 'Informe um percentual.' }).int('Informe um percentual.').min(0, 'O percentual vai de 0% a 100%.').max(10000, 'O percentual vai de 0% a 100%.'),
-      valor,
-    );
+    const minBp = d.minBp ?? 0;
+    const maxBp = d.maxBp ?? 10000;
+    const faixa = `O percentual vai de ${minBp / 100}% a ${maxBp / 100}%.`;
+    gravar = validar(z.number({ message: 'Informe um percentual.' }).int('Informe um percentual.').min(minBp, faixa).max(maxBp, faixa), valor);
   } else if (d.tipo === 'texto_opcional') {
     gravar = textoOpcional(d, valor);
     if (gravar === '' && !d.vazioValido) status = 'a_preencher';

@@ -311,10 +311,18 @@ export interface AlertaOrcamento {
   /** Percentual inteiro do limite já gasto. */
   percentual: number;
   atingido: boolean;
+  /** Passou do percentual de alerta (padrão 80%), mas ainda não atingiu o limite. */
+  alerta: boolean;
 }
 
 /** Gasto do mês de cada categoria com orçamento. Atingido quando o gasto chega ao limite. */
-export async function alertasDeOrcamento(db: Db, acesso: Acesso, mes: string, escopo?: Escopo): Promise<AlertaOrcamento[]> {
+export async function alertasDeOrcamento(
+  db: Db,
+  acesso: Acesso,
+  mes: string,
+  escopo?: Escopo,
+  alertaBp = 8000,
+): Promise<AlertaOrcamento[]> {
   exigir(acesso, 'financeiro', 'ver');
   const m = mesDe(mes);
   const r = await linhas<{ categoria_id: string; nome: string; limite: string | number; gasto: string | number }>(
@@ -330,13 +338,15 @@ export async function alertasDeOrcamento(db: Db, acesso: Acesso, mes: string, es
     .map((x) => {
       const limiteCentavos = Number(x.limite);
       const gastoCentavos = Number(x.gasto);
+      const atingido = gastoCentavos >= limiteCentavos;
       return {
         categoriaId: x.categoria_id,
         nome: x.nome,
         limiteCentavos,
         gastoCentavos,
         percentual: Math.floor((gastoCentavos * 100) / limiteCentavos),
-        atingido: gastoCentavos >= limiteCentavos,
+        atingido,
+        alerta: !atingido && gastoCentavos * 10000 >= limiteCentavos * alertaBp,
       };
     })
     .sort((a, b) => b.percentual - a.percentual || a.nome.localeCompare(b.nome));

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { criarLancamento } from '@djboss/financeiro';
+import { criarLancamento, definirOrcamento, salvarConfiguracao } from '@djboss/financeiro';
 import { montarCenario } from '../../financeiro/src/teste-apoio';
 import { avisosParaEnviar, lembreteDePermissoes, resumoSemanal } from './rotina';
 
@@ -55,5 +55,30 @@ describe('lembrete mensal de revisão de permissões', () => {
     expect(uma.filter((a) => a.chave.startsWith('revisao-permissoes'))).toHaveLength(1);
     const outra = await avisosParaEnviar(c.db, c.dono.usuarioId, '2032-04-01');
     expect(outra.filter((a) => a.chave.startsWith('revisao-permissoes'))).toHaveLength(0);
+  });
+});
+
+describe('aviso de orçamento perto do limite', () => {
+  it('sai uma vez por categoria e mês, nunca para quem não vê o Financeiro, e respeita a configuração', async () => {
+    const hoje = '2032-06-10';
+    await definirOrcamento(c.db, c.financeiro, c.cat('Logística'), 100000);
+    await criarLancamento(c.db, c.financeiro, {
+      tipo: 'despesa', descricao: 'Combustível (exemplo)', categoriaId: c.cat('Logística'), valorCentavos: 85000,
+      vencimento: '2032-06-02', caixaId: c.caixas.pj, formaPagamento: 'pix',
+    } as Parameters<typeof criarLancamento>[2]);
+    const chave = `orcamento:${c.cat('Logística')}:2032-06-01`;
+    const primeira = await avisosParaEnviar(c.db, c.dono.usuarioId, hoje);
+    expect(primeira.filter((a) => a.chave === chave)).toHaveLength(1);
+    expect(primeira.find((a) => a.chave === chave)!.corpo).toContain('80%');
+    const repetida = await avisosParaEnviar(c.db, c.dono.usuarioId, '2032-06-11');
+    expect(repetida.filter((a) => a.chave === chave)).toHaveLength(0);
+    expect((await avisosParaEnviar(c.db, c.vendedor.usuarioId, hoje)).filter((a) => a.chave.startsWith('orcamento:'))).toHaveLength(0);
+
+    await salvarConfiguracao(c.db, c.dono, 'orcamento_alerta_bp', 9000, { hoje });
+    const com90 = await avisosParaEnviar(c.db, c.financeiro.usuarioId, hoje);
+    expect(com90.filter((a) => a.chave === chave)).toHaveLength(0);
+    await expect(salvarConfiguracao(c.db, c.dono, 'orcamento_alerta_bp', 4000, { hoje })).rejects.toThrow(/50%/);
+    await expect(salvarConfiguracao(c.db, c.dono, 'orcamento_alerta_bp', 9950, { hoje })).rejects.toThrow(/99%/);
+    await salvarConfiguracao(c.db, c.dono, 'orcamento_alerta_bp', 8000, { hoje });
   });
 });

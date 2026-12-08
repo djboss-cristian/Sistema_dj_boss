@@ -4,10 +4,11 @@
  */
 import type { Db } from '@djboss/db';
 import { exigir, type Acesso } from '@djboss/core';
+import { lerConfiguracao } from './configuracao';
 import { dre } from './dre';
 import { caixasDoEscopo, type Escopo } from './escopo';
 import { mesDe, somarMeses } from './regras';
-import { fluxoDeCaixa, resumoDoPainel, saldosPorCaixa } from './visoes';
+import { alertasDeOrcamento, fluxoDeCaixa, resumoDoPainel, saldosPorCaixa } from './visoes';
 
 export type Nivel = 'critico' | 'atencao' | 'bom';
 
@@ -35,6 +36,8 @@ export interface DadosSaude {
   atrasadasReceber: number;
   itensSemValor: number;
   orcamentosEstourados: string[];
+  orcamentosEmAlerta?: { nome: string; percentual: number }[];
+  alertaOrcamentoPct?: number;
 }
 
 const reais = (c: number) =>
@@ -42,6 +45,7 @@ const reais = (c: number) =>
 
 /** Regras puras (testáveis sem banco). Ordem: crítico, atenção, bom. */
 export function recomendar(escopo: Escopo, d: DadosSaude): { nivel: Nivel; recomendacoes: Recomendacao[]; mesesDeFolego: number | null } {
+  const alertaOrcamentoPct = d.alertaOrcamentoPct ?? 80;
   const r: Recomendacao[] = [];
   const mesesDeFolego = d.gastoMedioCentavos > 0 ? Math.floor((d.saldoCentavos * 10) / d.gastoMedioCentavos) / 10 : null;
 
@@ -99,6 +103,15 @@ export function recomendar(escopo: Escopo, d: DadosSaude): { nivel: Nivel; recom
       nivel: 'atencao',
       titulo: 'Orçamento estourado',
       texto: `Chegou ao limite neste mês: ${d.orcamentosEstourados.join(', ')}.`,
+      href: '/financeiro/orcamento',
+    });
+  }
+  if ((d.orcamentosEmAlerta ?? []).length) {
+    r.push({
+      chave: 'orcamento-alerta',
+      nivel: 'atencao',
+      titulo: 'Orçamento perto do limite',
+      texto: d.orcamentosEmAlerta!.map((o) => `${o.nome} passou de ${alertaOrcamentoPct}% do mês`).join('. '),
       href: '/financeiro/orcamento',
     });
   }
@@ -166,7 +179,9 @@ export async function saudeDoCaixa(db: Db, acesso: Acesso, escopo: Escopo, hoje:
   }
   const menor = [...projecao.entries()].sort((a, b) => a[1] - b[1])[0];
 
+  const alertaBp = Number((await lerConfiguracao(db, 'orcamento_alerta_bp')) ?? 8000);
   const painel = await resumoDoPainel(db, acesso, hoje, escopo);
+  const todosOrcamentos = await alertasDeOrcamento(db, acesso, mesDe(hoje), escopo, alertaBp);
   const dados: DadosSaude = {
     saldoCentavos,
     reservaCentavos: escopo === 'pj' ? (reserva?.saldoCentavos ?? 0) : null,
@@ -178,6 +193,8 @@ export async function saudeDoCaixa(db: Db, acesso: Acesso, escopo: Escopo, hoje:
     atrasadasReceber: painel.receberAtrasadas.length,
     itensSemValor: painel.itensSemValor,
     orcamentosEstourados: painel.orcamentosAtingidos.map((o) => o.nome),
+    orcamentosEmAlerta: todosOrcamentos.filter((o) => o.alerta).map((o) => ({ nome: o.nome, percentual: o.percentual })),
+    alertaOrcamentoPct: Math.floor(alertaBp / 100),
   };
   return { ...recomendar(escopo, dados), dados };
 }
