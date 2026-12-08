@@ -21,10 +21,11 @@ function voltarComErro(req: Request, erro: string, campos: URLSearchParams) {
 
 export async function GET(req: Request) {
   const campos = new URL(req.url).searchParams;
+  // Fora do try: obterAcesso redireciona (login, 2FA, aparelho) e o redirecionamento não pode ser engolido.
+  const acesso = await obterAcesso();
+  const escopoPedido = campos.get('escopo');
+  const escopo = escopoPedido === 'pj' || escopoPedido === 'pf' ? escopoPedido : await escopoAtual();
   try {
-    const acesso = await obterAcesso();
-    const escopoPedido = campos.get('escopo');
-    const escopo = escopoPedido === 'pj' || escopoPedido === 'pf' ? escopoPedido : await escopoAtual();
     const arquivo = await baixarSemanal(db(), acesso, { escopo, referencia: dataOuNada(campos.get('referencia')) ?? hojeEmSaoPaulo() });
     return new Response(Buffer.from(arquivo.bytes), {
       headers: {
