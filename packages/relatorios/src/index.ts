@@ -7,3 +7,4 @@ export * from './dividas';
 export * from './consorcio';
 export * from './exportacao';
 export * from './rotina';
+export * from './gerador';

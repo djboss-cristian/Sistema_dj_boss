@@ -26,7 +26,7 @@ export const doEscopo = (escopo: Escopo | undefined, coluna: SQL) =>
  * Adiantamento de viagem: a entrega e o acerto (devolução ou complemento) mexem no caixa; os gastos feitos
  * com ele não (o dinheiro já tinha saído na entrega).
  */
-const MOVIMENTOS = sql`
+export const MOVIMENTOS = sql`
   select caixa_id, status, data_pagamento, vencimento,
     case
       when tipo = 'receita' then valor_centavos
@@ -53,7 +53,7 @@ const MOVIMENTOS = sql`
 `;
 
 /** Saldo de abertura de cada conta, com o caixa dela (entra no saldo a partir da data). */
-const ABERTURAS = sql`
+export const ABERTURAS = sql`
   select ct.caixa_id, sa.data, sa.valor_centavos as valor
   from saldo_abertura sa join conta ct on ct.id = sa.conta_id
 `;
@@ -183,7 +183,7 @@ export async function custoNoPeriodo(
 // ---------------------------------------------------------------------------
 
 /** Faturas de cartão ainda sem pagamento: o total delas sai do caixa no vencimento. */
-const FATURAS_ABERTAS = sql`
+export const FATURAS_ABERTAS = sql`
   select f.id, k.caixa_id, k.apelido, f.mes_referencia, f.vencimento, sum(l.valor_centavos) as total
   from fatura f
   join cartao k on k.id = f.cartao_id
