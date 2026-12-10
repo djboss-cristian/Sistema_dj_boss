@@ -13,6 +13,8 @@ import { cancelarAcao, duplicarAcao, editarAcao, editarDatasAcao, informarValorA
 import { pagarComJurosAcao, registrarAjusteAcao } from '../../acoes-ajustes';
 import { NOMES_TIPO, NOMES_TIPO_DESPESA, SeloStatus, Valor } from '../../componentes';
 import { EnviarComprovante } from './enviar-comprovante';
+import { OrigemVinculos } from './componentes/OrigemVinculos';
+import { HistoricoLancamento } from './componentes/HistoricoLancamento';
 
 export const metadata: Metadata = { title: 'Lançamento' };
 
@@ -174,6 +176,9 @@ export default async function PaginaLancamento({
               <EnviarComprovante lancamentoId={l.id} />
             </div>
           )}
+
+          <OrigemVinculos l={l} />
+          <HistoricoLancamento l={l} />
         </section>
 
         {podeEditar && aberto && (

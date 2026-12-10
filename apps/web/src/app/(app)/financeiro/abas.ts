@@ -8,6 +8,7 @@ export const ABAS_FINANCEIRO = [
   { chave: 'reembolsos', href: '/financeiro/reembolsos', texto: 'A reembolsar' },
   // Dinheiro entregue para viagem: gastos, saldo e acerto.
   { chave: 'adiantamentos', href: '/financeiro/adiantamentos', texto: 'Adiantamentos' },
+  { chave: 'pagamento-funcionario', href: '/financeiro/pagamento-funcionario', texto: 'Pagamento de funcionário' },
   { chave: 'recebimentos', href: '/financeiro/recebimentos', texto: 'Recebimentos' },
   { chave: 'despesas-fixas', href: '/financeiro/despesas-fixas', texto: 'Despesas fixas' },
   { chave: 'ajustes', href: '/financeiro/ajustes', texto: 'Ajustes e juros' },
@@ -23,6 +24,7 @@ export const ABAS_FINANCEIRO = [
   { chave: 'metas', href: '/financeiro/metas', texto: 'Metas' },
   { chave: 'bancos', href: '/financeiro/bancos', texto: 'Bancos' },
   { chave: 'conciliacao', href: '/financeiro/conciliacao', texto: 'Conciliação' },
+  { chave: 'fechamento', href: '/financeiro/fechamento', texto: 'Fechamento mensal' },
 ] as const;
 
 export type ChaveAba = (typeof ABAS_FINANCEIRO)[number]['chave'];

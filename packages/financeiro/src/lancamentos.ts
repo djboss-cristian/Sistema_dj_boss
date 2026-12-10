@@ -6,11 +6,14 @@ import {
   caixa,
   cartao,
   categoria,
+  centroCusto,
+  cliente,
   conta,
   cupom,
   etiqueta,
   evento,
   fatura,
+  juncao,
   lancamento,
   lancamentoDivisao,
   lancamentoEtiqueta,
@@ -665,6 +668,24 @@ export interface LinhaLancamento extends Lancamento {
   caixaNome: string;
   caixaDestinoNome: string | null;
   cartaoApelido: string | null;
+  contaApelido: string | null;
+  ultimosDigitos: string | null;
+  // Campos do LancamentoDetalhado para compatibilidade
+  ajustes?: Lancamento[];
+  divisao?: typeof lancamentoDivisao.$inferSelect[];
+  etiquetas?: string[];
+  anexos?: typeof anexo.$inferSelect[];
+  totalPagoCentavos?: number | null;
+  datasTravadas?: boolean;
+  cupomCaminho?: string | null;
+  origem?: OrigemLancamento;
+  transacaoId?: string | null;
+  centroCustoNome?: string | null;
+  clienteNome?: string | null;
+  pagoPorPessoaNome?: string | null;
+  lidoEm?: Date | string | null;
+  modelo?: string | null;
+  tokensUsados?: number;
 }
 
 export interface FiltrosLancamento {
@@ -710,6 +731,17 @@ export async function listarLancamentos(db: Db, acesso: Acesso, filtros: Filtros
   return filtros.status ? resultado.filter((l) => l.statusExibido === filtros.status) : resultado;
 }
 
+export type OrigemLancamento =
+  | 'manual'
+  | 'cupom'
+  | 'extrato'
+  | 'open_finance'
+  | 'system_one'
+  | 'crm'
+  | 'recorrencia'
+  | 'ajuste'
+  | 'adiantamento';
+
 export interface LancamentoDetalhado extends LinhaLancamento {
   divisao: Divisao[];
   etiquetas: string[];
@@ -722,6 +754,16 @@ export interface LancamentoDetalhado extends LinhaLancamento {
   datasTravadas: boolean;
   /** Foto do cupom ligado (cupomId), quando ela não está entre os anexos (ex.: cupom juntado a um lançamento que já existia). */
   cupomCaminho: string | null;
+  /** Origem do lançamento, derivada dos vínculos. */
+  origem: OrigemLancamento;
+  /** ID da transação bancária ligada (para conciliação). */
+  transacaoId: string | null;
+  /** Nome do centro de custo (para exibição). */
+  centroCustoNome: string | null;
+  /** Nome do cliente (para exibição). */
+  clienteNome: string | null;
+  /** Nome da pessoa que pagou (reembolso). */
+  pagoPorPessoaNome: string | null;
 }
 
 export async function obterLancamento(db: Db, acesso: Acesso, id: string, hoje = hojeEmSaoPaulo()): Promise<LancamentoDetalhado> {
@@ -747,7 +789,44 @@ export async function obterLancamento(db: Db, acesso: Acesso, id: string, hoje =
     const [cp] = await db.select({ caminho: cupom.caminho }).from(cupom).where(eq(cupom.id, l.cupomId));
     if (cp && !anexos.some((a) => a.caminho === cp.caminho)) cupomCaminho = cp.caminho;
   }
-  return { ...l, ...nomes!, divisao, etiquetas: etiquetas.map((e) => e.nome), anexos, ajustes, totalPagoCentavos, datasTravadas, cupomCaminho };
+
+  // Verificar se há transação ligada via juncao (simplificado: busca por cupom)
+  let transacaoId: string | null = null;
+  if (l.cupomId) {
+    const [j] = await db
+      .select({ transacaoId: juncao.transacaoId })
+      .from(juncao)
+      .where(and(eq(juncao.tipo, 'cupom'), eq(juncao.cupomId, l.cupomId), eq(juncao.automatica, true)));
+    transacaoId = j?.transacaoId ?? null;
+  }
+
+  // Calcular origem
+  let origem: OrigemLancamento = 'manual';
+  if (l.cupomId) origem = 'cupom';
+  else if (transacaoId) origem = 'extrato';
+  else if (l.origemEvento) origem = 'crm';
+  else if (l.despesaModeloId) origem = 'recorrencia';
+  else if (l.ajusteDeId) origem = 'ajuste';
+  else if (l.adiantamentoId) origem = 'adiantamento';
+
+  // Buscar nomes extras
+  let centroCustoNome: string | null = null;
+  if (l.centroCustoId) {
+    const [cc] = await db.select({ nome: centroCusto.nome }).from(centroCusto).where(eq(centroCusto.id, l.centroCustoId));
+    centroCustoNome = cc?.nome ?? null;
+  }
+  let clienteNome: string | null = null;
+  if (l.clienteId) {
+    const [cli] = await db.select({ nome: cliente.nome }).from(cliente).where(eq(cliente.id, l.clienteId));
+    clienteNome = cli?.nome ?? null;
+  }
+  let pagoPorPessoaNome: string | null = null;
+  if (l.pagoPorPessoaId) {
+    const [p] = await db.select({ nomeCompleto: pessoa.nomeCompleto }).from(pessoa).where(eq(pessoa.id, l.pagoPorPessoaId));
+    pagoPorPessoaNome = p?.nomeCompleto ?? null;
+  }
+
+  return { ...l, ...nomes!, divisao, etiquetas: etiquetas.map((e) => e.nome), anexos, ajustes, totalPagoCentavos, datasTravadas, cupomCaminho, origem, transacaoId, centroCustoNome, clienteNome, pagoPorPessoaNome };
 }
 
 /** Lançamentos com os nomes de categoria, caixa e cartão, e o status que a tela mostra. */
