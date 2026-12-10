@@ -7,7 +7,7 @@ import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { vivo, type Db } from '@djboss/db';
 import { adiantamento, caixa, categoria, conta, despesaModelo, funcao, lancamento, pessoa, subcategoria } from '@djboss/db/schema';
-import { exigir, type Acesso } from '@djboss/core';
+import { executarComo, exigir, type Acesso } from '@djboss/core';
 import { caixasDoEscopo, type Escopo } from './escopo';
 import { mesDe, hojeEmSaoPaulo, somarMeses } from './regras';
 import { validar } from './validar';

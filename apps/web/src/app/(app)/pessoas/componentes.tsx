@@ -121,6 +121,35 @@ export function FichaPessoa({
           <Campo rotulo="Chave Pix" nome="pix" autoComplete="off" defaultValue={v('pix')} />
         </Secao>
 
+        <Secao titulo="Dados de artista / agência">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="rotulo">Tipo de pessoa</span>
+              <select name="tipoPessoa" className="campo" defaultValue={v('tipoPessoa') || ''}>
+                <option value="">(não definido)</option>
+                <option value="artista">Artista</option>
+                <option value="vendedor">Vendedor</option>
+                <option value="equipe">Equipe</option>
+                <option value="socio">Sócio / Empresário</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="rotulo">Regime tributário</span>
+              <select name="regimeTributario" className="campo" defaultValue={v('regimeTributario') || ''}>
+                <option value="">(não definido)</option>
+                <option value="mei">MEI</option>
+                <option value="simples_nacional">Simples Nacional</option>
+                <option value="lucro_presumido">Lucro Presumido</option>
+                <option value="lucro_real">Lucro Real</option>
+              </select>
+            </label>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo rotulo="Documento (CPF/CNPJ, só dígitos)" nome="documento" inputMode="numeric" autoComplete="off" defaultValue={v('documento')} ajuda="11 dígitos (CPF) ou 14 (CNPJ)." />
+            <Campo rotulo="Comissão da agência (%)" nome="percentualAgenciaBp" inputMode="numeric" defaultValue={pessoa?.percentualAgenciaBp != null ? String(pessoa.percentualAgenciaBp / 100) : ''} ajuda="Ex.: 20 para 20%. Deixe vazio se não for artista." />
+          </div>
+        </Secao>
+
         <Secao titulo="Observações">
           <label className="block">
             <span className="rotulo">Observações</span>

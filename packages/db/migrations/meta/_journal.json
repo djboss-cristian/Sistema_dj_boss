@@ -309,6 +309,13 @@
       "when": 1796348000000,
       "tag": "0043_bloco_c_extras",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796349000000,
+      "tag": "0044_multi_artista",
+      "breakpoints": true
     }
   ]
 }

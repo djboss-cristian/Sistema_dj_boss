@@ -144,6 +144,7 @@ const campos = {
   status: z.enum(['verde', 'amarelo', 'cinza'], 'Escolha o status do show.'),
   prazoReserva: vazioParaNulo(data('Prazo da reserva inválido.')),
   vendedorId: vazioParaNulo(z.uuid()),
+  artistaId: vazioParaNulo(z.uuid()),
   observacoes: texto,
   motivoCancelamento: texto,
 };
@@ -400,6 +401,7 @@ export async function criarEvento(db: Db, a: Acesso, dados: NovoEvento): Promise
         ajudaCustoCentavos: d.ajudaCustoCentavos ?? 0,
         prazoReserva: d.status === 'amarelo' ? d.prazoReserva : null,
         vendedorId,
+        artistaId: d.artistaId ?? null,
         motivoCancelamento: d.status === 'cinza' ? d.motivoCancelamento : null,
         canceladoEm: d.status === 'cinza' ? new Date() : null,
         canceladoPor: d.status === 'cinza' ? a.usuarioId : null,
@@ -451,6 +453,7 @@ async function aplicarEdicao(tx: Db, a: Acesso, atual: Evento, d: z.output<typeo
         status,
         prazoReserva: status === 'amarelo' ? novo.prazoReserva : null,
         vendedorId: novo.vendedorId,
+        artistaId: novo.artistaId,
         observacoes: novo.observacoes,
         motivoCancelamento: saiuDoCinza ? null : novo.motivoCancelamento,
         canceladoEm: saiuDoCinza ? null : virouCinza ? new Date() : atual.canceladoEm,

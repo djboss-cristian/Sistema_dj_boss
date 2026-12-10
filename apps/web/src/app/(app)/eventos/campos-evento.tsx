@@ -9,6 +9,7 @@ export function CamposEvento({
   mostrarComissao = false,
   comissaoPadraoBp = COMISSAO_PADRAO_BP,
   vendedores,
+  artistas,
   clientes,
   hoje,
 }: {
@@ -20,6 +21,8 @@ export function CamposEvento({
   comissaoPadraoBp?: number;
   /** Só para quem vê todos os shows (escolhe quem fechou). */
   vendedores?: { id: string; nome: string }[];
+  /** Artistas cadastrados (para vincular o show). */
+  artistas?: { id: string; nome: string }[];
   /** Clientes da carteira (só para quem tem CRM). Sem a lista, o contratante fica só como texto. */
   clientes?: { id: string; nome: string; cidade: string | null }[];
   hoje: string;
@@ -96,6 +99,15 @@ export function CamposEvento({
             />
           )}
         </div>
+      )}
+      {artistas && artistas.length > 0 && (
+        <Escolha
+          rotulo="Artista"
+          nome="artistaId"
+          defaultValue={(e as any)?.artistaId ?? ''}
+          opcoes={[{ valor: '', texto: 'Nenhum / agência' }, ...artistas.map((a) => ({ valor: a.id, texto: a.nome }))]}
+          ajuda="Vincule o show a um artista cadastrado."
+        />
       )}
       {vendedores && (
         <Escolha
