@@ -4,31 +4,31 @@
 
 1\. ~~Imóvel de R$ 13.500: entra no custo fixo mensal da PJ?~~ **Respondida em 02/12/2026:** entra no custo fixo do rateio.
 
-2\. Número médio de shows por mês. Define o rateio. (Parcial em 02/12/2026: a margem de cada show usa os shows verdes e amarelos do próprio mês. A média ainda vale para o simulador da Fase 5.)
+2\. ~~Número médio de shows por mês.~~ **Resolvida em 10/12/2026:** não existe média fixa (varia de 3 a 15). O sistema **informa** quantos shows tem por mês (dashboard/relatório), em vez de assumir média.
 
-3\. Regime tributário: MEI, Simples Nacional ou Lucro Presumido. Verificar com contador o teto do MEI. (02/12/2026: o sistema não assume regime. A margem usa a "Alíquota de imposto sobre o cachê" da Configuração, em branco até o dono definir com o contador.)
+3\. ~~Regime tributário: MEI, Simples Nacional ou Lucro Presumido.~~ **Resolvida em 10/12/2026:** cadastrado por artista individualmente (MEI, Simples, Presumido, Real).
 
-4\. Faturamento real de 2026: os valores informados (R$ 200 mil a R$ 400 mil) não batem com a receita mensal informada (R$ 40 mil a R$ 60 mil). Não usar número algum até a conciliação com notas e extratos.
+4\. ~~Faturamento real de 2026.~~ **Desconsiderada em 10/12/2026:** não existe faturamento anotado; começa a valer a partir do uso real.
 
-5\. Valores de contador, internet, Starlink e operadora.
+5\. ~~Valores de contador, internet, Starlink e operadora.~~ **Removida em 10/12/2026:** despesas comuns, não pendências.
 
 6\. Pró-labore.
 
-7\. Reserva empresarial: aplicação no CNPJ ou conta PJ separada.
+7\. ~~Reserva empresarial: aplicação no CNPJ ou conta PJ separada.~~ **Resolvida em 10/12/2026:** é uma função (não pendência). O usuário escolhe onde criar (conta PJ, Inter, etc.); cada artista pode ter reserva própria.
 
 8\. Agregador de Open Finance: comparar pelo menos dois antes de contratar.
 
-9\. Identificação do colaborador de R$ 2.500 e do responsável financeiro.
+9\. ~~Identificação do colaborador de R$ 2.500 e do responsável financeiro.~~ **Removida em 10/12/2026:** despesa normal, cadastrar do zero.
 
-10\. Modelo de contrato (.docx), quando o dono tiver. (03/12/2026: o sistema está pronto para recebê-lo em Configuração › Modelo de contrato. Use os campos {contratante}, {data}, {cidade}, {valor}, {forma\_de\_pagamento} e {parcelas}. Sem o modelo, a venda fecha e nenhum contrato é gerado.)
+10\. ~~Modelo de contrato (.docx).~~ **Resolvida em 10/12/2026:** não é pendência bloqueante. O sistema funciona sem modelo (venda fecha, nenhum contrato é gerado). Quando houver modelo, entra em Configuração; também deve sair em PDF (item 23).
 
 11\. Parecer jurídico sobre dados da agência (contatos de contratantes e casas) antes de qualquer importação. (02/12/2026: a importação de planilha do CRM está pronta e foi testada só com planilha fictícia. A consulta de CNPJ na BrasilAPI também só foi testada com resposta simulada. Nenhum dado real entra até o parecer.)
 
-12\. Skills instaladas no Code (confirmar na Fase 0).
+12\. ~~Skills instaladas no Code.~~ **Removida em 10/12/2026:** confirmar na Fase 0, não é pendência.
 
 13\. ~~Arquivo do logo do DJ Boss para o cabeçalho da ficha de produção e do PDF do grupo.~~ **Respondida em 02/12/2026:** logo "BOSS" enviado pelo dono; está na ficha (tela), no PDF do grupo e no .docx.
 
-14\. Textos reais dos três riders (camarim, técnico e efeitos), room list e flight list da equipe fixa. Hoje estão com texto de EXEMPLO na Configuração, marcados "A preencher". O dono preenche em Configuração; as fichas novas passam a sugerir esses valores.
+14. ~~Textos reais dos três riders (camarim, técnico e efeitos), room list e flight list da equipe fixa.~~ **Resolvida em 10/12/2026:** fácil resolver depois em Configuração, não é pendência.
 
 15\. Pluggy (Open Finance para Sicredi, Nubank e Inter PF): contratar e pôr PLUGGY\_CLIENT\_ID e PLUGGY\_CLIENT\_SECRET no .env.local. O código busca contas e movimentos; falta o widget de autorização (Pluggy Connect) na tela: por enquanto o id do item autorizado é colado à mão em Financeiro › Bancos. (03/12/2026)
 
@@ -42,15 +42,11 @@
 
 20\. "Esqueci minha senha": incluir o endereço https://<domínio>/entrar/nova-senha (e http://localhost:3000/entrar/nova-senha no desenvolvimento) em Supabase › Authentication › URL Configuration › Redirect URLs. Sem isso, o link do e-mail não volta para o app. (03/12/2026)
 
-21\. Categorias que já existiam foram todas para o caixa PJ. Se alguma for, na verdade, pessoal, criar a equivalente no PF em Financeiro › Categorias (nenhum lançamento PF usava categoria até 03/12/2026). (03/12/2026)
+21\. ~~Categorias que já existiam foram todas para o caixa PJ.~~ **Resolvida em 10/12/2026:** o sistema deve sugerir/classificar categorias por escopo (PJ/PF/ambos) com inteligência; revisar na Fase 6 do plano.
 
-22\. Regras do pós-venda e das parcerias, definidas por padrão até o dono decidir:
-   - o pós-venda fica pendente por 60 dias depois do show;
-   - o lembrete de parceria começa 15 dias antes da janela de 2 a 3 meses;
-   - sem histórico (menos de dois shows), a próxima data sugerida é 90 dias depois.
-   (03/12/2026)
+22\. ~~Regras do pós-venda e das parcerias.~~ **Resolvida em 10/12/2026:** são sugestões (não regra rígida). Padrão mantido: pós-venda 60 dias; lembrete parceria 15 dias antes da janela 2-3 meses; sem histórico, sugere 90 dias.
 
-23\. Contrato em .docx ou também em PDF? Hoje sai em .docx (editável). (03/12/2026)
+23\. ~~Contrato em .docx ou também em PDF?~~ **Resolvida em 10/12/2026:** deve sair também em PDF.
 
 24\. Importação do System One, regras padrão até o dono decidir:
    - data de corte 01/11/2026: show já cadastrado antes dessa data não é mexido pela importação;
@@ -103,7 +99,7 @@
    - shows importados como histórico (sem financeiro) ficam fora.
    (03/12/2026)
 
-35\. Vendedor nunca acessa o Financeiro: travado no servidor (permissão recusada mesmo se o dono tentar liberar) e no banco (gatilho que recusa Financeiro para vendedor e recusa virar vendedor quem tem Financeiro). Na Fase 8, a IA precisa usar as mesmas funções com checagem de permissão. Se um dia o dono quiser um vendedor com acesso ao Financeiro, a pessoa precisa mudar de papel. (03/12/2026)
+35\. **Atualizada em 10/12/2026 (pivot multi-artista):** vendedor continua bloqueado do Financeiro PJ da agência, MAS ganha acesso ao escopo `pessoal_pf` (caixa PF, lançamentos PF, categorias PF) para controlar vendas/gastos/lucro pessoal. Permissões por escopo, não por módulo inteiro. Ver item 45 e Fase 4 do plano.
 
 36\. Painel de dívidas, regras por padrão até o dono decidir:
    - dívida = despesa recorrente parcelada, fixa com prazo ou balão anual; fixa mensal comum não entra;
@@ -119,14 +115,7 @@
    - sobra do caixa = recebido menos pago no PJ (compra no cartão na data da compra) nos últimos 6 meses fechados.
    (03/12/2026)
 
-38\. Imóvel, parcelas atrasadas, correção do balão e ajustes, regras por padrão até o dono decidir:
-   - o imóvel é despesa fixa comum (categoria "Imóvel", caixa PJ), sem cadastro nem relatório próprio; o balão aparece no painel de dívidas como qualquer outro;
-   - os valores reais do imóvel (parcela, balão e parcelas atrasadas) ainda não estão no sistema: as atrasadas entram sem valor, com a observação "valor a levantar", e o dono informa cada uma depois;
-   - correção do balão "em valor" soma esse valor ao total do ano (não substitui o total);
-   - "próximo ciclo" = o primeiro ciclo do balão que ainda não começou e não tem parcela paga; o ciclo atual nunca é corrigido;
-   - um ajuste de cada tipo por parcela (juros, multa, desconto, correção); lançar de novo atualiza o valor. Ajuste só em parcela paga (ou junto, com "Pagar com juros"); desconto entra negativo;
-   - mudar o valor da despesa fixa (em Despesas fixas) continua atualizando os meses não pagos de hoje em diante, inclusive um mês que tenha sido editado à mão. Para manter um mês diferente, edite-o de novo depois.
-   (03/12/2026)
+38\. ~~Imóvel, parcelas atrasadas, correção do balão e ajustes.~~ **Resolvida em 10/12/2026:** imóvel é despesa comum (categoria "Imóvel", caixa PJ), sem tratamento especial. Detalhes ficam para quando o sistema estiver em uso.
 
 39\. Exportações e resumo semanal, regras por padrão até o dono decidir:
    - o período da exportação do contador segue a competência (mês) dos lançamentos; a coluna "Data" mostra o pagamento (ou o vencimento, se não pago; a compra, no cartão);
@@ -206,3 +195,47 @@
    - Permissoes multi-tenant: financeiro por escopo (pj/pf) e, no PJ, por artista. Vendedor ve so o proprio PF e (se liberado) shows da propria carteira.
    - Fases de implementacao: (1) schema: enum regime_tributario, campos em pessoa, artistaId em evento, migration + seed; (2) servico de imposto por regime + filtro de artista no DRE; (3) repasse/divisao de lucros; (4) habilitar financeiro PF para vendedor + permissoes por artista; (5) telas de cadastro de artista, selecao de artista ativo, relatorio por artista.
    - O que NAO muda: caixa PJ unico da agencia, auditoria imutavel, valores em centavos, nada excluido fisicamente, vendedor nao acessa Financeiro PJ da agencia.
+
+46. Resoluções do dono (10/12/2026) — revisão item a item:
+   - Item 2: Resolvido. Não existe média fixa. O sistema informa quantos shows tem por mês (dashboard/relatório).
+   - Item 3: Resolvido. Regime tributário cadastrado por artista individualmente (MEI, Simples, Presumido, Real).
+   - Item 4: Desconsiderado. Faturamento real de 2026 não existe.
+   - Item 5: Removido. Contador, internet, Starlink, operadora = despesas comuns.
+   - Item 6: Mantido como pendência. Pró-labore ainda não definido.
+   - Item 7: Resolvido. Reserva empresarial = função, não pendência. Usuário escolhe onde criar (caixa PJ, Inter, etc.).
+   - Item 8: Pendência real. Escolher agregador de Open Finance e ensinar a conectar.
+   - Item 9: Removido. Colaborador/R$ 2.500 = despesa normal.
+   - Item 10: Resolvido. Modelo de contrato não é pendência bloqueante. Será parte do cadastro do artista.
+   - Item 11: Mantido. Parecer jurídico sobre dados da agência.
+   - Item 12: Removido. Skills instaladas.
+   - Item 13: Já resolvido (logo).
+   - Item 14: Resolvido. Riders/room list/flight list = fácil resolver depois em Configuração.
+   - Item 15: Pendência real. Pluggy: criar conta e configurar.
+   - Item 16: Pendência real. Inter Empresas.
+   - Item 17: Pendência real. Sicredi PJ.
+   - Item 18: Pendência real. Viacredi OFX.
+   - Item 19: Pendência real. Notificações push (VAPID).
+   - Item 20: Pendência real. Supabase redirect URLs.
+   - Item 21: Resolvido. Sistema sugere categorias PJ/PF por inteligência.
+   - Item 22: Resolvido. Pós-venda = sugestão (60 dias), não regra.
+   - Item 23: Resolvido. Contrato também em PDF.
+   - Item 24: Mantido (não bloqueante). Importação System One.
+   - Item 25: Mantido (parte do 24).
+   - Item 26: Resolvido. Proteção contra duas importações funciona.
+   - Item 27: Pendência real. Pluggy testes.
+   - Item 28: Pendência real. Busca diária de movimentos (cron).
+   - Item 29: Resolvido. Regras de conciliação definidas.
+   - Item 30: Pendência real. Extrato CSV com dados reais.
+   - Item 31: Resolvido. Relatórios vendedor/produção.
+   - Item 32: Resolvido. Previsão de caixa.
+   - Item 33: Resolvido. Relatórios semana.
+   - Item 34: Resolvido. Minhas vendas e comissões.
+   - Item 37: Resolvido. Simulador de consórcio.
+   - Item 38: Resolvido. Imóvel = despesa comum.
+   - Item 39: Resolvido. Exportações e resumo semanal.
+   - Item 40: Resolvido. Fechamento Bloco A = zerar dados + wizard de onboarding + convite de pessoas.
+   - Item 41: Mantido. Revisão final Bloco A (LGPD).
+   - Item 42: Mantido. Publicação.
+   - Item 43: Mantido. Bloco B (automação).
+   - Item 44: Resolvido. Pagamento de funcionário (Entrega A) implementado. Cadastro de Empresário/Sócio (Entrega B) resolvido pelo pivot multi-artista.
+   - Item 45: Pivot para CRM da agência multi-artista (plano em PLANO_AGENCIA_MULTI_ARTISTA.md).
