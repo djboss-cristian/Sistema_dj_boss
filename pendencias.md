@@ -135,3 +135,74 @@
    - o resultado da semana passada no resumo só aparece para quem tem Financeiro e Relatórios; quem tem só Financeiro vê as contas e a quarta;
    - "8h" depende do horário em que a rotina diária é agendada no servidor (já existente); o resumo sai na primeira rodada da segunda.
    (03/12/2026)
+40\. Fechamento do Bloco A ("Pronto para uso real"). O que depende do dono:
+   - **Antes de usar de verdade:**
+     - perfis reais de quem vai usar;
+     - dados das pessoas (equipe, contatos);
+     - data de início do uso;
+     - saldos de abertura de cada conta e cartão.
+   - **Na publicação:**
+     - agendar `/api/lixeira/limpar` e os avisos diários na Vercel.
+   - **Regras por padrão até o dono decidir:**
+     - importação do System One: a coluna "Cachê" é tratada como o valor total. Se a planilha tiver uma coluna de ajuda de custo, a ajuda é descontada desse total. Confirmar se é assim mesmo;
+     - quem pode exportar o "Explorar gastos": hoje basta ver o Financeiro. Deveria exigir também o relatório financeiro?
+     - comissão do vendedor: por padrão é calculada sobre o cachê artístico e pode mudar para o valor total em cada venda (vendida por terceiros). Também ainda não decidido se o relatório de comissões mostra shows sem financeiro;
+     - rateio: falta uma tela para editar um rateio já salvo e para renomear ou arquivar centros de custo.
+   - **LGPD:**
+     - a auditoria guarda os dados de uma pessoa mesmo depois que ela é apagada de vez;
+     - chaves Pix escritas em "observações" ficam em texto livre;
+     - uma ficha de produção pode citar uma pessoa que já foi apagada (o nome fica, sem o vínculo).
+   (07/12/2026)
+
+41\. Revisão final do Bloco A, decisões tomadas por padrão até o dono confirmar:
+   - mudar a base da comissão do vendedor (cachê artístico ou valor total) é só do administrador; o vendedor vê a base, mas não muda. Se o vendedor também puder mudar, é só liberar;
+   - a chave Pix da pessoa não é mais copiada nas observações do lançamento; quem paga abre o cadastro da pessoa;
+   - o banco de desenvolvimento tem shows que parecem reais (importados do System One: nomes de eventos, cidades e locais). A regra é usar só dados de exemplo no desenvolvimento: confirmar se são reais e, se forem, apagar e reimportar com dados fictícios.
+   (07/12/2026)
+
+42\. Publicação (colocar o sistema online), adiada para o fim a pedido do dono (07/12/2026). O passo a passo completo está em `publicacao.md`. O que depende do dono:
+   - criar a organização "DJ Boss Produção" no Supabase, no plano Pro (pagamento), e o projeto `djboss-producao` na região de São Paulo;
+   - criar o arquivo `apps/web/.env.producao.local` com o endereço do banco (porta 6543), nome e e-mail do dono;
+   - escolher entre um repositório privado no GitHub ou a publicação pela linha de comando da Vercel;
+   - domínio do sistema.
+   Depois disso, o Claude roda a criação das tabelas e guia as configurações de acesso, a Vercel e os avisos agendados.
+
+43\. Bloco B (automação: cupom com IA, reembolso, adiantamento, conciliação e relatórios), decisões tomadas por padrão até o dono confirmar (08/12/2026):
+   - **Reembolso:** "Pago por <pessoa>" deixa a despesa como prevista (a pagar). Ela entra no DRE no mês da compra, mas só sai do caixa quando o reembolso é pago. Não há lançamento extra.
+   - **Adiantamento de viagem:** o dinheiro entregue não é despesa. Os gastos feitos com ele são despesas pagas em dinheiro. O acerto registra a sobra devolvida ou o que faltou. Os movimentos do banco da entrega e do acerto são ligados ao adiantamento sozinhos (mesmo valor, até 3 dias, só um candidato) e, por enquanto, essa ligação não tem "desfazer".
+   - **Junção automática com o banco:** mesmo valor exato, até 3 dias de diferença, mesma conta ou cartão e um único candidato. Vira "dúvida" quando há dois ou mais candidatos, ou valor até 5% diferente. O Pix de cachê quita a receita prevista de mesmo valor que vence em até 10 dias, se houver só uma.
+   - **Cupom com itens de várias categorias:** vira um lançamento por categoria, com a foto no primeiro. Ao juntar com um lançamento que já existe, ele é dividido nas mesmas categorias, mantendo o total.
+   - **Show sugerido no cupom:** o show não cancelado até 2 dias antes ou depois da data do cupom. Se houver mais de um, ou nenhum, não sugere.
+   - **DRE para investidor:** deduções são a comissão da agência e as categorias com "Imposto" no nome. O resultado financeiro são os juros e multas e as categorias de Configurações (padrão: Juros, Tarifas bancárias, IOF). Não há depreciação. O resultado final é igual ao do DRE atual. Conferir se a lista de categorias financeiras está certa.
+   - **Desfazer junção de cupom:** o lançamento volta ao que era, os criados na divisão vão para a lixeira e o cupom volta para "Para confirmar".
+   - **Relatório semanal:** os shows contados são os confirmados (verdes). O resultado de cada show é total menos comissão menos despesas do show, sem o rateio de custo fixo. As "maiores despesas" são todas as despesas da semana, por isso não fecham com as despesas dos shows.
+   - **Para ligar a leitura do cupom na produção:** cadastrar a chave `ANTHROPIC_API_KEY` nas variáveis de ambiente da Vercel. Sem ela, o cupom vai para "Para confirmar" e é preenchido à mão.
+   - **Custo:** conferir o custo real por cupom no uso do mês (Configurações). A meta é menos de R$ 0,01 por cupom. O limite é de 300 leituras por mês; se precisar de mais, é só pedir para aumentar.
+   - **Relatório de comissões:** shows marcados "sem financeiro" ficam fora. Confirmar junto com os itens 34 e 40.
+   - **Banco de desenvolvimento:** ficaram lançamentos e movimentos de teste (fictícios), como "Posto Exemplo (teste cupom)" e "Teste T9". Podem ser apagados quando quiser.
+   - **"Pago por" fora das contas atrasadas:** a despesa paga por uma pessoa não aparece em "contas atrasadas" nem no aviso diário, porque já fica em "A reembolsar". Se preferir que apareça, é só pedir.
+   - **Pontos conhecidos, sem urgência:**
+     - adiantamento com data anterior ao início do controle é descontado duas vezes no saldo. Só importa na hora de começar o uso: lançar adiantamentos a partir da data de início;
+     - o aviso de cupom no celular segue a mesma chave dos avisos de "contas". Quem desligar os avisos de contas também deixa de receber os de cupom;
+     - o limite de 300 leituras por mês pode passar em 1 ou 2 se várias fotos chegarem no mesmo segundo.
+
+44\. Pagamento de funcionário (nova aba no Financeiro) e Cadastro de Empresário/Sócio, plano escrito em `PLANO_FUNCIONARIOS_E_EMPRESARIO.md` (09/12/2026). O que depende do dono:
+   - **Pagamento de funcionário (Entrega A, plano pronto, aguarda aprovação):** aba "Pagamento de funcionário" no grupo Lançar, com salário do mês (modelo recorrente existente, categoria Equipe, subcategoria da função), adiantamentos em aberto e reembolsos. Nenhuma decisão nova necessária além da aprovação do plano.
+   - **Cadastro de Empresário/Sócio (Entrega B, só planejamento, não implementar sem decisão):**
+     - o sócio é uma `pessoa` com função "Sócio/Empresário" ou tabela própria?
+     - o investimento aceita somente dinheiro ou também bens (equipamento, veículo)? Como se registra bens?
+     - a participação é fixa em percentual (ex.: 50%) ou muda com novos aportes?
+     - o "50% da carreira" incide sobre o que: cachê líquido, lucro após custos fixos ou receita bruta?
+     - pode haver vários sócios com percentuais diferentes, ou só um?
+     - como se paga a participação: distribuição mensal (pró-labore de sócio), anual, ou desconto direto no cachê do show?
+     - o DRE para investidor existente já serve para o sócio, ou precisa de um relatório por sócio?
+
+45. Pivot para CRM da agencia multi-artista (decisao do dono, 10/12/2026). O sistema deixa de ser "para um artista (voce)" e passa a ser CRM da agencia, com varios artistas cadastrados, varios usuarios e regime tributario por entidade. Decisoes tomadas:
+   - Multi-artista: pessoa com funcao "Artista" recebe regimeTributario, documento (CNPJ/CPF), percentualAgencia (comissao da agencia). evento recebe artistaId. A agencia continua sendo uma unica empresa (caixa PJ unico), mas lancamentos e relatorios podem ser filtrados por artista.
+   - Regime tributario (resolve item 3): nao e mais um unico regime para a agencia. Cada artista/entidade tem o seu (MEI, Simples, Presumido, Real). O imposto e calculado por uma funcao parametrizada pelo regime, nao por aliquota fixa unica. A "Aliquota de imposto sobre o cache" da Configuracao vira fallback para a agencia quando nao houver regime definido.
+   - Vendedor pode usar Financeiro pessoal (resolve item 35 parcialmente): o vendedor continua bloqueado do Financeiro PJ da agencia, mas ganha acesso ao escopo pessoal_pf (caixa PF, lancamentos PF, categorias PF) para calcular vendas, gastos e lucro pessoal. Permissoes sao por escopo, nao por modulo inteiro.
+   - Divisao de lucros / repasse ao artista (resolve item 44 Entrega B): nao e mais 50% fixo global. Cada artista tem percentual de comissao da agencia por contrato (percentualAgencia). O repasse artista<-agencia e um lancamento tipo transferencia (ou despesa dedicada), auditavel, com percentual do contrato. Varios socios/artistas com percentuais diferentes sao permitidos.
+   - Relatorios: DRE para investidor passa a aceitar filtro por artista e por regime; relatorio por artista e o mesmo DRE filtrado, nao um relatorio novo.
+   - Permissoes multi-tenant: financeiro por escopo (pj/pf) e, no PJ, por artista. Vendedor ve so o proprio PF e (se liberado) shows da propria carteira.
+   - Fases de implementacao: (1) schema: enum regime_tributario, campos em pessoa, artistaId em evento, migration + seed; (2) servico de imposto por regime + filtro de artista no DRE; (3) repasse/divisao de lucros; (4) habilitar financeiro PF para vendedor + permissoes por artista; (5) telas de cadastro de artista, selecao de artista ativo, relatorio por artista.
+   - O que NAO muda: caixa PJ unico da agencia, auditoria imutavel, valores em centavos, nada excluido fisicamente, vendedor nao acessa Financeiro PJ da agencia.
