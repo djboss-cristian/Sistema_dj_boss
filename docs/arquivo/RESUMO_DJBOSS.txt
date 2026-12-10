@@ -1,0 +1,333 @@
+================================================================
+DJ BOSS SISTEMA — RESUMO COMPLETO E DIDÁTICO
+================================================================
+Diretório: C:\Users\Cristian\Desktop\DJ Boss Sistema
+Branch: bloco-c-extras (a partir de main)
+Gerado em: 08/12/2026
+================================================================
+
+1. O QUE JÁ FOI CONCLUÍDO
+================================================================
+
+BLOCO A — Base e dados limpos (concluído e aprovado pelo dono)
+----------------------------------------------------------------
+- Fase 1 Base e acesso: login (e-mail/senha + 2FA TOTP), permissões
+  por módulo (nenhum/ver/editar), 4 papéis iniciais (dono, financeiro,
+  vendedor, produção), carteiras por vendedor, saída por inatividade,
+  aviso de login em aparelho novo, tema claro/escuro, PWA, segurança
+  (nada apagado de verdade no financeiro; auditoria imutável).
+- Fase 2 Financeiro: 3 caixas (PJ/PF/Reserva), lançamentos (despesa,
+  receita, transferência), despesas fixas/parceladas/balão anual,
+  "pendente de valor", comprovantes, cartões e faturas (compra é a
+  despesa; pagamento da fatura nunca é despesa), fluxo de caixa, custo
+  mensal, orçamento com aviso, DRE por período, "Saúde do caixa",
+  metas com progresso, categorias e abas organizáveis, bancos (OFX +
+  Pluggy/Inter/Sicredi PJ prontos, faltam chaves), avisos de vencimento.
+- Fase 3 Eventos e agenda: agenda por mês/semana/dia com filtros, cores
+  (verde confirmado, amarelo reserva com prazo, cinza cancelado),
+  dobras sem alerta (só choque de horário/deslocamento), show confirmado
+  lança cachê + comissão (20% padrão, editável) na quarta do recebimento,
+  repasse de quarta (esperado = cachê - comissão), margem por show
+  (comissão, custos, imposto, rateio de custo fixo), marcador de
+  viabilidade (vale/vale com ressalva/não vale).
+- Fase 4 Produção: ficha do evento (produção, apresentação, transporte
+  terrestre/aéreo com voos e motorista, hospedagem room list, riders,
+  emergência, observações), checklist, anexos, WhatsApp, Waze, minuta de
+  hotel, PDF do grupo (sem valores, logo, link válido até 7 dias depois),
+  .docx interno editável, quadro de Produção (Sem ficha/Em edição/Pronta).
+- Fase 5 CRM, contratos e simulador: ficha do cliente (CNPJ, contatos,
+  etiquetas, importação de planilha com prévia), funil de 6 etapas,
+  holds (segurar data com validade), leads pelo formulário público /lead,
+  cachês por casa, painel de conversão, simulador de show (custos de
+  viagem e alimentação, margem com marcador, rotas salvas, proposta em
+  PDF sem dados internos), filtros salvos, busca de dobra (casas abertas
+  no raio), fechar venda (cria show + lança cachê, à vista ou parcelado,
+  gera contrato .docx), pós-venda com próxima data sugerida, reativação
+  (6+ meses sem contato), parcerias (3 datas/ano).
+- Bloco A "Pronto para uso real": pessoas com grupos/fichas/papéis
+  configuráveis, lixeira (30 dias, restaurar/apagar definitivo), data de
+  início do controle com saldos de abertura e parcelas recebidas antes,
+  edição de lançamentos, centro de custo e rateio, cartão de crédito PJ
+  (fatura somando ao vivo, parcelado, débito), comissão × ajuda de custo
+  (comissão só sobre cachê artístico), equipe adicional com valor (dois
+  caminhos que dão no mesmo lugar), produção separada por mês com barra
+  de progresso 0-100%.
+
+BLOCO B — Automação (concluído e aprovado pelo dono)
+----------------------------------------------------------------
+- Foto de comprovante (leitura por IA com Claude Haiku, custo < R$0,01
+  por cupom, nada entra sem confirmação).
+- Antiduplicidade (mesmo código de transação, previsto vira pago,
+  foto/fatura/extrato juntam sozinhos, pergunta só em dúvida real,
+  desfazer junção com 1 toque).
+- Reembolso ("Pago por <pessoa>" gera "A reembolsar") e adiantamento de
+  viagem (gastos abatidos, saldo a devolver/completar).
+- Gerador de relatórios (PDF e planilha): extrato real, balanço, gastos
+  por categoria/centro de custo, DRE; comerciais (vendas, funil, shows
+  por cidade/contratante, comissões); DRE para investidor (margem,
+  EBITDA, comparativo 12 meses, planilha com fórmulas); relatório
+  semanal (1 página, PDF).
+- Assistente com IA (Fase 8): traduz pergunta em filtros, confirma
+  critérios, roda dentro do sistema com as permissões, nunca vê lista de
+  clientes/contatos/valores/resultados, limite mensal de 300 consultas,
+  registro de perguntas.
+
+BLOCO C — Extras (em andamento)
+----------------------------------------------------------------
+Já commitadas:
+  - T1 Migração 0043 e schema (commit ef90038): tabelas regra_categoria,
+    modelo_relatorio, acerto_show, roteiro_link, agenda_link,
+    modelo_mensagem, mensagem_enviada, link_datas_livres; colunas
+    proxima_atividade/proxima_atividade_em em negociacao; gatilhos
+    auditar() e RLS. Teste de migração incluso.
+  - T2 Duplicar e editar vários lançamentos (commit c602454 + d31924c):
+    duplicarLancamento e editarEmLote (até 200 ids, pulados com motivo),
+    UI de seleção e "Editar selecionados" em lançamentos, botão
+    "Duplicar". Ajuste posterior: lote mostra só motivos seguros.
+  - T3 Regras automáticas de categoria (commit 561200d + bee7e31):
+    regras-categoria.ts (normalizarTexto, termoSugerido, escolherRegra,
+    criarRegra, listarRegras, removerRegra, criarRegraDoMovimento),
+    integração em sugestao/importacao/cupom, aba "Regras", botão
+    "Sempre usar esta categoria". Ajuste: regra confere tipo e vale no
+    lançamento do extrato.
+
+Parcialmente implementada (sem testes/typecheck/commit ainda):
+  - T4 Alerta de orçamento a 80%: código em visoes.ts (AlertaOrcamento.
+    alerta, alertasDeOrcamento com alertaBp), configuracao.ts (item
+    orcamento_alerta_bp), saude.ts (orcamentosEmAlerta,
+    alertaOrcamentoPct, recomendação "Orçamento perto do limite"),
+    avisos.ts (push 1x por categoria/mês). Testes ajustados em
+    visoes.test.ts e novidades.test.ts. Aguardando shell voltar a
+    responder para rodar testes/typecheck e commitar.
+
+================================================================
+2. O QUE FALTA NO BLOCO C (T4 a T17)
+================================================================
+
+T4 (concluir) — Alerta de orçamento a 80% (item 3)
+  - Rodar testes (visoes, novidades) + typecheck; commit isolado
+    "Financeiro: alerta de orçamento ao passar de 80%".
+
+T5 — Recibo do cachê em PDF (item 4)
+  - Criar packages/eventos/src/recibo.ts (valorPorExtenso,
+    dadosDoRecibo, pdfRecibo) + rota /eventos/[id]/recibo + botão
+    "Recibo do cachê" no show (só quem vê financeiro do show).
+
+T6 — Diária da equipe (item 5)
+  - packages/eventos/src/diarias.ts (diasDeViagem, lancarDiarias) +
+    config diaria_equipe_centavos + UI no show ("Lançar diárias").
+
+T7 — Acerto pós-show (item 10)
+  - packages/eventos/src/acerto.ts (obterAcerto, salvarAcerto) +
+    seção "Acerto do show" (só show verde com data hoje/passada).
+
+T8 — Roteiro do dia, link e PDF sem login (item 8)
+  - packages/producao/src/roteiro.ts (montarRoteiro, pdfRoteiro,
+    gerarLinkRoteiro, revogarLinkRoteiro, roteiroPorToken) +
+    rota /roteiro/[token] (sem login, sem valores).
+
+T9 — Shows confirmados no Google Agenda e iPhone (item 9)
+  - packages/eventos/src/calendario-ics.ts (gerarIcs, gerarLinkAgenda,
+    desligarLinkAgenda, icsPorToken) + rota /agenda/[token] (ICS).
+
+T10 — Semanal toda segunda às 8h, com "o que vai entrar" (item 7)
+  - relatorios/src/semanal.ts (campo aEntrar) + rotina.ts (aviso da
+    segunda) + UI na prévia + envio do PDF.
+
+T11 — Modelos de relatório salvos e envio por e-mail no dia 1 (item 6)
+  - relatorios/src/modelos.ts + apps/web/src/lib/email.ts (Resend) +
+    rota /api/relatorios/enviar + UI no gerador.
+
+T12 — Próxima atividade e previsão ponderada (itens 11 e 14)
+  - crm/src/funil.ts (definirProximaAtividade, previsaoPonderada) +
+    config crm_chance_etapa + telas do funil/negociação/Painel CRM.
+
+T13 — Mensagens prontas para WhatsApp e linha do tempo do cliente
+     (itens 12 e 15)
+  - crm/src/mensagens.ts (preencherMensagem, linkWhatsAppComTexto,
+    modelos + 5 exemplos, registrarMensagem) + crm/src/linha-do-tempo.ts
+    (linhaDoTempo) + telas CRM.
+
+T14 — Link público de datas livres (item 13)
+  - crm/src/datas-livres.ts (criarLink, listar, desativar,
+    datasLivresPorToken, pedirData) + rota /datas/[token] + tela interna.
+
+T15 — Busca global e atalhos de teclado (itens 16 e 17)
+  - busca global (buscarTudo) + /buscar + atalhos.tsx +
+    preferência "atalhos" em Minhas configurações + campo no topo.
+
+T16 — Avisos "a configurar" no Painel (item 18)
+  - financeiro/src/a-configurar.ts (itensAConfigurar) + cartão no
+    Painel (só admin), com cuidado com o trecho não commitado do dono.
+
+T17 — Fechamento do bloco
+  - Rodar suíte completa (vitest) + typecheck; adicionar item 44 em
+    pendencias.md (sem commit) com as decisões 1-14 do plano; conferência
+    visual das telas novas e dos 3 links públicos (sem login) em 375px e
+    desktop.
+
+================================================================
+3. PENDÊNCIAS (pendencias.md) — SEPARADAS
+================================================================
+
+3.1 Exigem cadastro/chave externa (só o dono pode fazer)
+----------------------------------------------------------------
+- Item 8/15: escolher e contratar agregador de Open Finance
+  (comparar ao menos dois) — Pluggy, Inter Empresas, Sicredi PJ.
+- Item 15: criar conta na Pluggy e pôr PLUGGY_CLIENT_ID e
+  PLUGGY_CLIENT_SECRET no .env.local (testar com PLUGGY_SANDBOX=1).
+- Item 16: Inter Empresas — gerar no Internet Banking PJ a integração
+  (client id, secret e certificado .crt/.key) e pôr em INTER_*.
+- Item 17: Sicredi PJ — confirmar com o banco o endereço do token e do
+  extrato (SICREDI_TOKEN_URL, SICREDI_API_URL, SICREDI_EXTRATO_PATH) e
+  o formato da resposta.
+- Item 18: Viacredi — confirmar que o internet banking exporta OFX da
+  conta e da fatura (sem API, entra por OFX).
+- Item 19: Notificações push com app fechado — gerar chaves VAPID
+  (npx web-push generate-vapid-keys), pôr VAPID_*, NEXT_PUBLIC_VAPID_
+  PUBLIC_KEY e CRON_SECRET no .env.local e agendar chamada diária a
+  /api/avisos/enviar.
+- Item 20: "Esqueci minha senha" — incluir https://<domínio>/entrar/
+  nova-senha (e http://localhost:3000/entrar/nova-senha em dev) em
+  Supabase › Authentication › URL Configuration › Redirect URLs.
+- Item 27: Pluggy — conta + chaves (repete/consolida item 15).
+- Item 28: Busca diária dos movimentos — agendar chamada diária a
+  /api/bancos/sincronizar com o mesmo CRON_SECRET.
+- Item 31: Relatórios para vendedor/produção — administrador precisa
+  liberar "Relatórios: ver" em Usuários.
+- Item 42 (Publicação): criar organização "DJ Boss Produção" no
+  Supabase (plano Pro), projeto djboss-producao na região São Paulo;
+  criar apps/web/.env.producao.local (DATABASE_URL porta 6543, DONO_NOME,
+  DONO_EMAIL); escolher repositório privado GitHub ou publicação pela CLI
+  Vercel; definir domínio do sistema.
+- Item 43: Bloco B — cadastrar ANTHROPIC_API_KEY na Vercel para ligar
+  a leitura do cupom na produção; criar conta na Resend, RESEND_API_KEY,
+  EMAIL_REMETENTE e domínio verificado (modelos por e-mail).
+- Item 44 (a adicionar no fechamento): agendamentos na Vercel (avisos
+  diários 8h, relatórios por e-mail diários 9h).
+
+3.2 Podem ser feitos localmente / dependem de decisão do dono
+----------------------------------------------------------------
+- Item 1: imóvel de R$ 13.500 — JÁ RESPONDIDA (entra no custo fixo do
+  rateio).
+- Item 2: número médio de shows por mês (parcial: margem usa shows
+  verdes/amarelos do próprio mês; média ainda vale para o simulador da
+  Fase 5).
+- Item 3: regime tributário (MEI/Simples/Lucro Presumido) — verificar
+  com contador; sistema não assume regime, usa "Alíquota de imposto
+  sobre o cachê" da Configuração.
+- Item 4: faturamento real de 2026 (R$ 200-400 mil vs R$ 40-60 mil/mês)
+  — não usar número algum até conciliação com notas e extratos.
+- Item 5: valores de contador, internet, Starlink e operadora.
+- Item 6: pró-labore.
+- Item 7: reserva empresarial (aplicação no CNPJ ou conta PJ separada).
+- Item 9: identificação do colaborador de R$ 2.500 e do responsável
+  financeiro.
+- Item 10: modelo de contrato (.docx) — sistema pronto para receber em
+  Configuração › Modelo de contrato (campos {contratante}, {data},
+  {cidade}, {valor}, {forma_de_pagamento}, {parcelas}).
+- Item 11: parecer jurídico sobre dados da agência antes de qualquer
+  importação (importação do CRM pronta e testada só com planilha
+  fictícia; consulta CNPJ na BrasilAPI só com resposta simulada).
+- Item 12: skills instaladas no Code (confirmar na Fase 0).
+- Item 13: logo do DJ Boss — JÁ RESPONDIDA (logo "BOSS" na ficha, PDF
+  do grupo e .docx).
+- Item 14: textos reais dos três riders (camarim, técnico, efeitos),
+  room list e flight list da equipe fixa (hoje com texto de EXEMPLO na
+  Configuração, marcados "A preencher").
+- Item 21: categorias que já existiam foram todas para o caixa PJ; se
+  alguma for pessoal, criar a equivalente no PF.
+- Item 22: regras do pós-venda e parcerias (pendente 60 dias, lembrete
+  de parceria 15 dias antes da janela de 2-3 meses, sem histórico
+  próxima data 90 dias).
+- Item 23: contrato em .docx ou também em PDF (hoje sai em .docx).
+- Item 24/25/26: regras padrão da importação do System One (data de
+  corte 01/11/2026, histórico sem financeiro, show com recebimento pago
+  não alterado, "Blocked" entra como reserva, país na coluna UF, cachê =
+  "Valor bruto (R$)", contatos descartados, trava do Postgres).
+- Item 29: regras da conciliação (aviso de autorização vencendo 15
+  dias antes, primeira busca últimos 90 dias, seguintes últimos 5 dias,
+  crédito sugerido para quarta: 2 dias antes a 7 dias depois, valor até
+  10% diferente; autorização vencida pausa a busca).
+- Item 30: extrato em CSV — testado só com arquivo fictício; conferir
+  colunas/formato com extrato real de cada banco.
+- Item 32: regra da previsão de caixa (lançado, histórico, provável,
+  faixa, transferência entre caixas).
+- Item 33: relatórios (semana segunda-domingo; "mesmo período do ano
+  passado" = 52 semanas antes; vendedor/escala para não-Financeiro;
+  "Comercial" conta vendedor pelo dono da carteira).
+- Item 34: minhas vendas e comissões (mês/ano da data do show, "3/6
+  meses" do 1º dia do mês, vendedor sem comissão = 0%, ajuste sem
+  aprovação, meta atingida continua concluída, shows importados como
+  histórico ficam fora).
+- Item 35: vendedor nunca acessa Financeiro (travado no servidor e no
+  banco; na Fase 8 a IA usa as mesmas funções com checagem).
+- Item 36: painel de dívidas (dívida = despesa recorrente parcelada,
+  fixa com prazo ou balão anual; fixa mensal e balão sem término =
+  "sem prazo"; juros = total das parcelas - valor financiado).
+- Item 37: simulador de consórcio (seguro % ao mês sobre a carta, lance
+  à vista reduzindo parcelas, reajuste anual, tabela Price, "juntar na
+  Reserva", sobra do caixa = últimos 6 meses fechados).
+- Item 38: imóvel, parcelas atrasadas, correção do balão, ajustes
+  (despesa fixa comum, categoria "Imóvel", caixa PJ; valores reais
+  ainda não no sistema; correção "em valor" soma ao total do ano;
+  "próximo ciclo"; um ajuste de cada tipo por parcela; mudar valor da
+  despesa fixa atualiza meses não pagos).
+- Item 39: exportações e resumo semanal (período por competência; base
+  do CRM sem contatos — decidir se inclui; "Minha carteira" do admin é
+  a base inteira e pede código; resultado da semana passada só para quem
+  tem Financeiro e Relatórios; "8h" depende do agendamento).
+- Item 40: fechamento do Bloco A — dados reais de uso (perfis, pessoas,
+  data de início, saldos de abertura), agendamentos na Vercel, regras
+  padrão (Cachê = valor total; Explorar gastos exige Financeiro; comissão
+  sobre cachê artístico; falta tela de editar rateio/centros de custo),
+  LGPD (auditoria guarda dados após apagar pessoa; Pix em observações em
+  texto livre; ficha de produção pode citar pessoa apagada).
+- Item 41: revisão final do Bloco A (base da comissão só admin muda;
+  Pix não mais copiado nas observações; banco de dev com shows que
+  parecem reais — confirmar se são reais e, se forem, apagar e reimportar
+  com dados fictícios).
+- Item 43 (Bloco B): regras padrão (reembolso, adiantamento, junção
+  automática, cupom com várias categorias, show sugerido no cupom, DRE
+  para investidor, desfazer junção, relatório semanal, custo por cupom,
+  relatório de comissões, banco de dev com lançamentos de teste, "Pago por"
+  fora das contas atrasadas, pontos conhecidos sem urgência).
+- Item 44 (a adicionar no fechamento T17): decisões 1-14 do plano do
+  Bloco C, conta Resend, agendamentos Vercel, NFS-e para projeto próprio.
+
+================================================================
+4. STATUS ATUAL DO GIT
+================================================================
+Branch atual: bloco-c-extras (a partir de main)
+Últimos commits:
+  bee7e31 Financeiro: regra de categoria confere tipo e vale no
+          lançamento do extrato
+  561200d Financeiro: regras automáticas de categoria
+  d31924c Financeiro: lote mostra só motivos seguros
+  c602454 Financeiro: duplicar e editar vários lançamentos
+  ef90038 Bloco C: tabelas de regras, acerto, links públicos,
+          mensagens e modelos
+
+Mudanças não commitadas (working tree):
+  - apps/web/src/app/(app)/page.tsx: bloco "Assistente com IA" no
+    Painel (mudança do dono — não commitar junto).
+  - apps/web/src/lib/push.ts: ajuste do dono (não commitar).
+  - pendencias.md e publicacao.md: atualizações de pendências (não
+    commitar, por regra do plano).
+  - Pastas/arquivos não rastreados: .claude/, AGENTS.md,
+    checkup-uso-real.md, decisoes-bloco-a.md, docs/, estrutura.txt,
+    fase-pronto-para-uso-real.md, rascunhos/ (não commitar).
+  - T4 parcial: visoes.ts, configuracao.ts, saude.ts, avisos.ts,
+    visoes.test.ts, novidades.test.ts (ainda sem testes/typecheck/commit).
+
+Observação: as chamadas de shell (Bash/PowerShell) estão indisponíveis
+no momento (classificador do modo auto sobrecarregado), então os testes
+e o typecheck da T4 ainda não foram executados e nenhum commit novo foi
+feito. Assim que o shell normalizar, retoma-se pela T4 (testes +
+typecheck + commit isolado) e depois T5→T17 na ordem do plano, sem
+tocar em pendencias.md, publicacao.md, nas mudanças prévias não
+relacionadas nem nas pastas não rastreadas.
+
+================================================================
+FIM DO RESUMO
+================================================================

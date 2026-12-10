@@ -2,19 +2,11 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ItemMenu } from '@djboss/core';
+import { ITENS_MENU, ORDEM_MENU } from '@/lib/menu';
 
-const ROTULOS: Record<ItemMenu, { texto: string; href: string }> = {
-  painel: { texto: 'Painel do dia', href: '/' },
-  financeiro: { texto: 'Financeiro', href: '/financeiro' },
-  eventos: { texto: 'Eventos e agenda', href: '/eventos' },
-  crm: { texto: 'CRM', href: '/crm' },
-  producao: { texto: 'Produção', href: '/producao' },
-  pessoas: { texto: 'Pessoas', href: '/pessoas' },
-  configuracao: { texto: 'Configuração', href: '/configuracao' },
-  lixeira: { texto: 'Lixeira', href: '/lixeira' },
-  usuarios: { texto: 'Usuários', href: '/usuarios' },
-  relatorios: { texto: 'Relatórios', href: '/relatorios' },
-  assistente: { texto: 'Assistente', href: '/assistente' },
+const TITULOS_GRUPO: Record<string, string> = {
+  operacao: 'Trabalho',
+  sistema: 'Sistema',
 };
 
 /** Ícones de traço fino (24×24), um por área. */
@@ -62,38 +54,72 @@ const ICONES: Record<ItemMenu, React.ReactNode> = {
   assistente: <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z" />,
 };
 
-/** Atalho "Enviar cupom" (foto do cupom pelo celular), fora dos módulos: Financeiro ou Produção com edição. */
 const CUPOM = {
+  chave: 'cupom',
   texto: 'Enviar cupom',
   href: '/cupom',
   icone: <path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21zM9 8h6M9 12h6M9 16h3" />,
 };
 
-/** Recebe só as abas que a pessoa pode ver (calculadas no servidor). */
+function ItemLink({ href, texto, icone, ativo }: { href: string; texto: string; icone: React.ReactNode; ativo: boolean }) {
+  return (
+    <Link
+      href={href}
+      aria-current={ativo ? 'page' : undefined}
+      className="flex min-h-11 items-center gap-2.5 rounded-full px-3.5 text-[0.95rem] font-semibold text-texto-suave hover:bg-superficie-2/80 hover:text-texto aria-[current=page]:bg-acento-suave aria-[current=page]:text-acento"
+    >
+      <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+        {icone}
+      </svg>
+      {texto}
+    </Link>
+  );
+}
+
 export function Menu({ itens, cupom = false }: { itens: ItemMenu[]; cupom?: boolean }) {
   const atual = usePathname();
   const ativo = (href: string) => (href === '/' ? atual === '/' : atual.startsWith(href));
-  const links = itens.map((i) => ({ chave: i as string, ...ROTULOS[i], icone: ICONES[i] }));
-  // Logo depois do Painel do dia: no celular, fica à mão.
-  if (cupom) links.splice(itens[0] === 'painel' ? 1 : 0, 0, { chave: 'cupom', ...CUPOM });
+  const visiveis = ORDEM_MENU.filter((k) => itens.includes(k));
+  const operacao = visiveis.filter((k) => ITENS_MENU[k].grupo === 'operacao');
+  const sistema = visiveis.filter((k) => ITENS_MENU[k].grupo === 'sistema');
+
+  const renderItem = (k: ItemMenu) => {
+    const item = ITENS_MENU[k];
+    return (
+      <li key={item.chave} className="shrink-0">
+        <ItemLink href={item.href} texto={item.texto} icone={ICONES[item.chave]} ativo={ativo(item.href)} />
+      </li>
+    );
+  };
+
   return (
     <nav aria-label="Menu principal">
-      <ul className="flex gap-1 overflow-x-auto px-3 py-2 lg:flex-col lg:overflow-visible lg:px-0 lg:py-0">
-        {links.map(({ chave, texto, href, icone }) => (
-          <li key={chave} className="shrink-0">
-            <Link
-              href={href}
-              aria-current={ativo(href) ? 'page' : undefined}
-              className="flex min-h-11 items-center gap-2.5 rounded-full px-3.5 text-[0.95rem] font-semibold text-texto-suave hover:bg-superficie-2/80 hover:text-texto aria-[current=page]:bg-acento-suave aria-[current=page]:text-acento"
-            >
-              <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                {icone}
-              </svg>
-              {texto}
-            </Link>
+      {/* Mobile: experiência horizontal simples (sem agrupamento visual). */}
+      <ul className="flex gap-1 overflow-x-auto px-3 py-2 lg:hidden">
+        {cupom && (
+          <li className="shrink-0">
+            <ItemLink href={CUPOM.href} texto={CUPOM.texto} icone={CUPOM.icone} ativo={ativo(CUPOM.href)} />
           </li>
-        ))}
+        )}
+        {[...operacao, ...sistema].map(renderItem)}
       </ul>
+      <div className="hidden lg:block">
+        <p className="px-2 text-[0.7rem] font-semibold uppercase tracking-wide text-texto-suave/70">{TITULOS_GRUPO.operacao}</p>
+        <ul className="mt-1 flex flex-col gap-0.5">
+          {cupom && (
+            <li>
+              <ItemLink href={CUPOM.href} texto={CUPOM.texto} icone={CUPOM.icone} ativo={ativo(CUPOM.href)} />
+            </li>
+          )}
+          {operacao.map(renderItem)}
+        </ul>
+        {sistema.length > 0 && (
+          <>
+            <p className="mt-4 px-2 text-[0.7rem] font-semibold uppercase tracking-wide text-texto-suave/70">{TITULOS_GRUPO.sistema}</p>
+            <ul className="mt-1 flex flex-col gap-0.5">{sistema.map(renderItem)}</ul>
+          </>
+        )}
+      </div>
     </nav>
   );
 }

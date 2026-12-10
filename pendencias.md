@@ -138,7 +138,7 @@
    - LGPD: auditoria imutável (ok, acesso restrito a admin); Pix não vai em texto livre de lançamento (ok); ficha de produção mantém nome sem vínculo quando pessoa apagada (ok). Revisão completa ao publicar (item 42).
    (10/12/2026)
 
-42\. Publicação (colocar o sistema online), adiada para o fim a pedido do dono (07/12/2026). O passo a passo completo está em `publicacao.md`. O que depende do dono:
+42\. Publicação (colocar o sistema online), adiada para o fim a pedido do dono (07/12/2026). O passo a passo completo está em `docs/produto/publicacao.md`. O que depende do dono:
    - criar a organização "DJ Boss Produção" no Supabase, no plano Pro (pagamento), e o projeto `djboss-producao` na região de São Paulo;
    - criar o arquivo `apps/web/.env.producao.local` com o endereço do banco (porta 6543), nome e e-mail do dono;
    - escolher entre um repositório privado no GitHub ou a publicação pela linha de comando da Vercel;
@@ -159,7 +159,7 @@
    - **"Pago por" fora de contas atrasadas:** sim, porque já fica em "A reembolsar". (confirmado)
    - **Pontos conhecidos (aceitos):** adiantamento anterior ao início do controle pode contar duas vezes no saldo (evitar lançando a partir da data de início); aviso de cupom usa a chave dos avisos de contas; limite 300/mês pode passar 1-2 em rajada. (confirmado)
 
-44\. Pagamento de funcionário (nova aba no Financeiro) e Cadastro de Empresário/Sócio, plano escrito em `PLANO_FUNCIONARIOS_E_EMPRESARIO.md` (09/12/2026). O que depende do dono:
+44\. Pagamento de funcionário (nova aba no Financeiro) e Cadastro de Empresário/Sócio, plano escrito em `docs/planos/PLANO_FUNCIONARIOS_E_EMPRESARIO.md` (09/12/2026). O que depende do dono:
    - **Pagamento de funcionário (Entrega A, plano pronto, aguarda aprovação):** aba "Pagamento de funcionário" no grupo Lançar, com salário do mês (modelo recorrente existente, categoria Equipe, subcategoria da função), adiantamentos em aberto e reembolsos. Nenhuma decisão nova necessária além da aprovação do plano.
    - **Cadastro de Empresário/Sócio (Entrega B, só planejamento, não implementar sem decisão):**
      - o sócio é uma `pessoa` com função "Sócio/Empresário" ou tabela própria?
@@ -222,4 +222,4 @@
    - Item 42: Pendência real (final). Publicação (Supabase Pro, .env, repo/Vercel, domínio).
    - Item 43: Resolvido por padrão (confirmado). Ligar cupom IA quando ANTHROPIC_API_KEY estiver na Vercel.
    - Item 44: Resolvido. Pagamento de funcionário (Entrega A) implementado. Cadastro de Empresário/Sócio (Entrega B) resolvido pelo pivot multi-artista.
-   - Item 45: Pivot para CRM da agência multi-artista (plano em PLANO_AGENCIA_MULTI_ARTISTA.md).
+   - Item 45: Pivot para CRM da agência multi-artista (plano em docs/planos/PLANO_AGENCIA_MULTI_ARTISTA.md).
