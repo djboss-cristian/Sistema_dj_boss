@@ -25,3 +25,8 @@ test-results/
 .DS_Store
 Thumbs.db
 *.log
+
+# Artefatos locais (nao versionar)
+.open-next/
+.claude/
+rascunhos/
