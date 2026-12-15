@@ -23,6 +23,7 @@ export const ABAS_FINANCEIRO = [
   { chave: 'metas', href: '/financeiro/metas', texto: 'Metas' },
   { chave: 'bancos', href: '/financeiro/bancos', texto: 'Bancos' },
   { chave: 'conciliacao', href: '/financeiro/conciliacao', texto: 'Conciliação' },
+  { chave: 'fechamento', href: '/financeiro/fechamento', texto: 'Fechamento mensal' },
 ] as const;
 
 export type ChaveAba = (typeof ABAS_FINANCEIRO)[number]['chave'];

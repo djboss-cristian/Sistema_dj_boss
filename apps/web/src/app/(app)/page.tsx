@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
-import { aparelhosRecentes, dataHora, ehAdministrador, tem } from '@djboss/core';
+import { aparelhosRecentes, dataHora, ehAdministrador } from '@djboss/core';
 import { resumoSemanal, type ResumoSemanal } from '@djboss/relatorios';
 import { alertasDoCrm, lembretesDoCrm } from '@djboss/crm';
 import { alertasDeRepasse, podeVerAgenda, resumoDeEventos } from '@djboss/eventos';
@@ -9,6 +9,7 @@ import {
   avisosDeConsentimento,
   formatarReais,
   hojeEmSaoPaulo,
+  itensDeConfiguracao,
   lerPreferencia,
   listarMetas,
   nomeDoEscopo,
@@ -16,6 +17,7 @@ import {
   saldosPorCaixa,
   type Escopo,
   type ItemAPagar,
+  type ItemConfiguracao,
   type ResumoPainel,
 } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
@@ -23,6 +25,7 @@ import { BotaoSaldos, Saldo } from '@/components/saldos';
 import { db } from '@/lib/db';
 import { diaMes } from '@/lib/formatar';
 import { obterAcesso } from '@/lib/sessao';
+import { tem } from '@djboss/core';
 import { LinhaShow } from './eventos/componentes';
 import { PREF_QUADRO_METAS } from './financeiro/abas';
 import { abrirCaixaAcao } from './financeiro/acoes-gerais';
@@ -39,7 +42,7 @@ export default async function PainelDoDia() {
   const verFinanceiro = tem(acesso, 'financeiro', 'ver');
   const hoje = hojeEmSaoPaulo();
   const revisarAcessos = ehAdministrador(acesso) && Number(hoje.slice(8, 10)) <= 7;
-  const [caixas, quadro, shows, alertasRepasse, crm, lembretes, consentimentos, resumo] = await Promise.all([
+  const [caixas, quadro, shows, alertasRepasse, crm, lembretes, consentimentos, resumo, itensConfig] = await Promise.all([
     verFinanceiro
       ? Promise.all(
           (['pj', 'pf'] as const).map(async (escopo) => {
@@ -59,6 +62,8 @@ export default async function PainelDoDia() {
     lembretesDoCrm(db(), acesso, hoje),
     avisosDeConsentimento(db(), acesso, hoje),
     resumoSemanal(db(), acesso, hoje),
+    // Itens a configurar (só admin)
+    ehAdministrador(acesso) ? itensDeConfiguracao(db(), acesso) : Promise.resolve([]),
   ]);
   const segunda = new Date(`${hoje}T12:00:00Z`).getUTCDay() === 1;
 
@@ -285,6 +290,43 @@ export default async function PainelDoDia() {
             ))}
           </ul>
         </section>
+      )}
+
+      {tem(acesso, 'assistente', 'ver') && (
+        <Link href="/assistente" className="mt-4 block rounded-2xl border-2 border-azul/70 bg-azul/10 p-4 hover:bg-azul/15">
+          <span className="block font-semibold">Assistente com IA</span>
+          <span className="block text-sm text-texto-suave">
+            Pergunte em linguagem natural: "clientes do PR sem show há 6 meses", "despesas PJ previstas dezembro", "shows verde em Curitiba"
+          </span>
+        </Link>
+      )}
+
+      {/* A configurar - só admin */}
+      {ehAdministrador(acesso) && itensConfig.length > 0 && (
+        <details className="mt-4 painel border-amarelo/60" open>
+          <summary className="cursor-pointer flex items-center justify-between gap-3">
+            <span className="text-lg font-bold">Itens a configurar</span>
+            <span className="chip bg-amarelo/10 text-amarelo">{itensConfig.filter(i => i.status === 'a_preencher').length}</span>
+          </summary>
+          <p className="ajuda mt-2 mb-4">
+            Preencha estes itens para o sistema funcionar completo. Cada link leva direto ao campo.
+          </p>
+          <div className="grid gap-2 md:grid-cols-2 lg:grid-cols-3">
+            {itensConfig.filter(i => i.status === 'a_preencher').map((item) => (
+              <Link
+                key={item.chave}
+                href={`/configuracao?secao=${item.secao}`}
+                className="painel p-3 hover:bg-superficie-2/50 transition-colors"
+              >
+                <p className="font-semibold text-sm">{item.rotulo}</p>
+                <p className="text-xs text-texto-suave mt-1">{item.definicao.ajuda || 'Sem descrição'}</p>
+                {item.definicao.tipo === 'valor_mensal' && item.definicao.referencia && (
+                  <p className="text-xs text-texto-suave mt-1">Referência: {item.definicao.referencia}</p>
+                )}
+              </Link>
+            ))}
+          </div>
+        </details>
       )}
     </>
   );

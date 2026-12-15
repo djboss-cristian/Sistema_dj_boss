@@ -9,10 +9,12 @@ import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
 import { dataBR, mesPorExtenso, valorParaCampo } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
-import { cancelarAcao, duplicarAcao, editarAcao, editarDatasAcao, informarValorAcao, marcarComoPagoAcao } from '../../acoes';
+import { cancelarAcao, criarEstornoAcao, duplicarAcao, editarAcao, editarDatasAcao, informarValorAcao, marcarComoPagoAcao } from '../../acoes';
 import { pagarComJurosAcao, registrarAjusteAcao } from '../../acoes-ajustes';
 import { NOMES_TIPO, NOMES_TIPO_DESPESA, SeloStatus, Valor } from '../../componentes';
 import { EnviarComprovante } from './enviar-comprovante';
+import { OrigemVinculos } from './componentes/OrigemVinculos';
+import { HistoricoLancamento } from './componentes/HistoricoLancamento';
 
 export const metadata: Metadata = { title: 'Lançamento' };
 
@@ -174,6 +176,9 @@ export default async function PaginaLancamento({
               <EnviarComprovante lancamentoId={l.id} />
             </div>
           )}
+
+          <OrigemVinculos l={l} />
+          <HistoricoLancamento l={l} />
         </section>
 
         {podeEditar && aberto && (
@@ -334,6 +339,22 @@ export default async function PaginaLancamento({
               </p>
               <BotaoApagar tipo="lancamento" id={l.id} voltarPara={`/financeiro/lancamentos?mes=${l.competencia.slice(0, 7)}`} />
             </section>
+            {(l.tipo === 'receita' || l.tipo === 'despesa') && l.status === 'pago' && l.valorCentavos != null && (
+              <section className="painel">
+                <h2 className="text-lg font-bold">Estorno</h2>
+                <p className="ajuda mb-3 mt-1">
+                  Cria um lançamento inverso (receita vira despesa, despesa vira receita) vinculado a este, para corrigir uma cobrança ou pagamento errado.
+                </p>
+                <Formulario acao={criarEstornoAcao} rotulo="Criar estorno" variante="secundario" limparAoSalvar={false}>
+                  <input type="hidden" name="id" value={l.id} />
+                  <Campo rotulo="Data (R$)" nome="data" type="date" defaultValue={hoje} required />
+                  <label className="block">
+                    <span className="rotulo">Observações</span>
+                    <textarea name="observacoes" rows={2} className="campo py-2" />
+                  </label>
+                </Formulario>
+              </section>
+            )}
           </aside>
         )}
       </div>

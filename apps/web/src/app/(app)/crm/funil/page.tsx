@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { ehAdministrador, tem } from '@djboss/core';
 import { listarFunil, opcoesDeCliente, ORIGENS } from '@djboss/crm';
-import { formatarReais } from '@djboss/financeiro';
+import { formatarReais, hojeEmSaoPaulo } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
 import { dataBR } from '@/lib/formatar';
@@ -22,7 +22,7 @@ export default async function PaginaFunil({ searchParams }: { searchParams: Prom
   const clientePreSelecionado = /^[0-9a-f-]{36}$/.test(um(sp.cliente)) ? um(sp.cliente) : '';
   const editar = tem(acesso, 'crm', 'editar');
   const admin = ehAdministrador(acesso);
-  const [colunas, clientes] = await Promise.all([listarFunil(db(), acesso), editar ? opcoesDeCliente(db(), acesso) : Promise.resolve([])]);
+  const [colunas, clientes] = await Promise.all([listarFunil(db(), acesso, { hoje: hojeEmSaoPaulo() }), editar ? opcoesDeCliente(db(), acesso) : Promise.resolve([])]);
 
   const quadro: ColunaQuadro[] = colunas.map((c) => ({
     etapa: c.etapa,
@@ -39,6 +39,8 @@ export default async function PaginaFunil({ searchParams }: { searchParams: Prom
       parado: n.parado,
       diasParado: n.diasParado,
       holdsAtivos: n.holdsAtivos,
+      semProximoPasso: n.semProximoPasso,
+      atividadeAtrasada: n.atividadeAtrasada,
     })),
   }));
   const total = quadro.reduce((s, c) => s + c.negociacoes.length, 0);

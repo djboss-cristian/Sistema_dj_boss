@@ -24,7 +24,9 @@ import {
   registrarConexaoPluggy,
   sincronizarConexao,
   sugerirColunasExtrato,
+  splitTransacao,
   type MapaExtrato,
+  type ParteSplit,
   type PreviaExtrato,
 } from '@djboss/financeiro';
 import { ClientePluggy, pluggyConfigurada } from '@djboss/financeiro/bancos';
@@ -301,6 +303,27 @@ export async function desfazerJuncaoAcao(_: Resultado, f: FormData): Promise<Res
     await desfazerJuncao(db(), await obterAcesso(), texto(f, 'id'));
     revalidar();
     return 'Junção desfeita.';
+  });
+}
+
+export async function splitTransacaoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const acesso = await obterAcesso();
+    const id = texto(f, 'id');
+    const valores = f.getAll('valor').map((v) => Number(v));
+    const categorias = f.getAll('categoriaId').map(String);
+    const subcategorias = f.getAll('subcategoriaId').map(String);
+    const descricoes = f.getAll('descricao').map(String);
+    if (valores.length < 2) throw new Error('Informe ao menos duas partes.');
+    const partes: ParteSplit[] = valores.map((v, i) => ({
+      valorCentavos: Math.round(v * 100),
+      categoriaId: categorias[i]!,
+      subcategoriaId: subcategorias[i] || null,
+      descricao: descricoes[i] || undefined,
+    }));
+    const ids = await splitTransacao(db(), acesso, id, partes);
+    revalidar();
+    return `Dividido em ${ids.length} lançamentos.`;
   });
 }
 

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Campo } from '@/components/formulario';
+import { Turnstile, executarTurnstile } from '@/components/turnstile';
 import { supabaseNavegador } from '@/lib/supabase/navegador';
 
 const CHAVE_LEMBRAR = 'djb_lembrar_login';
@@ -57,6 +58,17 @@ export function FormularioEntrar({ sairAntes, soNesteAparelho = false }: { sairA
   const [enviando, setEnviando] = useState(false);
   const [lembrar, setLembrar] = useState(true);
   const [email, setEmail] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileErro, setTurnstileErro] = useState<string | null>(null);
+
+  function onTurnstileVerify(token: string) {
+    setTurnstileToken(token);
+    setTurnstileErro(null);
+  }
+  function onTurnstileErro(msg: string) {
+    setTurnstileErro(msg);
+    setTurnstileToken(null);
+  }
 
   useEffect(() => {
     // Quem chegou aqui sem cadastro ativo tem a sessão encerrada.
@@ -80,6 +92,22 @@ export function FormularioEntrar({ sairAntes, soNesteAparelho = false }: { sairA
     const emailDigitado = String(dados.get('email') ?? '').trim();
     const senha = String(dados.get('senha') ?? '');
     const supabase = supabaseNavegador();
+
+    // Validar Turnstile se siteKey estiver configurado
+    const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+    if (siteKey) {
+      if (!turnstileToken) {
+        try {
+          const token = await executarTurnstile(siteKey);
+          setTurnstileToken(token);
+        } catch (e) {
+          setEnviando(false);
+          setErro(e instanceof Error ? e.message : 'Verificação de segurança falhou.');
+          return;
+        }
+      }
+    }
+
     const { error } = await supabase.auth.signInWithPassword({ email: emailDigitado, password: senha });
     if (error) {
       setEnviando(false);
@@ -127,6 +155,18 @@ export function FormularioEntrar({ sairAntes, soNesteAparelho = false }: { sairA
         value={email}
         onChange={(e) => setEmail(e.currentTarget.value)}
       />
+      {process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && (
+        <Turnstile
+          siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY}
+          onVerify={onTurnstileVerify}
+          onError={onTurnstileErro}
+        />
+      )}
+      {turnstileErro && (
+        <p className="text-sm font-semibold text-vermelho" role="alert">
+          {turnstileErro}
+        </p>
+      )}
       <div>
         <CampoSenha rotulo="Senha" nome="senha" autoComplete={lembrar ? 'current-password' : 'off'} />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">

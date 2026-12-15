@@ -6,7 +6,7 @@ import { escopoAtual } from '@/lib/escopo';
 import { exigirModulo } from '@/lib/sessao';
 import { ABAS_FINANCEIRO, CHAVES_ABAS, PREF_ABAS } from './abas';
 import { trocarEscopoAcao } from './acoes-gerais';
-import { SubNavFinanceiro } from './sub-nav';
+import { SubNavFinanceiroAgrupado, organizarPorGrupo } from './sub-nav-agrupado';
 
 export default async function LayoutFinanceiro({ children }: { children: React.ReactNode }) {
   const acesso = await exigirModulo('financeiro');
@@ -23,13 +23,10 @@ export default async function LayoutFinanceiro({ children }: { children: React.R
     // Instalações antigas recebem uma vez as categorias padrão novas (versão guardada na configuração).
     await atualizarCategoriasPadrao(db(), acesso).catch((e) => console.error('Falha ao atualizar categorias padrão', e));
   }
-  const ordem = aplicarOrdem(CHAVES_ABAS, await lerPreferencia<string[]>(db(), acesso.usuarioId, PREF_ABAS, []));
+  const ordemSalva = await lerPreferencia<string[]>(db(), acesso.usuarioId, PREF_ABAS, []);
   const podeEditar = tem(acesso, 'financeiro', 'editar');
   const paraConfirmar = podeEditar ? await contarParaConfirmar(db(), acesso).catch(() => 0) : 0;
-  const abas = ordem
-    .map((k) => ABAS_FINANCEIRO.find((a) => a.chave === k)!)
-    .filter((a) => a.chave !== 'cupons' || podeEditar)
-    .map(({ chave, href, texto }) => ({ href, texto: chave === 'cupons' && paraConfirmar > 0 ? `${texto} (${paraConfirmar})` : texto }));
+  const { grupos } = organizarPorGrupo(aplicarOrdem(CHAVES_ABAS, ordemSalva), podeEditar);
 
   return (
     <>
@@ -50,7 +47,14 @@ export default async function LayoutFinanceiro({ children }: { children: React.R
           </Link>
         )}
       </div>
-      <SubNavFinanceiro abas={abas} />
+      <SubNavFinanceiroAgrupado
+        grupos={grupos}
+        podeEditar={podeEditar}
+        onNovoLancamento={() => {
+          // Navega para nova lançamento via router
+          if (typeof window !== 'undefined') window.location.href = '/financeiro/novo';
+        }}
+      />
       {children}
     </>
   );

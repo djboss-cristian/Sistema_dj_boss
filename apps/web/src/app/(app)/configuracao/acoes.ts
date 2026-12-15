@@ -33,6 +33,18 @@ export async function salvarConfiguracaoAcao(_: Resultado, f: FormData): Promise
       const n = Number(texto(f, 'valor').replace(',', '.'));
       if (!Number.isFinite(n)) throw new Error('Informe um percentual.');
       valor = Math.round(n * 100);
+    } else if (item.tipo === 'chances') {
+      const bp = (nome: string) => {
+        const n = Number(texto(f, nome).replace(',', '.'));
+        if (!Number.isFinite(n) || n < 0 || n > 100) throw new Error('Chance: informe um percentual entre 0 e 100.');
+        return Math.round(n * 100);
+      };
+      valor = {
+        lead: bp('chance_lead'),
+        qualificado: bp('chance_qualificado'),
+        proposta: bp('chance_proposta'),
+        negociacao: bp('chance_negociacao'),
+      };
     } else if (item.tipo === 'dinheiro_opcional') {
       const v = texto(f, 'valor');
       valor = v ? paraCentavos(v) : null;

@@ -250,6 +250,18 @@ function CamposDoItem({ item }: { item: ItemConfiguracao }) {
       />
     );
   }
+  if (d.tipo === 'chances') {
+    const v = (item.valor ?? d.padrao) as { lead: number; qualificado: number; proposta: number; negociacao: number };
+    const pct = (bp: number) => String(bp / 100).replace('.', ',');
+    return (
+      <div className="grid grid-cols-2 gap-3">
+        <Campo rotulo="Lead (%)" nome="chance_lead" inputMode="decimal" defaultValue={pct(v.lead)} required />
+        <Campo rotulo="Qualificado (%)" nome="chance_qualificado" inputMode="decimal" defaultValue={pct(v.qualificado)} required />
+        <Campo rotulo="Proposta (%)" nome="chance_proposta" inputMode="decimal" defaultValue={pct(v.proposta)} required />
+        <Campo rotulo="Negociação (%)" nome="chance_negociacao" inputMode="decimal" defaultValue={pct(v.negociacao)} required />
+      </div>
+    );
+  }
   if (d.tipo === 'percentual') {
     const v = (item.valor ?? {}) as { aliquotaBp?: number | null };
     return (

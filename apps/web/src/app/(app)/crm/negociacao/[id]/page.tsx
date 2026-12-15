@@ -11,7 +11,7 @@ import { db } from '@/lib/db';
 import { dataBR } from '@/lib/formatar';
 import { exigirModulo } from '@/lib/sessao';
 import { Valor } from '../../../financeiro/componentes';
-import { anotarAcao, criarHoldAcao, editarNegociacaoAcao, liberarHoldAcao, moverEtapaAcao } from '../../acoes';
+import { anotarAcao, criarHoldAcao, definirProximaAtividadeAcao, editarNegociacaoAcao, liberarHoldAcao, moverEtapaAcao } from '../../acoes';
 import { fecharVendaAcao } from '../../acoes-venda';
 import { VendaDoShow } from '../../venda-do-show';
 import { FormNegociacao } from '../campos';
@@ -182,6 +182,38 @@ export default async function PaginaNegociacao({ params }: { params: Promise<{ i
               </dl>
             )}
           </section>
+
+          {aberta && (
+            <section className="painel" aria-labelledby="t-proximo">
+              <h2 id="t-proximo" className="text-xl font-bold">
+                Próxima atividade
+              </h2>
+              {editar ? (
+                <div className="mt-3">
+                  <Formulario acao={definirProximaAtividadeAcao} rotulo="Salvar próximo passo" rotuloEnviando="Salvando…" variante="secundario" limparAoSalvar={false}>
+                    <input type="hidden" name="id" value={n.id} />
+                    <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
+                      <Campo rotulo="O que fazer" nome="texto" placeholder="Ex.: ligar para confirmar a data" maxLength={200} defaultValue={n.proximaAtividade ?? ''} />
+                      <Campo rotulo="Quando" nome="data" type="date" defaultValue={n.proximaAtividadeEm ?? ''} />
+                    </div>
+                    <p className="ajuda">Em branco nos dois, o próximo passo é removido. Sem próximo passo, a negociação aparece destacada no funil.</p>
+                  </Formulario>
+                </div>
+              ) : (
+                <p className="mt-2 font-semibold">
+                  {n.proximaAtividade ? (
+                    <>
+                      {n.proximaAtividade}
+                      {n.proximaAtividadeEm && ` · ${dataBR(n.proximaAtividadeEm)}`}
+                      {n.proximaAtividadeEm && n.proximaAtividadeEm < hoje && <span className="text-vermelho"> (em atraso)</span>}
+                    </>
+                  ) : (
+                    <span className="text-amarelo">Sem próximo passo marcado.</span>
+                  )}
+                </p>
+              )}
+            </section>
+          )}
 
           <section className="painel" aria-labelledby="t-historico">
             <h2 id="t-historico" className="text-xl font-bold">

@@ -45,6 +45,8 @@ export type DefinicaoItem =
   | (ItemBase & { tipo: 'percentual' })
   /** Percentual guardado em pontos-base (2000 = 20%), com padrão. Na tela vai em %. */
   | (ItemBase & { tipo: 'bp'; padrao: number; minBp?: number; maxBp?: number })
+  /** Chances por etapa do funil (% guardada em pontos-base). Na tela vai em %. */
+  | (ItemBase & { tipo: 'chances'; padrao: { lead: number; qualificado: number; proposta: number; negociacao: number } })
   /** Texto que pode ficar vazio. `formato` confere CNPJ ou data (AAAA-MM-DD). `vazioValido`: vazio já conta como preenchido. */
   | (ItemBase & { tipo: 'texto_opcional'; formato?: 'cnpj' | 'data'; vazioValido?: boolean; dica?: string; contato?: boolean })
   /** Número inteiro com padrão (prazos em dias, raio em km). */
@@ -256,6 +258,13 @@ export const ITENS_CONFIGURACAO: DefinicaoItem[] = [
     ajuda: 'Distância em linha reta a partir da cidade do show. Dá para mudar em cada busca.',
   },
   {
+    chave: 'crm_chance_etapa', secao: 'crm',
+    rotulo: 'CRM: chance de fechar por etapa (%)',
+    tipo: 'chances',
+    padrao: { lead: 1000, qualificado: 2500, proposta: 5000, negociacao: 7500 },
+    ajuda: 'Chance de cada etapa aberta virar venda. Lead 10%, qualificado 25%, proposta 50%, negociação 75%. A previsão ponderada multiplica o valor pela chance.',
+  },
+  {
     chave: 'bancos_aviso_consentimento_dias', secao: 'notificacoes',
     rotulo: 'Bancos: avisar da autorização antes de vencer',
     tipo: 'numero',
@@ -374,7 +383,7 @@ export async function itensDeConfiguracao(db: Db, acesso: Acesso): Promise<ItemC
   const gravados = await db.select().from(configuracao);
   return ITENS_CONFIGURACAO.map((d) => {
     const g = gravados.find((x) => x.chave === d.chave);
-    const padrao = d.tipo === 'texto' || d.tipo === 'marcador' || d.tipo === 'numero' || d.tipo === 'bp' ? d.padrao : undefined;
+    const padrao = d.tipo === 'texto' || d.tipo === 'marcador' || d.tipo === 'numero' || d.tipo === 'bp' || d.tipo === 'chances' ? d.padrao : undefined;
     const padraoLista = d.tipo === 'lista' ? d.padrao : undefined;
     const vazio = d.tipo === 'texto_opcional' || d.tipo === 'texto_longo' || (d.tipo === 'texto' && d.padrao === undefined) ? '' : d.tipo === 'lista' ? [] : undefined;
     return {
@@ -411,7 +420,7 @@ export async function lerConfiguracao(db: Db, chave: string): Promise<unknown> {
   const [g] = await db.select().from(configuracao).where(eq(configuracao.chave, chave));
   if (g) return g.valor;
   if (d.tipo === 'texto') return d.padrao ?? '';
-  if (d.tipo === 'numero' || d.tipo === 'bp') return d.padrao ?? null;
+  if (d.tipo === 'numero' || d.tipo === 'bp' || d.tipo === 'chances') return d.padrao ?? null;
   if (d.tipo === 'texto_opcional' || d.tipo === 'texto_longo') return '';
   return d.tipo === 'lista' ? (d.padrao ?? []) : null;
 }
@@ -493,6 +502,12 @@ const esquemas = {
   marcador: z
     .object({ boaBp: z.number().int().min(1).max(10000), ressalvaBp: z.number().int().min(1).max(10000) })
     .refine((v) => v.boaBp > v.ressalvaBp, 'O limite de "vale a pena" precisa ser maior que o de "com ressalva".'),
+  chances: z.object({
+    lead: z.number().int().min(0).max(10000),
+    qualificado: z.number().int().min(0).max(10000),
+    proposta: z.number().int().min(0).max(10000),
+    negociacao: z.number().int().min(0).max(10000),
+  }),
   texto: z.string().trim().min(1, 'Preencha o campo.'),
   percentual: z.object({
     aliquotaBp: z.number().int().min(0, 'O percentual vai de 0% a 100%.').max(10000, 'O percentual vai de 0% a 100%.').nullable(),
@@ -559,6 +574,8 @@ export async function salvarConfiguracao(
     await atualizarValorRecorrente(db, acesso, m!.id, v.valorCentavos, { hoje: opcoes.hoje, dia: v.dia });
   } else if (d.tipo === 'marcador') {
     gravar = validar(esquemas.marcador, valor);
+  } else if (d.tipo === 'chances') {
+    gravar = validar(esquemas.chances, valor);
   } else if (d.tipo === 'percentual') {
     const v = validar(esquemas.percentual, valor);
     gravar = v;
@@ -604,4 +621,25 @@ export async function salvarConfiguracao(
 /** Percentual (em pontos-base) a partir do qual o orçamento do mês avisa. Padrão 8000 (80%). */
 export async function alertaOrcamentoBp(db: Db): Promise<number> {
   return Number((await lerConfiguracao(db, 'orcamento_alerta_bp')) ?? 8000);
+}
+
+export interface ChancesPorEtapa {
+  lead: number;
+  qualificado: number;
+  proposta: number;
+  negociacao: number;
+}
+
+/** Chances de fechar por etapa aberta, em pontos-base. Padrão: lead 10%, qualificado 25%, proposta 50%, negociação 75%. */
+export async function lerChancesPorEtapa(db: Db): Promise<ChancesPorEtapa> {
+  const v = (await lerConfiguracao(db, 'crm_chance_etapa')) as Partial<ChancesPorEtapa> | null;
+  const padrao = (): ChancesPorEtapa => ({ lead: 1000, qualificado: 2500, proposta: 5000, negociacao: 7500 });
+  const p = padrao();
+  const num = (x: unknown, def: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(10000, Math.max(0, Math.round(x))) : def);
+  return {
+    lead: num(v?.lead, p.lead),
+    qualificado: num(v?.qualificado, p.qualificado),
+    proposta: num(v?.proposta, p.proposta),
+    negociacao: num(v?.negociacao, p.negociacao),
+  };
 }

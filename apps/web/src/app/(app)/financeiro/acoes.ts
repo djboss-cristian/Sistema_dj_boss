@@ -9,12 +9,14 @@ import {
   criarCategoria,
   criarConta,
   criarDespesaRecorrente,
+  criarEstorno,
   criarLancamento,
   criarCentroCusto,
   criarTransferencia,
   definirOrcamento,
   desativarCartao,
   desativarConta,
+  detectarDuplicados,
   duplicarLancamento,
   editarEmLote,
   editarCartao,
@@ -308,6 +310,42 @@ export async function editarDatasAcao(_: Resultado, f: FormData): Promise<Result
     });
     revalidarFinanceiro();
     return 'Datas salvas.';
+  });
+}
+
+/** Detecta lançamentos parecidos (mesmo valor, data próxima, descrição parecida) para evitar duplicidade. */
+export async function detectarDuplicadosAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const acesso = await obterAcesso();
+    const escopo = await escopoAtual();
+    const tipo = texto(f, 'tipo');
+    const descricao = texto(f, 'descricao');
+    const valor = paraCentavos(texto(f, 'valor'));
+    const data = texto(f, 'data');
+    const ignorarId = texto(f, 'id') || undefined;
+    if (!descricao || valor == null || !data) throw new Error('Informe descrição, valor e data.');
+    const dups = await detectarDuplicados(db(), acesso, {
+      escopo,
+      tipo: tipo === 'receita' ? 'receita' : 'despesa',
+      descricao,
+      valorCentavos: valor,
+      data,
+      ignorarId,
+    });
+    return JSON.stringify(dups.map((d) => ({ id: d.id, descricao: d.descricao, data: d.data, similaridade: d.similaridade })));
+  });
+}
+
+/** Cria um estorno vinculado ao lançamento original (inverso do tipo). */
+export async function criarEstornoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await criarEstorno(db(), await obterAcesso(), texto(f, 'id'), {
+      descricao: texto(f, 'descricao') || undefined,
+      data: texto(f, 'data') || undefined,
+      observacoes: texto(f, 'observacoes') || undefined,
+    });
+    revalidarFinanceiro();
+    return 'Estorno criado.';
   });
 }
 

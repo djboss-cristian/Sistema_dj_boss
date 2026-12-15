@@ -13,3 +13,5 @@ export * from './contrato';
 export * from './venda';
 export * from './comissoes';
 export * from './metas-vendedor';
+export * from './mensagens';
+export * from './linha-do-tempo';

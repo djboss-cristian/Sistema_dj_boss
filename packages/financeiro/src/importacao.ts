@@ -14,7 +14,7 @@ import { executarComo, exigir, type Acesso } from '@djboss/core';
 import { escopoDoTipoCaixa, tiposDoEscopo, type Escopo } from './escopo';
 import { criarLancamento } from './lancamentos';
 import { somarDias } from './regras';
-import { juntarTransacoesSozinho } from './juncao';
+import { juntarTransacao, juntarTransacoesSozinho } from './juncao';
 import { escolherRegra, regraQueServe, regrasAtivas } from './regras-categoria';
 import { PedidoInvalido } from './lote';
 
@@ -365,6 +365,68 @@ export async function ignorarTransacao(db: Db, acesso: Acesso, transacaoId: stri
   await executarComo(db, acesso.usuarioId, (tx) =>
     tx.update(transacaoBancaria).set({ classe: 'ignorada' }).where(eq(transacaoBancaria.id, transacaoId)),
   );
+}
+
+export interface ParteSplit {
+  valorCentavos: number;
+  categoriaId: string;
+  subcategoriaId?: string | null;
+  descricao?: string;
+}
+
+/**
+ * Divide um movimento do banco em vários lançamentos (split): cria um lançamento por parte
+ * e junta todos ao mesmo movimento. A soma das partes precisa ser igual ao valor do movimento.
+ */
+export async function splitTransacao(
+  db: Db,
+  acesso: Acesso,
+  transacaoId: string,
+  partes: ParteSplit[],
+): Promise<string[]> {
+  exigir(acesso, 'financeiro', 'editar');
+  if (!partes.length || partes.length < 2) throw new Error('Informe ao menos duas partes para dividir.');
+  const t = await obterTransacao(db, transacaoId);
+  const total = partes.reduce((s, p) => s + p.valorCentavos, 0);
+  if (total !== Math.abs(t.valorCentavos)) throw new Error('A soma das partes precisa ser igual ao valor do movimento.');
+  if (partes.some((p) => !Number.isInteger(p.valorCentavos) || p.valorCentavos <= 0)) throw new Error('Cada parte precisa de um valor positivo.');
+  if (partes.some((p) => !p.categoriaId)) throw new Error('Escolha a categoria de cada parte.');
+
+  // Caixa da conta do movimento
+  let caixaId: string | null = null;
+  if (t.contaId) {
+    const [ct] = await db.select().from(conta).where(eq(conta.id, t.contaId));
+    caixaId = ct?.caixaId ?? null;
+  }
+  if (!caixaId) {
+    const [cx] = await db
+      .select({ id: caixa.id })
+      .from(caixa)
+      .where(and(eq(caixa.ativo, true), inArray(caixa.tipo, t.escopo === 'pf' ? ['pessoal_pf'] : ['operacional_pj'])));
+    caixaId = cx?.id ?? null;
+  }
+  if (!caixaId) throw new Error('Nenhum caixa ativo para este movimento.');
+
+  const tipo = t.valorCentavos > 0 ? 'receita' : 'despesa';
+  const ids: string[] = [];
+  for (const parte of partes) {
+    const { ids: criados } = await criarLancamento(db, acesso, {
+      tipo,
+      descricao: (parte.descricao?.trim() || t.descricao),
+      categoriaId: parte.categoriaId,
+      subcategoriaId: parte.subcategoriaId ?? null,
+      valorCentavos: parte.valorCentavos,
+      vencimento: t.data,
+      pago: true,
+      dataPagamento: t.data,
+      caixaId,
+      contaId: t.contaId,
+      formaPagamento: 'transferencia_bancaria',
+    });
+    ids.push(criados[0]!);
+  }
+  await juntarTransacao(db, acesso, transacaoId, ids);
+  return ids;
 }
 
 /** Finais de cartão que apareceram nos extratos e ainda não estão cadastrados. */

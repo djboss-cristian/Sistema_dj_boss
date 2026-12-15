@@ -1,0 +1,12 @@
+name = "dj-boss-sistema"
+compatibility_date = "2026-12-08"
+compatibility_flags = ["nodejs_compat"]
+
+# Variaveis de ambiente (nao sensíveis) — as sensíveis vão no dashboard do Cloudflare
+[vars]
+NODE_ENV = "production"
+
+# Se quiser usar KV para cache do Next, configure depois:
+# [[kv_namespaces]]
+# binding = "CACHE"
+# id = "..."

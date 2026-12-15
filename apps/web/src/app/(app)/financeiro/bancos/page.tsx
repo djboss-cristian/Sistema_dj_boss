@@ -37,6 +37,7 @@ import {
   ligarCartoesAcao,
   sempreUsarCategoriaAcao,
   sincronizarAcao,
+  splitTransacaoAcao,
 } from './acoes';
 
 export const metadata: Metadata = { title: 'Bancos' };
@@ -159,6 +160,18 @@ export default async function PaginaBancos() {
             <Formulario acao={ignorarAcao} rotulo="Ignorar" variante="secundario" className="contents">
               <input type="hidden" name="id" value={t.id} />
             </Formulario>
+            <details className="w-full">
+              <summary className="cursor-pointer font-semibold underline">Dividir em partes</summary>
+              <Formulario acao={splitTransacaoAcao} rotulo="Confirmar divisão" className="mt-2 grid gap-3 max-w-xl">
+                <input type="hidden" name="id" value={t.id} />
+                <p className="text-xs text-texto-suave">Parte 1</p>
+                <Campo rotulo="Valor (R$)" nome="valor" defaultValue={(Math.abs(t.valorCentavos) / 2 / 100).toFixed(2)} required />
+                <Escolha rotulo="Categoria" nome="categoriaId" opcoes={opcoesCategoria(receita)} required />
+                <p className="text-xs text-texto-suave">Parte 2</p>
+                <Campo rotulo="Valor (R$)" nome="valor" defaultValue={(Math.abs(t.valorCentavos) / 2 / 100).toFixed(2)} required />
+                <Escolha rotulo="Categoria" nome="categoriaId" opcoes={opcoesCategoria(receita)} required />
+              </Formulario>
+            </details>
           </div>
         )}
       </li>

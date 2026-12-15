@@ -1,0 +1,294 @@
+/* DJ Boss: tokens de design (fintech editorial) */
+:root {
+  --bg: #faf7f2;
+  --bg-2: #f3efe8;
+  --bg-3: #ebe6dc;
+  --text: #1a1510;
+  --text-2: #5c5247;
+  --text-3: #8a8075;
+  --border: #e0d9ce;
+  --border-2: #d4ccc0;
+  --accent: #2f6b3a;
+  --accent-hover: #255a2f;
+  --accent-soft: #e8f0e9;
+  --success: #2f6b3a;
+  --success-soft: #e8f0e9;
+  --warning: #b45309;
+  --warning-soft: #fef3c7;
+  --danger: #b91c1c;
+  --danger-soft: #fee2e2;
+  --info: #1e40af;
+  --info-soft: #dbeafe;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2rem;
+  --text-3xl: 2.5rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-full: 9999px;
+  --shadow-sm: 0 1px 2px rgba(26,21,16,0.05), 0 1px 3px rgba(26,21,16,0.08);
+  --shadow-md: 0 4px 6px rgba(26,21,16,0.07), 0 2px 4px rgba(26,21,16,0.05);
+  --shadow-lg: 0 10px 15px rgba(26,21,16,0.1), 0 4px 6px rgba(26,21,16,0.05);
+  --z-base: 0;
+  --z-dropdown: 10;
+  --z-sticky: 20;
+  --z-modal: 30;
+  --z-toast: 40;
+  --z-tooltip: 50;
+  --duration-micro: 150ms;
+  --duration-base: 250ms;
+  --duration-slow: 400ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1a1510;
+    --bg-2: #231e17;
+    --bg-3: #2d271f;
+    --text: #faf7f2;
+    --text-2: #c4b8a8;
+    --text-3: #8a8075;
+    --border: #3a332a;
+    --border-2: #4a4238;
+    --accent-soft: #1e3a24;
+    --success-soft: #1e3a24;
+    --warning-soft: #3a2e10;
+    --danger-soft: #3a1a1a;
+    --info-soft: #1a2a3a;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-micro: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
+  }
+}
+
+/* Utilitários base */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-full);
+  font-weight: 600;
+  font-size: var(--text-sm);
+  line-height: 1.2;
+  transition: background var(--duration-micro) var(--ease-in-out),
+              transform var(--duration-micro) var(--ease-in-out),
+              box-shadow var(--duration-micro) var(--ease-in-out);
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: var(--shadow-sm);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+.btn-primary:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.btn-secondary {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--bg-2);
+  border-color: var(--border-2);
+}
+
+.btn-danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #991b1b;
+}
+
+.btn-loading {
+  position: relative;
+  color: transparent;
+}
+
+.btn-loading::after {
+  content: '';
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255,255,255,0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-5);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow var(--duration-micro) var(--ease-in-out),
+              transform var(--duration-micro) var(--ease-in-out);
+}
+
+.card:hover {
+  box-shadow: var(--shadow-md);
+}
+
+.card-interactive:hover {
+  transform: translateY(-2px);
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--bg-2) 25%, var(--bg-3) 50%, var(--bg-2) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: var(--radius-sm);
+}
+
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: var(--space-12) var(--space-6);
+  gap: var(--space-4);
+}
+
+.empty-state-icon {
+  font-size: var(--text-3xl);
+  color: var(--text-3);
+}
+
+.empty-state-title {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.empty-state-description {
+  font-size: var(--text-sm);
+  color: var(--text-2);
+  max-width: 36ch;
+}
+
+/* Tipografia fluida */
+h1 { font-size: clamp(1.5rem, 3vw + 0.5rem, 2.5rem); }
+h2 { font-size: clamp(1.25rem, 2vw + 0.5rem, 2rem); }
+h3 { font-size: clamp(1.125rem, 1.5vw + 0.5rem, 1.5rem); }
+body { font-size: clamp(0.875rem, 1vw + 0.5rem, 1rem); }
+
+/* Utilitários de acessibilidade */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+/* Foco global */
+*:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Alvos de toque mínimos */
+button, a, input, select, textarea {
+  min-height: 44px;
+}
+
+input[type="checkbox"], input[type="radio"] {
+  min-height: auto;
+  width: 20px;
+  height: 20px;
+}
+
+/* Tabelas responsivas: card list no mobile */
+@media (max-width: 768px) {
+  .table-responsive {
+    display: block;
+  }
+  .table-responsive thead {
+    display: none;
+  }
+  .table-responsive tr {
+    display: block;
+    margin-bottom: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: var(--space-3);
+  }
+  .table-responsive td {
+    display: flex;
+    justify-content: space-between;
+    padding: var(--space-1) 0;
+    border: none;
+  }
+  .table-responsive td::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: var(--text-2);
+  }
+}
+EOF
+echo "tokens.css created"

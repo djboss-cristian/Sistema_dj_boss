@@ -135,3 +135,60 @@
    - o resultado da semana passada no resumo só aparece para quem tem Financeiro e Relatórios; quem tem só Financeiro vê as contas e a quarta;
    - "8h" depende do horário em que a rotina diária é agendada no servidor (já existente); o resumo sai na primeira rodada da segunda.
    (03/12/2026)
+40\. Fechamento do Bloco A ("Pronto para uso real"). O que depende do dono:
+   - **Antes de usar de verdade:**
+     - perfis reais de quem vai usar;
+     - dados das pessoas (equipe, contatos);
+     - data de início do uso;
+     - saldos de abertura de cada conta e cartão.
+   - **Na publicação:**
+     - agendar `/api/lixeira/limpar` e os avisos diários na Vercel.
+   - **Regras por padrão até o dono decidir:**
+     - importação do System One: a coluna "Cachê" é tratada como o valor total. Se a planilha tiver uma coluna de ajuda de custo, a ajuda é descontada desse total. Confirmar se é assim mesmo;
+     - quem pode exportar o "Explorar gastos": hoje basta ver o Financeiro. Deveria exigir também o relatório financeiro?
+     - comissão do vendedor: por padrão é calculada sobre o cachê artístico e pode mudar para o valor total em cada venda (vendida por terceiros). Também ainda não decidido se o relatório de comissões mostra shows sem financeiro;
+     - rateio: falta uma tela para editar um rateio já salvo e para renomear ou arquivar centros de custo.
+   - **LGPD:**
+     - a auditoria guarda os dados de uma pessoa mesmo depois que ela é apagada de vez;
+     - chaves Pix escritas em "observações" ficam em texto livre;
+     - uma ficha de produção pode citar uma pessoa que já foi apagada (o nome fica, sem o vínculo).
+   (07/12/2026)
+
+41\. Revisão final do Bloco A, decisões tomadas por padrão até o dono confirmar:
+   - mudar a base da comissão do vendedor (cachê artístico ou valor total) é só do administrador; o vendedor vê a base, mas não muda. Se o vendedor também puder mudar, é só liberar;
+   - a chave Pix da pessoa não é mais copiada nas observações do lançamento; quem paga abre o cadastro da pessoa;
+   - o banco de desenvolvimento tem shows que parecem reais (importados do System One: nomes de eventos, cidades e locais). A regra é usar só dados de exemplo no desenvolvimento: confirmar se são reais e, se forem, apagar e reimportar com dados fictícios.
+   (07/12/2026)
+
+42\. Publicação (colocar o sistema online), adiada para o fim a pedido do dono (07/12/2026). O passo a passo completo está em `publicacao.md`. O que depende do dono:
+   - criar a organização "DJ Boss Produção" no Supabase, no plano Pro (pagamento), e o projeto `djboss-producao` na região de São Paulo;
+   - criar o arquivo `apps/web/.env.producao.local` com o endereço do banco (porta 6543), nome e e-mail do dono;
+   - escolher entre um repositório privado no GitHub ou a publicação pela linha de comando da Vercel;
+   - domínio do sistema.
+   Depois disso, o Claude roda a criação das tabelas e guia as configurações de acesso, a Vercel e os avisos agendados.
+
+43\. Bloco B (automação: cupom com IA, reembolso, adiantamento, conciliação e relatórios), decisões tomadas por padrão até o dono confirmar (08/12/2026):
+   - **Reembolso:** "Pago por <pessoa>" deixa a despesa como prevista (a pagar). Ela entra no DRE no mês da compra, mas só sai do caixa quando o reembolso é pago. Não há lançamento extra.
+   - **Adiantamento de viagem:** o dinheiro entregue não é despesa. Os gastos feitos com ele são despesas pagas em dinheiro. O acerto registra a sobra devolvida ou o que faltou. Os movimentos do banco da entrega e do acerto são ligados ao adiantamento sozinhos (mesmo valor, até 3 dias, só um candidato) e, por enquanto, essa ligação não tem "desfazer".
+   - **Junção automática com o banco:** mesmo valor exato, até 3 dias de diferença, mesma conta ou cartão e um único candidato. Vira "dúvida" quando há dois ou mais candidatos, ou valor até 5% diferente. O Pix de cachê quita a receita prevista de mesmo valor que vence em até 10 dias, se houver só uma.
+   - **Cupom com itens de várias categorias:** vira um lançamento por categoria, com a foto no primeiro. Ao juntar com um lançamento que já existe, ele é dividido nas mesmas categorias, mantendo o total.
+   - **Show sugerido no cupom:** o show não cancelado até 2 dias antes ou depois da data do cupom. Se houver mais de um, ou nenhum, não sugere.
+   - **DRE para investidor:** deduções são a comissão da agência e as categorias com "Imposto" no nome. O resultado financeiro são os juros e multas e as categorias de Configurações (padrão: Juros, Tarifas bancárias, IOF). Não há depreciação. O resultado final é igual ao do DRE atual. Conferir se a lista de categorias financeiras está certa.
+   - **Desfazer junção de cupom:** o lançamento volta ao que era, os criados na divisão vão para a lixeira e o cupom volta para "Para confirmar".
+   - **Relatório semanal:** os shows contados são os confirmados (verdes). O resultado de cada show é total menos comissão menos despesas do show, sem o rateio de custo fixo. As "maiores despesas" são todas as despesas da semana, por isso não fecham com as despesas dos shows.
+   - **Para ligar a leitura do cupom na produção:** cadastrar a chave `ANTHROPIC_API_KEY` nas variáveis de ambiente da Vercel. Sem ela, o cupom vai para "Para confirmar" e é preenchido à mão.
+   - **Custo:** conferir o custo real por cupom no uso do mês (Configurações). A meta é menos de R$ 0,01 por cupom. O limite é de 300 leituras por mês; se precisar de mais, é só pedir para aumentar.
+   - **Relatório de comissões:** shows marcados "sem financeiro" ficam fora. Confirmar junto com os itens 34 e 40.
+   - **Banco de desenvolvimento:** ficaram lançamentos e movimentos de teste (fictícios), como "Posto Exemplo (teste cupom)" e "Teste T9". Podem ser apagados quando quiser.
+   - **"Pago por" fora das contas atrasadas:** a despesa paga por uma pessoa não aparece em "contas atrasadas" nem no aviso diário, porque já fica em "A reembolsar". Se preferir que apareça, é só pedir.
+   - **Pontos conhecidos, sem urgência:**
+     - adiantamento com data anterior ao início do controle é descontado duas vezes no saldo. Só importa na hora de começar o uso: lançar adiantamentos a partir da data de início;
+     - o aviso de cupom no celular segue a mesma chave dos avisos de "contas". Quem desligar os avisos de contas também deixa de receber os de cupom;
+     - o limite de 300 leituras por mês pode passar em 1 ou 2 se várias fotos chegarem no mesmo segundo.
+
+44. Bloco C (extras aprovados), decisões tomadas por padrão até o dono confirmar (15/12/2026):
+   - **Próxima atividade (item 11):** cada negociação aberta guarda o que fazer e quando. Sem texto, aparece "Sem próximo passo" no funil; com data passada, "Atividade atrasada". Definir ou limpar grava uma nota no histórico da negociação; o vendedor edita só as da carteira dele.
+   - **Previsão ponderada (item 14):** chances por etapa em Configuração › CRM e vendas (`crm_chance_etapa`, padrão lead 10%, qualificado 25%, proposta 50%, negociação 75%). A previsão soma valor × chance das negociações abertas com valor; fechadas e perdidas não entram. O painel do CRM mostra o total e a quebra por etapa. As chances são editáveis pelo administrador.
+   - **E-mail (item 6, pendente de chave):** para ligar o envio dos modelos de relatório no dia 1, criar a conta na Resend, cadastrar `RESEND_API_KEY` e `EMAIL_REMETENTE` (domínio verificado) no ambiente e agendar `/api/relatorios/enviar` diariamente às 9h na Vercel. Sem isso, o envio fica desligado e a tela avisa.
+   - **Avisos diários:** além de `/api/avisos/enviar` (8h), agendar `/api/relatorios/enviar` às 9h e manter `/api/lixeira/limpar` e `/api/bancos/sincronizar` (7h) conforme o item 28.
+   - **NFS-e:** fica para um projeto próprio, após o recibo do cachê (item 4 da seção 9 da spec).

@@ -67,3 +67,8 @@ npm run db:preparar:producao
 ## 3. Avisos agendados (pendência 19)
 - Chaves VAPID e `CRON_SECRET` no painel da Vercel.
 - Agendamento diário de `/api/avisos/enviar`.
+- Agendamento diário de `/api/lixeira/limpar` (Bloco A): apaga de vez o que passou do prazo da lixeira. Usa o mesmo `CRON_SECRET`.
+- Agendamento de `/api/bancos/sincronizar`, se a conexão com o banco estiver ligada.
+
+## Observação: repositório no GitHub
+O projeto ainda não está ligado a nenhum repositório no GitHub. Para a Vercel publicar a cada mudança, é preciso criar um repositório **privado** e enviar o código para ele. A alternativa é publicar pela linha de comando da Vercel, sem GitHub.

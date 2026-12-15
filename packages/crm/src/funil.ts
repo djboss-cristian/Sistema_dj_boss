@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { vivo, type Db } from '@djboss/db';
 import { cliente, hold, negociacao, negociacaoHistorico, usuario } from '@djboss/db/schema';
 import { AcessoNegado, ehAdministrador, executarComo, exigir, tem, type Acesso } from '@djboss/core';
-import { lerConfiguracao } from '@djboss/financeiro';
+import { lerChancesPorEtapa, lerConfiguracao } from '@djboss/financeiro';
 import { clienteDaCarteira, daCarteira } from './clientes';
 
 export const ETAPAS = [
@@ -138,6 +138,32 @@ export async function moverEtapa(db: Db, a: Acesso, id: string, etapa: Etapa, mo
   });
 }
 
+/**
+ * Próxima atividade combinada (o que fazer e quando). Grava também uma nota no histórico.
+ * Texto vazio limpa o próximo passo. Exige crm:editar e negociação da própria carteira.
+ */
+export async function definirProximaAtividade(db: Db, a: Acesso, id: string, d: { texto: string | null; data: string | null }): Promise<void> {
+  exigir(a, 'crm', 'editar');
+  await negociacaoDaCarteira(db, a, id);
+  const texto = d.texto?.trim() || null;
+  if (texto && texto.length > 200) throw new Error('Próxima atividade: no máximo 200 caracteres.');
+  const data = d.data?.trim() || null;
+  if (data && !/^\d{4}-\d{2}-\d{2}$/.test(data)) throw new Error('Data da próxima atividade inválida.');
+  const agora = new Date();
+  await executarComo(db, a.usuarioId, async (tx) => {
+    await tx
+      .update(negociacao)
+      .set({ proximaAtividade: texto, proximaAtividadeEm: data, ultimaAtividadeEm: agora, atualizadoPor: a.usuarioId, atualizadoEm: agora })
+      .where(eq(negociacao.id, id));
+    await tx.insert(negociacaoHistorico).values({
+      negociacaoId: id,
+      tipo: 'nota',
+      texto: texto ? `Próxima atividade${data ? ` em ${data}` : ''}: ${texto}` : 'Próximo passo removido.',
+      usuarioId: a.usuarioId,
+    });
+  });
+}
+
 /** Anotação (ligação, mensagem, retorno combinado). Conta como movimento para o alerta de lead parado. */
 export async function anotar(db: Db, a: Acesso, id: string, texto: string): Promise<void> {
   exigir(a, 'crm', 'editar');
@@ -170,6 +196,10 @@ export interface CartaoFunil {
   parado: boolean;
   diasParado: number;
   holdsAtivos: number;
+  /** Etapa aberta sem texto de próximo passo. */
+  semProximoPasso: boolean;
+  /** Próxima atividade com data anterior a hoje. */
+  atividadeAtrasada: boolean;
 }
 
 async function diasParaParado(db: Db): Promise<number> {
@@ -178,9 +208,10 @@ async function diasParaParado(db: Db): Promise<number> {
 }
 
 /** Funil em colunas, na ordem das etapas. Fechados e perdidos só dos últimos 60 dias. */
-export async function listarFunil(db: Db, a: Acesso, opcoes: { agora?: Date } = {}): Promise<{ etapa: Etapa; texto: string; negociacoes: CartaoFunil[] }[]> {
+export async function listarFunil(db: Db, a: Acesso, opcoes: { agora?: Date; hoje?: string } = {}): Promise<{ etapa: Etapa; texto: string; negociacoes: CartaoFunil[] }[]> {
   exigir(a, 'crm', 'ver');
   const agora = opcoes.agora ?? new Date();
+  const hoje = opcoes.hoje ?? agora.toISOString().slice(0, 10);
   const limiteParado = await diasParaParado(db);
   const corte = new Date(agora.getTime() - DIAS_NO_FUNIL_DEPOIS_DE_DECIDIDO * DIA_MS);
   const linhas = await db
@@ -217,6 +248,8 @@ export async function listarFunil(db: Db, a: Acesso, opcoes: { agora?: Date } = 
       diasParado,
       parado: ETAPAS_ABERTAS.includes(n.etapa) && diasParado >= limiteParado,
       holdsAtivos: holds.find((h) => h.negociacaoId === n.id)?.total ?? 0,
+      semProximoPasso: ETAPAS_ABERTAS.includes(n.etapa) && !n.proximaAtividade?.trim(),
+      atividadeAtrasada: ETAPAS_ABERTAS.includes(n.etapa) && !!n.proximaAtividadeEm && n.proximaAtividadeEm < hoje,
     };
   });
   return ETAPAS.map((e) => ({ etapa: e.valor, texto: e.texto, negociacoes: cartoes.filter((c) => c.etapa === e.valor) }));
@@ -307,6 +340,47 @@ export async function liberarHold(db: Db, a: Acesso, holdId: string, motivo: str
       .set({ situacao: 'liberado', motivoLiberacao: m, atualizadoPor: a.usuarioId, atualizadoEm: new Date() })
       .where(eq(hold.id, holdId)),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Previsão ponderada (valor × chance da etapa)
+// ---------------------------------------------------------------------------
+
+export interface PrevisaoPonderada {
+  totalCentavos: number;
+  porEtapa: { etapa: Etapa; texto: string; valorCentavos: number; chanceBp: number; ponderadoCentavos: number }[];
+}
+
+/**
+ * Soma esperada das negociações abertas com valor: valor × chance da etapa.
+ * Chances em pontos-base da configuração `crm_chance_etapa` (padrão lead 10%,
+ * qualificado 25%, proposta 50%, negociação 75%). Vendedor vê só a carteira.
+ * `hoje` é aceito por consistência com as demais consultas (a previsão não
+ * depende da data; negociações vencidas contam pelo valor, não pelo prazo).
+ */
+export async function previsaoPonderada(db: Db, a: Acesso, _hoje?: string): Promise<PrevisaoPonderada> {
+  exigir(a, 'crm', 'ver');
+  void _hoje;
+  const chances = await lerChancesPorEtapa(db);
+  const chanceDe = (etapa: Etapa): number => chances[etapa as keyof typeof chances] ?? 0;
+  const linhas = await db
+    .select({ etapa: negociacao.etapa, valorCentavos: negociacao.valorCentavos })
+    .from(negociacao)
+    .innerJoin(cliente, eq(cliente.id, negociacao.clienteId))
+    .where(and(vivo(negociacao), filtroCarteira(a), inArray(negociacao.etapa, ETAPAS_ABERTAS)));
+  const porEtapa = ETAPAS_ABERTAS.map((etapa) => {
+    const ls = linhas.filter((l) => l.etapa === etapa && l.valorCentavos != null);
+    const valorCentavos = ls.reduce((s, l) => s + (l.valorCentavos ?? 0), 0);
+    const chanceBp = chanceDe(etapa);
+    return {
+      etapa,
+      texto: ETAPAS.find((e) => e.valor === etapa)?.texto ?? etapa,
+      valorCentavos,
+      chanceBp,
+      ponderadoCentavos: Math.round((valorCentavos * chanceBp) / 10000),
+    };
+  });
+  return { totalCentavos: porEtapa.reduce((s, e) => s + e.ponderadoCentavos, 0), porEtapa };
 }
 
 // ---------------------------------------------------------------------------

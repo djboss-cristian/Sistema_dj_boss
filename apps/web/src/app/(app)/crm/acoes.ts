@@ -14,6 +14,7 @@ import {
   criarHold,
   criarNegociacao,
   definirEtiquetas,
+  definirProximaAtividade,
   editarCliente,
   editarNegociacao,
   ETAPAS,
@@ -173,6 +174,17 @@ export async function moverEtapaAcao(_: Resultado, f: FormData): Promise<Resulta
     await moverEtapa(db(), await obterAcesso(), texto(f, 'id'), etapa, texto(f, 'motivo'));
     revalidar();
     return `Movida para ${ETAPAS.find((e) => e.valor === etapa)?.texto ?? etapa}.`;
+  });
+}
+
+export async function definirProximaAtividadeAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await definirProximaAtividade(db(), await obterAcesso(), texto(f, 'id'), {
+      texto: texto(f, 'texto') || null,
+      data: texto(f, 'data') || null,
+    });
+    revalidar();
+    return 'Próxima atividade salva.';
   });
 }
 

@@ -17,6 +17,8 @@ export interface CartaoQuadro {
   parado: boolean;
   diasParado: number;
   holdsAtivos: number;
+  semProximoPasso: boolean;
+  atividadeAtrasada: boolean;
 }
 
 export interface ColunaQuadro {
@@ -149,8 +151,18 @@ export function QuadroFunil({ colunas, podeEditar }: { colunas: ColunaQuadro[]; 
                         {n.carteiraNome && <span>Responsável: {n.carteiraNome}</span>}
                       </p>
                     )}
-                    {(n.parado || n.holdsAtivos > 0) && (
+                    {(n.parado || n.holdsAtivos > 0 || n.semProximoPasso || n.atividadeAtrasada) && (
                       <p className="mt-2 flex flex-wrap gap-1">
+                        {n.atividadeAtrasada && (
+                          <span className="rounded-full bg-vermelho/15 px-2 py-0.5 text-xs font-semibold text-vermelho">
+                            Atividade atrasada
+                          </span>
+                        )}
+                        {n.semProximoPasso && (
+                          <span className="rounded-full bg-amarelo/15 px-2 py-0.5 text-xs font-semibold text-amarelo">
+                            Sem próximo passo
+                          </span>
+                        )}
                         {n.parado && (
                           <span className="rounded-full bg-amarelo/15 px-2 py-0.5 text-xs font-semibold text-amarelo">
                             Parado há {n.diasParado} {n.diasParado === 1 ? 'dia' : 'dias'}

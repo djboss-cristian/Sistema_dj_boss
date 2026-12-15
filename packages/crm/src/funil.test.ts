@@ -5,16 +5,19 @@ import { evento, negociacao, negociacaoHistorico, usuario } from '@djboss/db/sch
 import type { Db } from '@djboss/db';
 import { AcessoNegado, carregarAcesso, criarUsuario, definirPermissao, type Acesso } from '@djboss/core';
 import { criarCliente } from './clientes';
+import { salvarConfiguracao } from '@djboss/financeiro';
 import {
   alertasDoCrm,
   anotar,
   criarHold,
   criarNegociacao,
+  definirProximaAtividade,
   liberarHold,
   listarFunil,
   moverEtapa,
   negociacoesDoCliente,
   obterNegociacao,
+  previsaoPonderada,
 } from './funil';
 import { tabelaDeCaches } from './caches';
 import { painelDoCrm } from './painel';
@@ -207,6 +210,65 @@ describe('painel do CRM', () => {
     expect(p.origens.some((o) => o.total > 0 && o.origem === 'formulario')).toBe(false);
     expect(p.respostaMedianaHoras).not.toBeNull();
     expect((await painelDoCrm(db, bruno)).origens.reduce((s, o) => s + o.total, 0)).toBe(1);
+  });
+});
+
+describe('próxima atividade e previsão ponderada (Bloco C)', () => {
+  it('definir grava texto e data, anota no histórico e o cartão mostra semProximoPasso/atividadeAtrasada', async () => {
+    const id = await criarNegociacao(db, ana, { clienteId: casaAna, titulo: 'Com próximo passo' });
+    await definirProximaAtividade(db, ana, id, { texto: 'Ligar para confirmar', data: '2027-02-27' });
+    const n = await obterNegociacao(db, ana, id);
+    expect(n.negociacao.proximaAtividade).toBe('Ligar para confirmar');
+    expect(n.negociacao.proximaAtividadeEm).toBe('2027-02-27');
+    expect(n.historico.some((h) => h.tipo === 'nota' && h.texto === 'Próxima atividade em 2027-02-27: Ligar para confirmar')).toBe(true);
+    const cartao = (await listarFunil(db, ana, { agora: AGORA, hoje: HOJE })).flatMap((c) => c.negociacoes).find((x) => x.id === id)!;
+    expect(cartao.semProximoPasso).toBe(false);
+    expect(cartao.atividadeAtrasada).toBe(true);
+
+    const semPasso = await criarNegociacao(db, ana, { clienteId: casaAna, titulo: 'Sem próximo passo' });
+    const cartao2 = (await listarFunil(db, ana, { agora: AGORA, hoje: HOJE })).flatMap((c) => c.negociacoes).find((x) => x.id === semPasso)!;
+    expect(cartao2.semProximoPasso).toBe(true);
+    expect(cartao2.atividadeAtrasada).toBe(false);
+
+    // Limpar volta a ficar sem próximo passo.
+    await definirProximaAtividade(db, ana, id, { texto: null, data: null });
+    const cartao3 = (await listarFunil(db, ana, { agora: AGORA, hoje: HOJE })).flatMap((c) => c.negociacoes).find((x) => x.id === id)!;
+    expect(cartao3.semProximoPasso).toBe(true);
+    expect(cartao3.atividadeAtrasada).toBe(false);
+    expect((await obterNegociacao(db, ana, id)).negociacao.proximaAtividade).toBeNull();
+  });
+
+  it('vendedor não define atividade em negociação de outra carteira', async () => {
+    const id = await criarNegociacao(db, ana, { clienteId: casaAna, titulo: 'Só da Ana' });
+    await expect(definirProximaAtividade(db, bruno, id, { texto: 'Invadir', data: '2027-03-05' })).rejects.toThrow(AcessoNegado);
+  });
+
+  it('previsão ponderada: valor × chance da etapa (lead 10%, qualificado 25%, proposta 50%, negociação 75%)', async () => {
+    // Carteira da Ana, valores em centavos. Os demais testes deste arquivo também criam
+    // negociações, então some só as linhas deste teste pela etapa.
+    const p1 = await criarNegociacao(db, ana, { clienteId: casaAna, titulo: 'Prev proposta', valorCentavos: 1000000 });
+    await moverEtapa(db, ana, p1, 'proposta');
+    const p2 = await criarNegociacao(db, ana, { clienteId: casaAna, titulo: 'Prev negociação', valorCentavos: 400000 });
+    await moverEtapa(db, ana, p2, 'negociacao');
+    const antes = await previsaoPonderada(db, ana, HOJE);
+    const porEtapaAntes = new Map(antes.porEtapa.map((e) => [e.etapa, e]));
+    expect(porEtapaAntes.get('proposta')?.ponderadoCentavos).toBeGreaterThanOrEqual(500000);
+    expect(porEtapaAntes.get('negociacao')?.ponderadoCentavos).toBeGreaterThanOrEqual(300000);
+    expect(antes.totalCentavos).toBe(antes.porEtapa.reduce((s, e) => s + e.ponderadoCentavos, 0));
+
+    // Mudando a chance da proposta para 60% (6000 bp): o acréscimo é 10% do valor.
+    await salvarConfiguracao(db, dono, 'crm_chance_etapa', { lead: 1000, qualificado: 2500, proposta: 6000, negociacao: 7500 });
+    const depois = await previsaoPonderada(db, ana, HOJE);
+    const acrescimo = depois.porEtapa.find((e) => e.etapa === 'proposta')!.ponderadoCentavos - porEtapaAntes.get('proposta')!.ponderadoCentavos;
+    expect(acrescimo).toBe(100000);
+  });
+
+  it('previsão: fechado/perdido e sem valor não entram; vendedor vê só a própria carteira', async () => {
+    const p = await previsaoPonderada(db, ana, HOJE);
+    // Nenhuma negociação fechada/perdida entra nas etapas.
+    expect(p.porEtapa.map((e) => e.etapa)).toEqual(['lead', 'qualificado', 'proposta', 'negociacao']);
+    const doBruno = await previsaoPonderada(db, bruno, HOJE);
+    expect(doBruno.totalCentavos).toBe(0);
   });
 });
 

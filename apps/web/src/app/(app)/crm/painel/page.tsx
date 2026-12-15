@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { ehAdministrador } from '@djboss/core';
-import { painelDoCrm } from '@djboss/crm';
+import { painelDoCrm, previsaoPonderada } from '@djboss/crm';
+import { formatarReais, hojeEmSaoPaulo } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
 import { exigirModulo } from '@/lib/sessao';
@@ -19,6 +20,7 @@ function tempo(horas: number | null): string {
 export default async function PaginaPainelCrm() {
   const acesso = await exigirModulo('crm');
   const p = await painelDoCrm(db(), acesso);
+  const previsao = await previsaoPonderada(db(), acesso, hojeEmSaoPaulo());
   const comNegociacao = p.origens.filter((o) => o.total > 0);
 
   return (
@@ -32,6 +34,36 @@ export default async function PaginaPainelCrm() {
         }
       />
       <AbasCrm atual="/crm/painel" />
+
+      <section className="painel mb-4 overflow-x-auto p-0" aria-labelledby="t-previsao">
+        <div className="px-4 pt-4">
+          <h2 id="t-previsao" className="text-xl font-bold">
+            Previsão ponderada
+          </h2>
+          <p className="ajuda mt-1">Valor esperado das negociações abertas: cada etapa vale a sua chance de fechar (Configuração › CRM e vendas).</p>
+          <p className="mt-2 text-3xl font-bold tabular-nums">{formatarReais(previsao.totalCentavos)}</p>
+        </div>
+        <table className="mt-3 w-full min-w-[36rem] text-left">
+          <thead className="border-b border-borda text-sm text-texto-suave">
+            <tr>
+              <th scope="col" className="px-4 py-2 font-semibold">Etapa</th>
+              <th scope="col" className="px-4 py-2 text-right font-semibold">Chance</th>
+              <th scope="col" className="px-4 py-2 text-right font-semibold">Em aberto com valor</th>
+              <th scope="col" className="px-4 py-2 text-right font-semibold">Esperado</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-borda tabular-nums">
+            {previsao.porEtapa.map((e) => (
+              <tr key={e.etapa}>
+                <th scope="row" className="px-4 py-2 font-semibold">{e.texto}</th>
+                <td className="px-4 py-2 text-right">{(e.chanceBp / 100).toLocaleString('pt-BR')}%</td>
+                <td className="px-4 py-2 text-right">{formatarReais(e.valorCentavos)}</td>
+                <td className="px-4 py-2 text-right font-semibold">{formatarReais(e.ponderadoCentavos)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
 
       <div className="mb-4 grid gap-4 sm:grid-cols-2">
         <section className="painel" aria-labelledby="t-resposta">

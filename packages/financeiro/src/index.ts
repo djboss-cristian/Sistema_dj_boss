@@ -30,3 +30,5 @@ export * from './cupons';
 export * from './reembolsos';
 export * from './adiantamentos';
 export * from './lote';
+export * from './pendencias';
+export * from './duplicados';

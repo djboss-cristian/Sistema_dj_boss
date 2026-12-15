@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { ListaComCriacao } from '@/components/lista-com-criacao';
 import { MODOS_RATEIO, NOMES_MODO_RATEIO, type ModoRateio } from '@djboss/financeiro/rateio-calculo';
-import { criarCategoriaRapida, criarCentroCustoRapido, salvarLancamento, sugerirCategoriaAcao, sugerirCentroCustoAcao, sugerirRateioAcao } from '../acoes';
+import { criarCategoriaRapida, criarCentroCustoRapido, detectarDuplicadosAcao, salvarLancamento, sugerirCategoriaAcao, sugerirCentroCustoAcao, sugerirRateioAcao } from '../acoes';
 import { ehFalhaDeRede, guardarNaFila } from './fila';
 import { aplicarAtalho, type Atalho } from './atalhos';
 import { usaDebitoDoCartao } from './debito-logica';
