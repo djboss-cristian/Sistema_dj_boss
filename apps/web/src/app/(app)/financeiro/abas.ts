@@ -16,7 +16,8 @@ export const GRUPOS_FINANCEIRO: GrupoAbaFinanceiro[] = [
       { chave: 'cupons', href: '/financeiro/cupons', texto: 'Para confirmar', atalho: 'C' },
       { chave: 'reembolsos', href: '/financeiro/reembolsos', texto: 'A reembolsar' },
       { chave: 'adiantamentos', href: '/financeiro/adiantamentos', texto: 'Adiantamentos' },
-      { chave: 'pagamento-funcionario', href: '/financeiro/pagamento-funcionario', texto: 'Pagamento de funcionário' },
+            { chave: 'pagamento-funcionario', href: '/financeiro/pagamento-funcionario', texto: 'Pagamento de funcionário' },
+      { chave: 'repasse-artista', href: '/financeiro/repasse-artista', texto: 'Repasses de artista' },
     ],
   },
   {
