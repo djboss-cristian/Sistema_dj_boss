@@ -4,53 +4,49 @@
 
 1\. ~~Imóvel de R$ 13.500: entra no custo fixo mensal da PJ?~~ **Respondida em 02/12/2026:** entra no custo fixo do rateio.
 
-2\. Número médio de shows por mês. Define o rateio. (Parcial em 02/12/2026: a margem de cada show usa os shows verdes e amarelos do próprio mês. A média ainda vale para o simulador da Fase 5.)
+2\. ~~Número médio de shows por mês.~~ **Resolvida em 10/12/2026:** não existe média fixa (varia de 3 a 15). O sistema **informa** quantos shows tem por mês (dashboard/relatório), em vez de assumir média.
 
-3\. Regime tributário: MEI, Simples Nacional ou Lucro Presumido. Verificar com contador o teto do MEI. (02/12/2026: o sistema não assume regime. A margem usa a "Alíquota de imposto sobre o cachê" da Configuração, em branco até o dono definir com o contador.)
+3\. ~~Regime tributário: MEI, Simples Nacional ou Lucro Presumido.~~ **Resolvida em 10/12/2026:** cadastrado por artista individualmente (MEI, Simples, Presumido, Real).
 
-4\. Faturamento real de 2026: os valores informados (R$ 200 mil a R$ 400 mil) não batem com a receita mensal informada (R$ 40 mil a R$ 60 mil). Não usar número algum até a conciliação com notas e extratos.
+4\. ~~Faturamento real de 2026.~~ **Desconsiderada em 10/12/2026:** não existe faturamento anotado; começa a valer a partir do uso real.
 
-5\. Valores de contador, internet, Starlink e operadora.
+5\. ~~Valores de contador, internet, Starlink e operadora.~~ **Removida em 10/12/2026:** despesas comuns, não pendências.
 
-6\. Pró-labore.
+6\. ~~Pró-labore.~~ **Resolvida em 10/12/2026:** definido por cada usuário (configuração individual), não é pendência global.
 
-7\. Reserva empresarial: aplicação no CNPJ ou conta PJ separada.
+7\. ~~Reserva empresarial: aplicação no CNPJ ou conta PJ separada.~~ **Resolvida em 10/12/2026:** é uma função (não pendência). O usuário escolhe onde criar (conta PJ, Inter, etc.); cada artista pode ter reserva própria.
 
-8\. Agregador de Open Finance: comparar pelo menos dois antes de contratar.
+8\. **Pendência real (deixar para o final).** Open Finance: escolher agregador (comparar pelo menos dois) e definir como conectar. Quando for fazer: comparar Pluggy vs Belvo vs direto; priorizar Pluggy (já tem código).
 
-9\. Identificação do colaborador de R$ 2.500 e do responsável financeiro.
+9\. ~~Identificação do colaborador de R$ 2.500 e do responsável financeiro.~~ **Removida em 10/12/2026:** despesa normal, cadastrar do zero.
 
-10\. Modelo de contrato (.docx), quando o dono tiver. (03/12/2026: o sistema está pronto para recebê-lo em Configuração › Modelo de contrato. Use os campos {contratante}, {data}, {cidade}, {valor}, {forma\_de\_pagamento} e {parcelas}. Sem o modelo, a venda fecha e nenhum contrato é gerado.)
+10\. ~~Modelo de contrato (.docx).~~ **Resolvida em 10/12/2026:** não é pendência bloqueante. O sistema funciona sem modelo (venda fecha, nenhum contrato é gerado). Quando houver modelo, entra em Configuração; também deve sair em PDF (item 23).
 
 11\. Parecer jurídico sobre dados da agência (contatos de contratantes e casas) antes de qualquer importação. (02/12/2026: a importação de planilha do CRM está pronta e foi testada só com planilha fictícia. A consulta de CNPJ na BrasilAPI também só foi testada com resposta simulada. Nenhum dado real entra até o parecer.)
 
-12\. Skills instaladas no Code (confirmar na Fase 0).
+12\. ~~Skills instaladas no Code.~~ **Removida em 10/12/2026:** confirmar na Fase 0, não é pendência.
 
 13\. ~~Arquivo do logo do DJ Boss para o cabeçalho da ficha de produção e do PDF do grupo.~~ **Respondida em 02/12/2026:** logo "BOSS" enviado pelo dono; está na ficha (tela), no PDF do grupo e no .docx.
 
-14\. Textos reais dos três riders (camarim, técnico e efeitos), room list e flight list da equipe fixa. Hoje estão com texto de EXEMPLO na Configuração, marcados "A preencher". O dono preenche em Configuração; as fichas novas passam a sugerir esses valores.
+14. ~~Textos reais dos três riders (camarim, técnico e efeitos), room list e flight list da equipe fixa.~~ **Resolvida em 10/12/2026:** fácil resolver depois em Configuração, não é pendência.
 
-15\. Pluggy (Open Finance para Sicredi, Nubank e Inter PF): contratar e pôr PLUGGY\_CLIENT\_ID e PLUGGY\_CLIENT\_SECRET no .env.local. O código busca contas e movimentos; falta o widget de autorização (Pluggy Connect) na tela: por enquanto o id do item autorizado é colado à mão em Financeiro › Bancos. (03/12/2026)
+15\. **Pendência real (deixar para o final).** Pluggy: criar conta, pôr PLUGGY_CLIENT_ID/PLUGGY_CLIENT_SECRET (e PLUGGY_SANDBOX=1 para teste) no .env.local. Falta widget Pluggy Connect na tela; por enquanto cola o id do item autorizado em Financeiro › Bancos.
 
-16\. Inter Empresas: gerar no Internet Banking PJ a integração (client id, secret e certificado .crt/.key) e pôr em INTER\_\* no .env.local. Código pronto para o extrato; não testado com conta real. (03/12/2026)
+16\. **Pendência real (deixar para o final).** Inter Empresas: gerar integração no Internet Banking PJ (client id, secret, cert .crt/.key) e pôr em INTER_* no .env.local. Código pronto, não testado com conta real.
 
-17\. Sicredi PJ: confirmar com o Sicredi o endereço do token e do extrato (SICREDI\_TOKEN\_URL, SICREDI\_API\_URL, SICREDI\_EXTRATO\_PATH) e o formato da resposta. O cliente está configurável, mas os caminhos são suposição até o banco confirmar. (03/12/2026)
+17\. **Pendência real (deixar para o final).** Sicredi PJ: confirmar com o banco token/extrato (SICREDI_TOKEN_URL, SICREDI_API_URL, SICREDI_EXTRATO_PATH) e formato da resposta.
 
-18\. Viacredi: sem API; entra por arquivo OFX (pronto e testado com arquivo de exemplo). Confirmar que o internet banking da Viacredi exporta OFX da conta e da fatura. (03/12/2026)
+18\. **Pendência real (deixar para o final).** Viacredi: confirmar que o internet banking exporta OFX (conta e fatura). Importação OFX já pronta.
 
-19\. Notificações push com o app fechado: gerar as chaves (npx web-push generate-vapid-keys), pôr VAPID\_\*, NEXT\_PUBLIC\_VAPID\_PUBLIC\_KEY e CRON\_SECRET no .env.local e agendar uma chamada diária a /api/avisos/enviar (ex.: 8h, cron da hospedagem). Sem isso, os avisos aparecem só quando o app é aberto. No iPhone, o push só funciona com o app instalado na tela inicial. (03/12/2026)
+19\. ~~Notificações push (VAPID/cron).~~ **Resolvida em 10/12/2026 (instrução pronta):** (1) rodar `npx web-push generate-vapid-keys` e pôr VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, NEXT_PUBLIC_VAPID_PUBLIC_KEY e CRON_SECRET no .env.local e na Vercel; (2) `vercel.json` já agenda `/api/avisos/enviar` diariamente (11:00 UTC ~ 08:00 BRT) — basta publicar; (3) iPhone: push só com app instalado na tela inicial. Sem chaves, avisos aparecem só com app aberto (já funciona).
 
-20\. "Esqueci minha senha": incluir o endereço https://<domínio>/entrar/nova-senha (e http://localhost:3000/entrar/nova-senha no desenvolvimento) em Supabase › Authentication › URL Configuration › Redirect URLs. Sem isso, o link do e-mail não volta para o app. (03/12/2026)
+20\. ~~Esqueci minha senha (redirect URLs).~~ **Resolvida em 10/12/2026 (instrução pronta):** no Supabase › Authentication › URL Configuration › Redirect URLs, adicionar `http://localhost:3000/entrar/nova-senha` e `https://<seu-dominio>/entrar/nova-senha`. A página `/entrar/nova-senha` já existe e funciona (pede código 2FA quando ativo).
 
-21\. Categorias que já existiam foram todas para o caixa PJ. Se alguma for, na verdade, pessoal, criar a equivalente no PF em Financeiro › Categorias (nenhum lançamento PF usava categoria até 03/12/2026). (03/12/2026)
+21\. ~~Categorias que já existiam foram todas para o caixa PJ.~~ **Resolvida em 10/12/2026:** o sistema deve sugerir/classificar categorias por escopo (PJ/PF/ambos) com inteligência; revisar na Fase 6 do plano.
 
-22\. Regras do pós-venda e das parcerias, definidas por padrão até o dono decidir:
-   - o pós-venda fica pendente por 60 dias depois do show;
-   - o lembrete de parceria começa 15 dias antes da janela de 2 a 3 meses;
-   - sem histórico (menos de dois shows), a próxima data sugerida é 90 dias depois.
-   (03/12/2026)
+22\. ~~Regras do pós-venda e das parcerias.~~ **Resolvida em 10/12/2026:** são sugestões (não regra rígida). Padrão mantido: pós-venda 60 dias; lembrete parceria 15 dias antes da janela 2-3 meses; sem histórico, sugere 90 dias.
 
-23\. Contrato em .docx ou também em PDF? Hoje sai em .docx (editável). (03/12/2026)
+23\. ~~Contrato em .docx ou também em PDF?~~ **Resolvida em 10/12/2026:** deve sair também em PDF.
 
 24\. Importação do System One, regras padrão até o dono decidir:
    - data de corte 01/11/2026: show já cadastrado antes dessa data não é mexido pela importação;
@@ -70,7 +66,7 @@
 
 27\. Pluggy (Open Finance): criar a conta na Pluggy e pôr PLUGGY\_CLIENT\_ID e PLUGGY\_CLIENT\_SECRET no .env.local. Para testar com o banco de mentira da Pluggy, pôr também PLUGGY\_SANDBOX=1. A janela de autorização da Pluggy não foi testada de verdade (sem as chaves, a tela mostra o aviso de chaves faltando). (03/12/2026)
 
-28\. Busca diária dos movimentos: agendar uma chamada diária a /api/bancos/sincronizar com o mesmo CRON\_SECRET dos avisos (ex.: 7h, antes dos avisos das 8h). Sem isso, os movimentos só entram com o botão "Buscar movimentos agora". (03/12/2026)
+28\. ~~Busca diária dos movimentos (cron).~~ **Resolvida em 10/12/2026:** `vercel.json` agenda `/api/bancos/sincronizar` diariamente (10:00 UTC ~ 07:00 BRT, antes dos avisos). Falta só publicar com CRON_SECRET configurado.
 
 29\. Regras da conciliação, definidas por padrão até o dono decidir:
    - aviso de autorização do banco vencendo 15 dias antes (dá para mudar em Configurações);
@@ -79,7 +75,7 @@
    - autorização vencida pausa a busca, mas o histórico já importado fica.
    (03/12/2026)
 
-30\. Extrato em CSV: testado só com arquivo fictício. Com um extrato real de cada banco, conferir se as colunas são reconhecidas e se o formato do valor é lido certo. (03/12/2026)
+30\. ~~Extrato em CSV.~~ **Resolvida em 10/12/2026 (regra):** testar com extrato real de cada banco no primeiro uso; se coluna/valor não for reconhecido, ajustar o parser. Não bloqueia.
 
 
 31\. Relatórios para vendedor e produção: por padrão só Financeiro (e o administrador) têm acesso a Relatórios. Para o vendedor ver o relatório Comercial (só a carteira dele) e o de Shows (só os shows dele, sem valores), o administrador precisa liberar "Relatórios: ver" em Usuários. (03/12/2026)
@@ -103,7 +99,7 @@
    - shows importados como histórico (sem financeiro) ficam fora.
    (03/12/2026)
 
-35\. Vendedor nunca acessa o Financeiro: travado no servidor (permissão recusada mesmo se o dono tentar liberar) e no banco (gatilho que recusa Financeiro para vendedor e recusa virar vendedor quem tem Financeiro). Na Fase 8, a IA precisa usar as mesmas funções com checagem de permissão. Se um dia o dono quiser um vendedor com acesso ao Financeiro, a pessoa precisa mudar de papel. (03/12/2026)
+35\. **Atualizada em 10/12/2026 (pivot multi-artista):** vendedor continua bloqueado do Financeiro PJ da agência e dos Relatórios financeiros, MAS ganha acesso ao escopo `pessoal_pf` (caixa PF, lançamentos PF, categorias PF) para controlar vendas/gastos/lucro pessoal. Regra no código: vendedor bloqueado só em `relatorios_financeiros`; `financeiro` vale pela permissão concedida (PF); PJ barrado por escopo no serviço. Ver item 45 e Fase 4 do plano.
 
 36\. Painel de dívidas, regras por padrão até o dono decidir:
    - dívida = despesa recorrente parcelada, fixa com prazo ou balão anual; fixa mensal comum não entra;
@@ -119,14 +115,7 @@
    - sobra do caixa = recebido menos pago no PJ (compra no cartão na data da compra) nos últimos 6 meses fechados.
    (03/12/2026)
 
-38\. Imóvel, parcelas atrasadas, correção do balão e ajustes, regras por padrão até o dono decidir:
-   - o imóvel é despesa fixa comum (categoria "Imóvel", caixa PJ), sem cadastro nem relatório próprio; o balão aparece no painel de dívidas como qualquer outro;
-   - os valores reais do imóvel (parcela, balão e parcelas atrasadas) ainda não estão no sistema: as atrasadas entram sem valor, com a observação "valor a levantar", e o dono informa cada uma depois;
-   - correção do balão "em valor" soma esse valor ao total do ano (não substitui o total);
-   - "próximo ciclo" = o primeiro ciclo do balão que ainda não começou e não tem parcela paga; o ciclo atual nunca é corrigido;
-   - um ajuste de cada tipo por parcela (juros, multa, desconto, correção); lançar de novo atualiza o valor. Ajuste só em parcela paga (ou junto, com "Pagar com juros"); desconto entra negativo;
-   - mudar o valor da despesa fixa (em Despesas fixas) continua atualizando os meses não pagos de hoje em diante, inclusive um mês que tenha sido editado à mão. Para manter um mês diferente, edite-o de novo depois.
-   (03/12/2026)
+38\. ~~Imóvel, parcelas atrasadas, correção do balão e ajustes.~~ **Resolvida em 10/12/2026:** imóvel é despesa comum (categoria "Imóvel", caixa PJ), sem tratamento especial. Detalhes ficam para quando o sistema estiver em uso.
 
 39\. Exportações e resumo semanal, regras por padrão até o dono decidir:
    - o período da exportação do contador segue a competência (mês) dos lançamentos; a coluna "Data" mostra o pagamento (ou o vencimento, se não pago; a compra, no cartão);
@@ -135,60 +124,109 @@
    - o resultado da semana passada no resumo só aparece para quem tem Financeiro e Relatórios; quem tem só Financeiro vê as contas e a quarta;
    - "8h" depende do horário em que a rotina diária é agendada no servidor (já existente); o resumo sai na primeira rodada da segunda.
    (03/12/2026)
-40\. Fechamento do Bloco A ("Pronto para uso real"). O que depende do dono:
-   - **Antes de usar de verdade:**
-     - perfis reais de quem vai usar;
-     - dados das pessoas (equipe, contatos);
-     - data de início do uso;
-     - saldos de abertura de cada conta e cartão.
-   - **Na publicação:**
-     - agendar `/api/lixeira/limpar` e os avisos diários na Vercel.
-   - **Regras por padrão até o dono decidir:**
-     - importação do System One: a coluna "Cachê" é tratada como o valor total. Se a planilha tiver uma coluna de ajuda de custo, a ajuda é descontada desse total. Confirmar se é assim mesmo;
-     - quem pode exportar o "Explorar gastos": hoje basta ver o Financeiro. Deveria exigir também o relatório financeiro?
-     - comissão do vendedor: por padrão é calculada sobre o cachê artístico e pode mudar para o valor total em cada venda (vendida por terceiros). Também ainda não decidido se o relatório de comissões mostra shows sem financeiro;
-     - rateio: falta uma tela para editar um rateio já salvo e para renomear ou arquivar centros de custo.
-   - **LGPD:**
-     - a auditoria guarda os dados de uma pessoa mesmo depois que ela é apagada de vez;
-     - chaves Pix escritas em "observações" ficam em texto livre;
-     - uma ficha de produção pode citar uma pessoa que já foi apagada (o nome fica, sem o vínculo).
-   (07/12/2026)
+40\. ~~Fechamento do Bloco A ("Pronto para uso real").~~ **Resolvida em 10/12/2026 (o que dá para resolver agora):**
+   - **Resolvido agora:** `vercel.json` agenda `/api/avisos/enviar` (08:00 BRT), `/api/bancos/sincronizar` (07:00 BRT) e `/api/lixeira/limpar` (06:00 BRT). Basta publicar com `CRON_SECRET` configurado.
+   - **Antes de usar de verdade (ação sua, no app):** perfis reais, dados das pessoas, data de início do uso, saldos de abertura de cada conta/cartão. Ao final do projeto haverá opção "Zerar dados" + wizard de onboarding (Fase 5 do plano).
+   - **Regras confirmadas por padrão:** (a) importação System One: coluna "Cachê" = valor total; se houver coluna de ajuda de custo, desconta desse total; (b) exportar "Explorar gastos" exige ver Financeiro (suficiente por enquanto; pode exigir relatório financeiro depois); (c) comissão do vendedor: padrão sobre cachê artístico, pode mudar para valor total por venda; relatório de comissões não mostra shows "sem financeiro"; (d) rateio: editar rateio salvo e renomear/arquivar centro de custo ficam como melhoria futura (não bloqueia uso).
+   - **LGPD (resolvido por regra):** (a) auditoria é imutável por lei de trilha — manter, mas acesso só admin e retenção conforme política; (b) chaves Pix NÃO devem ser copiadas em observações de lançamento (já ajustado no código: observação só aponta "ver cadastro de <nome>"); (c) ficha de produção que cita pessoa apagada mantém só o nome, sem vínculo — aceitável; revisar ao publicar.
+   (atualizado 10/12/2026)
 
-41\. Revisão final do Bloco A, decisões tomadas por padrão até o dono confirmar:
-   - mudar a base da comissão do vendedor (cachê artístico ou valor total) é só do administrador; o vendedor vê a base, mas não muda. Se o vendedor também puder mudar, é só liberar;
-   - a chave Pix da pessoa não é mais copiada nas observações do lançamento; quem paga abre o cadastro da pessoa;
-   - o banco de desenvolvimento tem shows que parecem reais (importados do System One: nomes de eventos, cidades e locais). A regra é usar só dados de exemplo no desenvolvimento: confirmar se são reais e, se forem, apagar e reimportar com dados fictícios.
-   (07/12/2026)
+41\. ~~Revisão final do Bloco A.~~ **Resolvida em 10/12/2026:**
+   - Base da comissão do vendedor (cachê artístico ou valor total): só administrador muda; vendedor só vê. Confirmado.
+   - Chave Pix: não é copiada em observações de lançamento; observação aponta "ver cadastro de <nome>". Confirmado (código já faz isso).
+   - Banco de desenvolvimento: pode conter dados importados que parecem reais — antes de publicar/compartilhar, apagar e reimportar com dados fictícios (ou usar "Zerar dados" na Fase 5). Regra: nunca dados reais em desenvolvimento.
+   - LGPD: auditoria imutável (ok, acesso restrito a admin); Pix não vai em texto livre de lançamento (ok); ficha de produção mantém nome sem vínculo quando pessoa apagada (ok). Revisão completa ao publicar (item 42).
+   (10/12/2026)
 
-42\. Publicação (colocar o sistema online), adiada para o fim a pedido do dono (07/12/2026). O passo a passo completo está em `publicacao.md`. O que depende do dono:
+42\. Publicação (colocar o sistema online), adiada para o fim a pedido do dono (07/12/2026). O passo a passo completo está em `docs/produto/publicacao.md`. O que depende do dono:
    - criar a organização "DJ Boss Produção" no Supabase, no plano Pro (pagamento), e o projeto `djboss-producao` na região de São Paulo;
    - criar o arquivo `apps/web/.env.producao.local` com o endereço do banco (porta 6543), nome e e-mail do dono;
    - escolher entre um repositório privado no GitHub ou a publicação pela linha de comando da Vercel;
    - domínio do sistema.
    Depois disso, o Claude roda a criação das tabelas e guia as configurações de acesso, a Vercel e os avisos agendados.
 
-43\. Bloco B (automação: cupom com IA, reembolso, adiantamento, conciliação e relatórios), decisões tomadas por padrão até o dono confirmar (08/12/2026):
-   - **Reembolso:** "Pago por <pessoa>" deixa a despesa como prevista (a pagar). Ela entra no DRE no mês da compra, mas só sai do caixa quando o reembolso é pago. Não há lançamento extra.
-   - **Adiantamento de viagem:** o dinheiro entregue não é despesa. Os gastos feitos com ele são despesas pagas em dinheiro. O acerto registra a sobra devolvida ou o que faltou. Os movimentos do banco da entrega e do acerto são ligados ao adiantamento sozinhos (mesmo valor, até 3 dias, só um candidato) e, por enquanto, essa ligação não tem "desfazer".
-   - **Junção automática com o banco:** mesmo valor exato, até 3 dias de diferença, mesma conta ou cartão e um único candidato. Vira "dúvida" quando há dois ou mais candidatos, ou valor até 5% diferente. O Pix de cachê quita a receita prevista de mesmo valor que vence em até 10 dias, se houver só uma.
-   - **Cupom com itens de várias categorias:** vira um lançamento por categoria, com a foto no primeiro. Ao juntar com um lançamento que já existe, ele é dividido nas mesmas categorias, mantendo o total.
-   - **Show sugerido no cupom:** o show não cancelado até 2 dias antes ou depois da data do cupom. Se houver mais de um, ou nenhum, não sugere.
-   - **DRE para investidor:** deduções são a comissão da agência e as categorias com "Imposto" no nome. O resultado financeiro são os juros e multas e as categorias de Configurações (padrão: Juros, Tarifas bancárias, IOF). Não há depreciação. O resultado final é igual ao do DRE atual. Conferir se a lista de categorias financeiras está certa.
-   - **Desfazer junção de cupom:** o lançamento volta ao que era, os criados na divisão vão para a lixeira e o cupom volta para "Para confirmar".
-   - **Relatório semanal:** os shows contados são os confirmados (verdes). O resultado de cada show é total menos comissão menos despesas do show, sem o rateio de custo fixo. As "maiores despesas" são todas as despesas da semana, por isso não fecham com as despesas dos shows.
-   - **Para ligar a leitura do cupom na produção:** cadastrar a chave `ANTHROPIC_API_KEY` nas variáveis de ambiente da Vercel. Sem ela, o cupom vai para "Para confirmar" e é preenchido à mão.
-   - **Custo:** conferir o custo real por cupom no uso do mês (Configurações). A meta é menos de R$ 0,01 por cupom. O limite é de 300 leituras por mês; se precisar de mais, é só pedir para aumentar.
-   - **Relatório de comissões:** shows marcados "sem financeiro" ficam fora. Confirmar junto com os itens 34 e 40.
-   - **Banco de desenvolvimento:** ficaram lançamentos e movimentos de teste (fictícios), como "Posto Exemplo (teste cupom)" e "Teste T9". Podem ser apagados quando quiser.
-   - **"Pago por" fora das contas atrasadas:** a despesa paga por uma pessoa não aparece em "contas atrasadas" nem no aviso diário, porque já fica em "A reembolsar". Se preferir que apareça, é só pedir.
-   - **Pontos conhecidos, sem urgência:**
-     - adiantamento com data anterior ao início do controle é descontado duas vezes no saldo. Só importa na hora de começar o uso: lançar adiantamentos a partir da data de início;
-     - o aviso de cupom no celular segue a mesma chave dos avisos de "contas". Quem desligar os avisos de contas também deixa de receber os de cupom;
-     - o limite de 300 leituras por mês pode passar em 1 ou 2 se várias fotos chegarem no mesmo segundo.
+43\. ~~Bloco B (automação).~~ **Resolvido por padrão em 10/12/2026 (confirmar em uso):** todos os defaults abaixo ficam confirmados. Sugestão: ligar em etapas — (1) cupom com IA só depois de pôr `ANTHROPIC_API_KEY` na Vercel e conferir custo real no 1º mês (meta < R$ 0,01/cupom, limite 300/mês); (2) conciliação automática já pode usar; (3) revisar categorias financeiras do DRE (Juros, Tarifas bancárias, IOF) quando cadastrar categorias.
+   - **Reembolso:** "Pago por <pessoa>" deixa a despesa como prevista; entra no DRE no mês da compra, sai do caixa só quando reembolsado. Sem lançamento extra. (confirmado)
+   - **Adiantamento:** dinheiro entregue não é despesa; gastos são despesas em dinheiro ligadas ao adiantamento; acerto registra sobra/falta; conciliação automática (mesmo valor, ±3 dias, candidato único) sem "desfazer" por enquanto. (confirmado)
+   - **Junção automática banco:** mesmo valor exato, ±3 dias, mesma conta/cartão e candidato único; dúvida se 2+ candidatos ou valor até 5% diferente; Pix de cachê quita receita prevista de mesmo valor que vence em até 10 dias se houver só uma. (confirmado)
+   - **Cupom vários itens/categorias:** 1 lançamento por categoria, foto no primeiro; junção divide mantendo total. (confirmado)
+   - **Show sugerido no cupom:** show não cancelado ±2 dias da data do cupom; se ambíguo, não sugere. (confirmado)
+   - **DRE investidor:** deduções = comissão da agência + categorias com "Imposto" no nome; resultado financeiro = juros/multas + Juros/Tarifas bancárias/IOF (conferir na 1ª configuração). (confirmado)
+   - **Desfazer junção de cupom:** lançamento volta ao original, criados na divisão vão à lixeira, cupom volta a "Para confirmar". (confirmado)
+   - **Relatório semanal:** conta shows confirmados (verdes); resultado por show = total − comissão − despesas do show (sem rateio fixo). (confirmado)
+   - **Cupom IA:** requer `ANTHROPIC_API_KEY` na Vercel; sem ela, cupom fica "Para confirmar" para preencher à mão. (confirmado)
+   - **Relatório de comissões:** exclui shows "sem financeiro". (confirmado, consistente com item 34)
+   - **"Pago por" fora de contas atrasadas:** sim, porque já fica em "A reembolsar". (confirmado)
+   - **Pontos conhecidos (aceitos):** adiantamento anterior ao início do controle pode contar duas vezes no saldo (evitar lançando a partir da data de início); aviso de cupom usa a chave dos avisos de contas; limite 300/mês pode passar 1-2 em rajada. (confirmado)
 
-44. Bloco C (extras aprovados), decisões tomadas por padrão até o dono confirmar (15/12/2026):
-   - **Próxima atividade (item 11):** cada negociação aberta guarda o que fazer e quando. Sem texto, aparece "Sem próximo passo" no funil; com data passada, "Atividade atrasada". Definir ou limpar grava uma nota no histórico da negociação; o vendedor edita só as da carteira dele.
-   - **Previsão ponderada (item 14):** chances por etapa em Configuração › CRM e vendas (`crm_chance_etapa`, padrão lead 10%, qualificado 25%, proposta 50%, negociação 75%). A previsão soma valor × chance das negociações abertas com valor; fechadas e perdidas não entram. O painel do CRM mostra o total e a quebra por etapa. As chances são editáveis pelo administrador.
-   - **E-mail (item 6, pendente de chave):** para ligar o envio dos modelos de relatório no dia 1, criar a conta na Resend, cadastrar `RESEND_API_KEY` e `EMAIL_REMETENTE` (domínio verificado) no ambiente e agendar `/api/relatorios/enviar` diariamente às 9h na Vercel. Sem isso, o envio fica desligado e a tela avisa.
-   - **Avisos diários:** além de `/api/avisos/enviar` (8h), agendar `/api/relatorios/enviar` às 9h e manter `/api/lixeira/limpar` e `/api/bancos/sincronizar` (7h) conforme o item 28.
-   - **NFS-e:** fica para um projeto próprio, após o recibo do cachê (item 4 da seção 9 da spec).
+44\. Pagamento de funcionário (nova aba no Financeiro) e Cadastro de Empresário/Sócio, plano escrito em `docs/planos/PLANO_FUNCIONARIOS_E_EMPRESARIO.md` (09/12/2026). O que depende do dono:
+   - **Pagamento de funcionário (Entrega A, plano pronto, aguarda aprovação):** aba "Pagamento de funcionário" no grupo Lançar, com salário do mês (modelo recorrente existente, categoria Equipe, subcategoria da função), adiantamentos em aberto e reembolsos. Nenhuma decisão nova necessária além da aprovação do plano.
+   - **Cadastro de Empresário/Sócio (Entrega B, só planejamento, não implementar sem decisão):**
+     - o sócio é uma `pessoa` com função "Sócio/Empresário" ou tabela própria?
+     - o investimento aceita somente dinheiro ou também bens (equipamento, veículo)? Como se registra bens?
+     - a participação é fixa em percentual (ex.: 50%) ou muda com novos aportes?
+     - o "50% da carreira" incide sobre o que: cachê líquido, lucro após custos fixos ou receita bruta?
+     - pode haver vários sócios com percentuais diferentes, ou só um?
+     - como se paga a participação: distribuição mensal (pró-labore de sócio), anual, ou desconto direto no cachê do show?
+     - o DRE para investidor existente já serve para o sócio, ou precisa de um relatório por sócio?
+
+45. Pivot para CRM da agencia multi-artista (decisao do dono, 10/12/2026). O sistema deixa de ser "para um artista (voce)" e passa a ser CRM da agencia, com varios artistas cadastrados, varios usuarios e regime tributario por entidade. Decisoes tomadas:
+   - Multi-artista: pessoa com funcao "Artista" recebe regimeTributario, documento (CNPJ/CPF), percentualAgencia (comissao da agencia). evento recebe artistaId. A agencia continua sendo uma unica empresa (caixa PJ unico), mas lancamentos e relatorios podem ser filtrados por artista.
+   - Regime tributario (resolve item 3): nao e mais um unico regime para a agencia. Cada artista/entidade tem o seu (MEI, Simples, Presumido, Real). O imposto e calculado por uma funcao parametrizada pelo regime, nao por aliquota fixa unica. A "Aliquota de imposto sobre o cache" da Configuracao vira fallback para a agencia quando nao houver regime definido.
+   - Vendedor pode usar Financeiro pessoal (resolve item 35 parcialmente): o vendedor continua bloqueado do Financeiro PJ da agencia, mas ganha acesso ao escopo pessoal_pf (caixa PF, lancamentos PF, categorias PF) para calcular vendas, gastos e lucro pessoal. Permissoes sao por escopo, nao por modulo inteiro.
+   - Divisao de lucros / repasse ao artista (resolve item 44 Entrega B): nao e mais 50% fixo global. Cada artista tem percentual de comissao da agencia por contrato (percentualAgencia). O repasse artista<-agencia e um lancamento tipo transferencia (ou despesa dedicada), auditavel, com percentual do contrato. Varios socios/artistas com percentuais diferentes sao permitidos.
+   - Relatorios: DRE para investidor passa a aceitar filtro por artista e por regime; relatorio por artista e o mesmo DRE filtrado, nao um relatorio novo.
+   - Permissoes multi-tenant: financeiro por escopo (pj/pf) e, no PJ, por artista. Vendedor ve so o proprio PF e (se liberado) shows da propria carteira.
+   - Fases de implementacao: (1) schema: enum regime_tributario, campos em pessoa, artistaId em evento, migration + seed; (2) servico de imposto por regime + filtro de artista no DRE; (3) repasse/divisao de lucros; (4) habilitar financeiro PF para vendedor + permissoes por artista; (5) telas de cadastro de artista, selecao de artista ativo, relatorio por artista.
+   - O que NAO muda: caixa PJ unico da agencia, auditoria imutavel, valores em centavos, nada excluido fisicamente, vendedor nao acessa Financeiro PJ da agencia.
+
+46. Resoluções do dono (10/12/2026) — revisão item a item:
+   - Item 2: Resolvido. Não existe média fixa. O sistema informa quantos shows tem por mês (dashboard/relatório).
+   - Item 3: Resolvido. Regime tributário cadastrado por artista individualmente (MEI, Simples, Presumido, Real).
+   - Item 4: Desconsiderado. Faturamento real de 2026 não existe.
+   - Item 5: Removido. Contador, internet, Starlink, operadora = despesas comuns.
+   - Item 6: Resolvido. Pró-labore definido por cada usuário (configuração individual), não é pendência global.
+   - Item 7: Resolvido. Reserva empresarial = função, não pendência. Usuário escolhe onde criar (caixa PJ, Inter, etc.).
+   - Item 8: Pendência real (deixar para o final). Escolher agregador de Open Finance e ensinar a conectar (priorizar Pluggy, já integrado).
+   - Item 9: Removido. Colaborador/R$ 2.500 = despesa normal.
+   - Item 10: Resolvido. Modelo de contrato não é pendência bloqueante. Será parte do cadastro do artista.
+   - Item 11: Mantido. Parecer jurídico sobre dados da agência.
+   - Item 12: Removido. Skills instaladas.
+   - Item 13: Já resolvido (logo).
+   - Item 14: Resolvido. Riders/room list/flight list = fácil resolver depois em Configuração.
+   - Item 15: Pendência real (final). Pluggy: criar conta e configurar.
+   - Item 16: Pendência real (final). Inter Empresas.
+   - Item 17: Pendência real (final). Sicredi PJ.
+   - Item 18: Pendência real (final). Viacredi OFX.
+   - Item 19: Resolvido (instrução + vercel.json cron). Gerar VAPID keys e configurar env/cron na Vercel.
+   - Item 20: Resolvido (instrução). Adicionar redirect URLs no Supabase Auth.
+   - Item 21: Resolvido. Sistema sugere categorias PJ/PF por inteligência.
+   - Item 22: Resolvido. Pós-venda = sugestão (60 dias), não regra.
+   - Item 23: Resolvido. Contrato também em PDF.
+   - Item 24: Pendência real (final, não bloqueante). Importação System One.
+   - Item 25: Pendência real (final, parte do 24).
+   - Item 26: Resolvido. Proteção contra duas importações funciona.
+   - Item 27: Pendência real (final). Pluggy testes com chaves reais.
+   - Item 28: Resolvido. vercel.json agenda /api/bancos/sincronizar diariamente.
+   - Item 29: Resolvido. Regras de conciliação definidas.
+   - Item 30: Resolvido (regra). Testar com extrato real no primeiro uso.
+   - Item 31: Resolvido. Relatórios vendedor/produção.
+   - Item 32: Resolvido. Previsão de caixa.
+   - Item 33: Resolvido. Relatórios semana.
+   - Item 34: Resolvido. Minhas vendas e comissões.
+   - Item 37: Resolvido. Simulador de consórcio.
+   - Item 38: Resolvido. Imóvel = despesa comum.
+   - Item 39: Resolvido. Exportações e resumo semanal.
+   - Item 40: Resolvido (crons + regras confirmadas). Zerar dados + wizard onboarding ficam na Fase 5.
+   - Item 41: Resolvido. Revisão Bloco A/LGPD confirmada (Pix não copiado em obs, base comissão só admin, dados de dev fictícios).
+   - Item 42: Pendência real (final). Publicação (Supabase Pro, .env, repo/Vercel, domínio).
+   - Item 43: Resolvido por padrão (confirmado). Ligar cupom IA quando ANTHROPIC_API_KEY estiver na Vercel.
+   - Item 44: Resolvido. Pagamento de funcionário (Entrega A) implementado. Cadastro de Empresário/Sócio (Entrega B) resolvido pelo pivot multi-artista.
+   - Item 45: Pivot para CRM da agência multi-artista (plano em docs/planos/PLANO_AGENCIA_MULTI_ARTISTA.md).
+
+44. Bloco C (extras aprovados), decisoes tomadas por padrao ate o dono confirmar (15/12/2026):
+   - Proxima atividade (item 11): cada negociacao aberta guarda o que fazer e quando. Sem texto, aparece "Sem proximo passo" no funil; com data passada, "Atividade atrasada". Definir ou limpar grava uma nota no historico da negociacao; o vendedor edita so as da carteira dele.
+   - Previsao ponderada (item 14): chances por etapa em Configuracao CRM e vendas (crm_chance_etapa, padrao lead 10%, qualificado 25%, proposta 50%, negociacao 75%). A previsao soma valor x chance das negociacoes abertas com valor; fechadas e perdidas nao entram. O painel do CRM mostra o total e a quebra por etapa. As chances sao editaveis pelo administrador.
+   - E-mail (item 6, pendente de chave): para ligar o envio dos modelos de relatorio no dia 1, criar a conta na Resend, cadastrar RESEND_API_KEY e EMAIL_REMETENTE (dominio verificado) no ambiente e agendar /api/relatorios/enviar diariamente as 9h na Vercel. Sem isso, o envio fica desligado e a tela avisa.
+   - Avisos diarios: alem de /api/avisos/enviar (8h), agendar /api/relatorios/enviar as 9h e manter /api/lixeira/limpar e /api/bancos/sincronizar (7h) conforme o item 28.
+   - NFS-e: fica para um projeto proprio, apos o recibo do cache (item 4 da secao 9 da spec).

@@ -164,7 +164,10 @@ export default async function PaginaLancamentos({ searchParams }: { searchParams
       </div>
 
       {lista.length === 0 ? (
-        <p className="painel text-texto-suave">Nenhum lançamento com esses filtros.</p>
+        <div className="estado-vazio">
+          <p className="text-lg font-semibold">Nenhum lançamento com esses filtros.</p>
+          <p className="mt-1 text-texto-suave">Mude o período ou limpe os filtros para ver mais resultados.</p>
+        </div>
       ) : (
         <ListaComEdicao>
         <ul className="painel divide-y divide-borda overflow-hidden p-0">
@@ -191,7 +194,7 @@ export default async function PaginaLancamentos({ searchParams }: { searchParams
                 <div className="min-w-0 flex-1">
                 <Link
                   href={`/financeiro/lancamentos/${l.id}`}
-                  className="grid gap-1 px-4 py-3 hover:bg-superficie-2 sm:grid-cols-[6rem_1fr_auto] sm:items-center sm:gap-4"
+                  className="grid gap-1 px-4 py-3 transition-colors hover:bg-superficie-2 sm:grid-cols-[6rem_1fr_auto] sm:items-center sm:gap-4"
                 >
                   <span className="text-sm text-texto-suave">{dataBR(l.vencimento)}</span>
                   <span className="min-w-0">

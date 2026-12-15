@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { tem } from '@djboss/core';
+import { tem, listarArtistas } from '@djboss/core';
 import { opcoesDeCliente } from '@djboss/crm';
 import { COMISSAO_PADRAO_BP, pessoasDoSistema, veFinanceiroDoShow, veTodosOsShows } from '@djboss/eventos';
 import { hojeEmSaoPaulo, lerConfiguracao } from '@djboss/financeiro';
@@ -17,6 +17,7 @@ export default async function PaginaNovoShow() {
   const acesso = await exigirModulo('eventos', 'editar');
   const todos = veTodosOsShows(acesso);
   const pessoas = todos ? await pessoasDoSistema(db(), acesso) : undefined;
+  const artistas = await listarArtistas(db(), acesso);
   const clientes = tem(acesso, 'crm', 'ver') ? await opcoesDeCliente(db(), acesso) : undefined;
   const verComissao = veFinanceiroDoShow(acesso);
   const padrao = verComissao ? await lerConfiguracao(db(), 'comissao_padrao_bp') : null;
@@ -39,6 +40,7 @@ export default async function PaginaNovoShow() {
             mostrarComissao={verComissao}
             comissaoPadraoBp={comissaoPadraoBp}
             vendedores={pessoas}
+            artistas={artistas}
             clientes={clientes}
             hoje={hojeEmSaoPaulo()}
           />

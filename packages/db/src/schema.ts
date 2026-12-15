@@ -60,6 +60,12 @@ export const tipoAjusteEnum = pgEnum('tipo_ajuste', ['juros', 'multa', 'desconto
 /** Correção anual do balão: percentual (em centésimos de %) ou valor somado ao total do ano (centavos). */
 export const formaCorrecaoEnum = pgEnum('forma_correcao', ['percentual', 'valor']);
 
+/** Regime tributário do artista/entidade. */
+export const regimeTributarioEnum = pgEnum('regime_tributario', ['mei', 'simples_nacional', 'lucro_presumido', 'lucro_real']);
+
+/** Tipo de pessoa no CRM da agência. */
+export const tipoPessoaEnum = pgEnum('tipo_pessoa_crm', ['artista', 'vendedor', 'equipe', 'socio']);
+
 /** Verde: confirmado. Amarelo: reserva com prazo. Cinza: cancelado. Só o verde conta como confirmado. */
 export const statusEventoEnum = pgEnum('status_evento', ['verde', 'amarelo', 'cinza']);
 /**
@@ -108,8 +114,8 @@ export const perfilAcesso = pgTable(
   (t) => [
     check('perfil_acesso_base', sql`${t.base} <> 'dono'`),
     check(
-      'perfil_acesso_vendedor_sem_financeiro',
-      sql`${t.base} <> 'vendedor' OR (coalesce(${t.niveis} ->> 'financeiro', 'nenhum') = 'nenhum' AND coalesce(${t.niveis} ->> 'relatorios_financeiros', 'nenhum') = 'nenhum')`,
+      'perfil_acesso_vendedor_sem_financeiro_pj',
+      sql`${t.base} <> 'vendedor' OR coalesce(${t.niveis} ->> 'relatorios_financeiros', 'nenhum') = 'nenhum'`,
     ),
   ],
 );
@@ -251,6 +257,14 @@ export const pessoa = pgTable(
     observacoes: text('observacoes'),
     fotoCaminho: text('foto_caminho'),
     usuarioId: uuid('usuario_id').unique().references(() => usuario.id),
+    /** Regime tributário (para artistas/entidades). */
+    regimeTributario: regimeTributarioEnum('regime_tributario'),
+    /** CNPJ ou CPF do artista/entidade (só dígitos). */
+    documento: varchar('documento', { length: 14 }),
+    /** Comissão da agência sobre o cachê do artista, em pontos-base (2000 = 20%). */
+    percentualAgenciaBp: integer('percentual_agencia_bp'),
+    /** Tipo no CRM da agência. */
+    tipoPessoa: tipoPessoaEnum('tipo_pessoa'),
     apagadoEm: timestamp('apagado_em', { withTimezone: true }),
     apagadoPor: uuid('apagado_por').references(() => usuario.id),
     loteLixeira: uuid('lote_lixeira'),
@@ -260,6 +274,8 @@ export const pessoa = pgTable(
   (t) => [
     check('pessoa_cpf', sql`${t.cpf} is null or ${t.cpf} ~ '^[0-9]{11}$'`),
     check('pessoa_whatsapp', sql`${t.whatsapp} is null or ${t.whatsapp} ~ '^55[1-9][0-9]{9,10}$'`),
+    check('pessoa_documento', sql`${t.documento} is null or ${t.documento} ~ '^[0-9]{11,14}$'`),
+    check('pessoa_percentual_agencia', sql`${t.percentualAgenciaBp} is null or (${t.percentualAgenciaBp} between 0 and 10000)`),
     index('pessoa_grupo').on(t.grupoId),
     index('pessoa_funcao').on(t.funcaoId),
     index('pessoa_lote_lixeira').on(t.loteLixeira).where(sql`${t.loteLixeira} is not null`),
@@ -1086,6 +1102,8 @@ export const evento = pgTable(
     status: statusEventoEnum('status').notNull(),
     prazoReserva: date('prazo_reserva', { mode: 'string' }),
     vendedorId: uuid('vendedor_id').references(() => usuario.id),
+    /** Artista dono do show (pessoa tipo artista). Nulo = show da casa/agência sem artista definido. */
+    artistaId: uuid('artista_id').references(() => pessoa.id),
     origem: text('origem').notNull().default('manual'),
     /** Código do show no System One (importação por arquivo): identifica o repetido. */
     systemOneId: text('system_one_id'),
@@ -1119,6 +1137,7 @@ export const evento = pgTable(
     check('evento_fim', sql`${t.fim} is null or ${t.fim} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
     check('evento_origem', sql`${t.origem} in ('manual', 'crm', 'importacao')`),
     index('evento_data').on(t.data),
+    index('evento_artista').on(t.artistaId),
     uniqueIndex('evento_system_one').on(t.systemOneId).where(sql`${t.systemOneId} is not null`),
   ],
 );

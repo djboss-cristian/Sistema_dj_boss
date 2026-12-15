@@ -41,16 +41,16 @@ export function DialogoConfirmacao({
         e.preventDefault();
         if (!ocupado) aoCancelar();
       }}
-      className="m-auto w-[min(92vw,26rem)] rounded-card border border-borda bg-superficie p-5 text-texto shadow-suave backdrop:bg-black/50"
+      className="m-auto w-[min(92vw,28rem)] rounded-camada border border-borda bg-superficie p-6 text-texto shadow-flutuante backdrop:bg-black/40"
     >
-      <h2 id="titulo-confirmacao" className="text-lg font-bold">
+      <h2 id="titulo-confirmacao" className="text-xl font-semibold tracking-tight">
         {titulo}
       </h2>
-      <div className="mt-2 grid gap-2 text-sm">{children}</div>
-      <p role="alert" className="min-h-5 text-sm font-semibold text-vermelho">
+      <div className="mt-3 grid gap-2 text-sm leading-relaxed text-texto-suave [&_strong]:text-texto">{children}</div>
+      <p role="alert" aria-live="polite" className="mt-2 min-h-5 text-sm font-semibold text-vermelho">
         {erro}
       </p>
-      <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" autoFocus onClick={aoCancelar} disabled={ocupado} className="botao-secundario">
           Voltar
         </button>

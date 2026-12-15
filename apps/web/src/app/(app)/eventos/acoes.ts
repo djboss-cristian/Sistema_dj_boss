@@ -64,6 +64,7 @@ function dadosDoEvento(f: FormData): EdicaoEvento {
     ...(f.has('cache') && { cacheCentavos: cache ? paraCentavos(cache) : null }),
     ...(f.has('ajuda') && { ajudaCustoCentavos: valorOuZero(ajuda) }),
     ...(f.has('vendedorId') && { vendedorId: texto(f, 'vendedorId') }),
+    ...(f.has('artistaId') && { artistaId: texto(f, 'artistaId') }),
     ...(f.has('clienteId') && { clienteId: texto(f, 'clienteId') }),
     // Comissão em branco: o show novo fica com a padrão da Configuração; na edição, não muda.
     ...(comissao != null && { comissaoBp: comissao }),

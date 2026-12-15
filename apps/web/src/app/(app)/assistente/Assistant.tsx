@@ -144,15 +144,16 @@ export function Assistant({ acesso }: { acesso: Acesso }) {
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Assistente</h1>
-          <p className="text-sm text-texto-suave mt-1">
+          <p className="text-sm font-semibold uppercase tracking-[0.08em] text-acento">Busca com confirmação</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight">Assistente</h1>
+          <p className="mt-2 max-w-2xl text-texto-suave">
             Pergunte em linguagem natural. O assistente só traduz sua pergunta em filtros — nada é executado antes da sua confirmação.
             Não digite dados pessoais (telefone, e-mail, CPF etc.).
           </p>
         </div>
         {isAdmin && (
           <button
-            className="rounded-lg border border-borda px-3 py-1.5 text-sm self-start"
+            className="botao-secundario min-h-10 px-3 text-sm"
             onClick={onCarregarHistorico}
             disabled={pending || mostrarHistorico}
           >
@@ -162,37 +163,47 @@ export function Assistant({ acesso }: { acesso: Acesso }) {
       </div>
 
       {statusLimite && (
-        <div className="rounded-lg border border-borda bg-superficie p-3 text-sm flex flex-wrap items-center gap-4">
-          <span>Consultas no mês: <strong>{statusLimite.consultasRealizadas}/{statusLimite.limiteMaximo}</strong> ({statusLimite.consultasRestantes} restantes)</span>
-          {statusLimite.atingiuLimite && <span className="text-vermelho font-medium">Limite atingido</span>}
+        <div className="painel flex flex-wrap items-center gap-x-4 gap-y-2 py-3 text-sm">
+          <span className="inline-flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-acento" aria-hidden />
+            Consultas no mês: <strong className="tabular-nums">{statusLimite.consultasRealizadas}/{statusLimite.limiteMaximo}</strong>
+          </span>
+          <span className="text-texto-suave">{statusLimite.consultasRestantes} restantes</span>
+          {statusLimite.atingiuLimite && <span className="font-semibold text-vermelho">Limite atingido</span>}
         </div>
       )}
 
-      <div className="space-y-2">
-        <textarea
-          className="w-full rounded-lg border border-borda bg-superficie p-3 min-h-24"
-          placeholder="Ex.: clientes do PR sem show há 6 meses que funcionam domingo"
-          value={pergunta}
-          onChange={(e) => setPergunta(e.target.value)}
-          disabled={pending}
-        />
-        <button
-          className="rounded-lg bg-couro px-4 py-2 text-sobre-couro disabled:opacity-50"
-          onClick={onInterpretar}
-          disabled={pending || pergunta.trim().length < 3}
-        >
-          {pending ? 'Processando...' : 'Interpretar'}
-        </button>
+      <div className="painel grid gap-3">
+        <label className="block">
+          <span className="rotulo">Sua pergunta</span>
+          <textarea
+            className="campo min-h-28 resize-y py-3"
+            placeholder="Ex.: clientes do PR sem show há 6 meses que funcionam domingo"
+            value={pergunta}
+            onChange={(e) => setPergunta(e.target.value)}
+            disabled={pending}
+          />
+        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            className="botao-principal"
+            onClick={onInterpretar}
+            disabled={pending || pergunta.trim().length < 3}
+          >
+            {pending ? 'Interpretando…' : 'Interpretar pergunta'}
+          </button>
+          <p className="ajuda">Você confirma os critérios antes de qualquer busca.</p>
+        </div>
       </div>
 
-      {erro && <div className="rounded-lg border border-vermelho/30 bg-vermelho/5 p-3 text-sm">{erro}</div>}
+      {erro && <div role="alert" className="alerta alerta-vermelho text-sm"><p className="font-semibold text-vermelho">Não deu para continuar</p><p className="mt-1 text-texto-suave">{erro}</p></div>}
 
       {traducao && !resultado && (
-        <div className="rounded-xl border border-borda bg-superficie p-4 space-y-3">
+        <div className="painel grid gap-3">
           <h2 className="font-semibold">Entendi assim</h2>
           <p className="text-sm"><strong>Módulo:</strong> {traducao.modulo.toUpperCase()}</p>
           <p className="text-sm"><strong>Critérios:</strong> {traducao.filtrosEntendidos}</p>
-          {traducao.oQueFicouDeFora && <p className="text-sm text-amber-700"><strong>Ficou de fora:</strong> {traducao.oQueFicouDeFora}</p>}
+          {traducao.oQueFicouDeFora && <p className="text-sm text-amarelo"><strong>Ficou de fora:</strong> {traducao.oQueFicouDeFora}</p>}
 
           {chips.length > 0 && (
             <div className="space-y-2">
@@ -215,35 +226,37 @@ export function Assistant({ acesso }: { acesso: Acesso }) {
 
           <div className="flex flex-wrap gap-2 items-center">
             <button
-              className="rounded-lg bg-couro px-4 py-2 text-sobre-couro disabled:opacity-50"
+              className="botao-principal"
               onClick={onConfirmar}
               disabled={pending}
             >
-              Confirmar e buscar
+              {pending ? 'Buscando…' : 'Confirmar e buscar'}
             </button>
             <button
-              className="rounded-lg border border-borda px-4 py-2"
+              className="botao-secundario"
               onClick={() => { setTraducao(null); setChips([]); }}
               disabled={pending}
             >
               Ajustar pergunta
             </button>
 
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <label className="sr-only" htmlFor="nome-filtro-assistente">Nome do filtro salvo</label>
               <input
+                id="nome-filtro-assistente"
                 type="text"
-                className="rounded-lg border border-borda bg-superficie px-3 py-1.5 text-sm min-w-[180px]"
+                className="campo min-h-10 w-full min-w-[180px] text-sm sm:w-auto"
                 placeholder="Nome do filtro salvo"
                 value={nomeFiltroSalvo}
                 onChange={(e) => setNomeFiltroSalvo(e.target.value)}
                 disabled={pending}
               />
               <button
-                className="rounded-lg border border-borda px-3 py-1.5 text-sm disabled:opacity-50"
+                className="botao-secundario min-h-10 px-3 text-sm"
                 onClick={onSalvarFiltro}
                 disabled={pending || salvandoFiltro || !nomeFiltroSalvo.trim()}
               >
-                {salvandoFiltro ? 'Salvando...' : 'Salvar filtro'}
+                {salvandoFiltro ? 'Salvando…' : 'Salvar filtro'}
               </button>
             </div>
           </div>
@@ -251,56 +264,66 @@ export function Assistant({ acesso }: { acesso: Acesso }) {
       )}
 
       {resultado && (
-        <div className="rounded-xl border border-borda bg-superficie p-4 space-y-3">
-          <h2 className="font-semibold">Resultado</h2>
+        <div className="painel grid gap-3">
+          <h2 className="text-xl font-semibold">Resultado</h2>
           <p className="text-sm"><strong>Origem:</strong> {resultado.origem}</p>
           <p className="text-sm"><strong>Encontrados:</strong> {Array.isArray(resultado.dados) ? resultado.dados.length : 0}</p>
-          <Link className="text-sm underline" href={resultado.linkTela}>Abrir na tela {resultado.modulo}</Link>
-          <pre className="text-xs bg-superficie-2 p-2 rounded overflow-auto max-h-96">{JSON.stringify(resultado.dados.slice(0, 50), null, 2)}</pre>
-          <button
-            className="rounded-lg border border-borda px-4 py-2"
-            onClick={() => { setResultado(null); setStatusLimite(null); }}
-          >
-            Nova busca
-          </button>
+          <Link className="text-sm font-semibold text-acento underline underline-offset-2" href={resultado.linkTela}>Abrir na tela {resultado.modulo}</Link>
+          <details className="rounded-xl border border-borda bg-superficie-2/60 p-3">
+            <summary className="cursor-pointer text-sm font-semibold text-texto">Ver dados retornados</summary>
+            <pre className="mt-3 max-h-96 overflow-auto rounded-xl bg-superficie p-3 text-xs">{JSON.stringify(resultado.dados.slice(0, 50), null, 2)}</pre>
+          </details>
+          <div>
+            <button
+              className="botao-secundario"
+              onClick={() => { setResultado(null); setStatusLimite(null); }}
+            >
+              Nova busca
+            </button>
+          </div>
         </div>
       )}
 
       {mostrarHistorico && historico !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-preto/50 p-4">
-          <div className="rounded-xl bg-superficie w-full max-w-4xl max-h-[80vh] overflow-hidden flex flex-col">
-            <div className="flex items-center justify-between border-b border-borda p-4">
-              <h2 className="text-xl font-semibold">Histórico do Assistente (últimos 12 meses)</h2>
-              <button className="rounded-lg p-1 hover:bg-superficie-2" onClick={fecharHistorico}>✕</button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-texto/20 p-4 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-label="Histórico do Assistente" onKeyDown={(e) => { if (e.key === 'Escape') fecharHistorico(); }} onMouseDown={(e) => { if (e.target === e.currentTarget) fecharHistorico(); }}>
+          <div className="flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-camada border border-borda bg-superficie shadow-flutuante animar-entrada">
+            <div className="flex items-center justify-between gap-3 border-b border-borda px-4 py-4 sm:px-5">
+              <div>
+                <h2 className="text-xl font-semibold">Histórico do assistente</h2>
+                <p className="text-sm text-texto-suave">Últimos 12 meses, visível só para administrador.</p>
+              </div>
+              <button autoFocus className="botao-secundario min-h-10 min-w-10 px-0" onClick={fecharHistorico} aria-label="Fechar histórico">✕</button>
             </div>
-            <div className="overflow-auto p-4">
+            <div className="overflow-auto p-4 sm:p-5">
               {historico.length === 0 ? (
-                <p className="text-texto-suave text-center py-8">Nenhum registro nos últimos 12 meses.</p>
+                <p className="estado-vazio text-texto-suave">Nenhum registro nos últimos 12 meses.</p>
               ) : (
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-texto-suave border-b border-borda">
-                      <th className="pb-2 pr-4">Data/Hora</th>
-                      <th className="pb-2 pr-4">Usuário</th>
-                      <th className="pb-2 pr-4">Módulo</th>
-                      <th className="pb-2 pr-4">Pergunta</th>
-                      <th className="pb-2 pr-4">Filtros entendidos</th>
-                      <th className="pb-2">Tokens</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {historico.map((r) => (
-                      <tr key={r.id} className="border-b border-borda/50">
-                        <td className="py-2 pr-4 whitespace-nowrap">{new Date(r.criadoEm).toLocaleString('pt-BR')}</td>
-                        <td className="py-2 pr-4">{r.usuarioNome}</td>
-                        <td className="py-2 pr-4 uppercase">{r.modulo}</td>
-                        <td className="py-2 pr-4 max-w-xs truncate">{r.pergunta}</td>
-                        <td className="py-2 pr-4 max-w-md truncate">{r.filtrosEntendidos}</td>
-                        <td className="py-2 text-right">{r.tokensUsados}</td>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[44rem] text-sm">
+                    <thead>
+                      <tr className="border-b border-borda text-left text-texto-suave">
+                        <th className="pb-3 pr-4 font-semibold">Data/Hora</th>
+                        <th className="pb-3 pr-4 font-semibold">Usuário</th>
+                        <th className="pb-3 pr-4 font-semibold">Módulo</th>
+                        <th className="pb-3 pr-4 font-semibold">Pergunta</th>
+                        <th className="pb-3 pr-4 font-semibold">Filtros entendidos</th>
+                        <th className="pb-3 text-right font-semibold">Tokens</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {historico.map((r) => (
+                        <tr key={r.id} className="border-b border-borda/60 align-top">
+                          <td className="py-3 pr-4 whitespace-nowrap">{new Date(r.criadoEm).toLocaleString('pt-BR')}</td>
+                          <td className="py-3 pr-4">{r.usuarioNome}</td>
+                          <td className="py-3 pr-4 uppercase">{r.modulo}</td>
+                          <td className="max-w-xs py-3 pr-4 text-texto">{r.pergunta}</td>
+                          <td className="max-w-md py-3 pr-4 text-texto-suave">{r.filtrosEntendidos}</td>
+                          <td className="py-3 text-right tabular-nums">{r.tokensUsados}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           </div>

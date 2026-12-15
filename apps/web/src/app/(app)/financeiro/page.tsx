@@ -54,7 +54,7 @@ export default async function VisaoGeral({ searchParams }: { searchParams: Promi
             <Link
               key={s.caixaId}
               href={`/financeiro/fluxo?caixa=${s.caixaId}`}
-              className="painel block hover:-translate-y-0.5 hover:border-acento/40 hover:shadow-flutuante"
+              className="painel painel-interativo block"
             >
               <p className="text-sm font-semibold text-texto-suave">{s.nome}</p>
               <p className="mt-2 text-[2rem] font-semibold leading-none tracking-tight">

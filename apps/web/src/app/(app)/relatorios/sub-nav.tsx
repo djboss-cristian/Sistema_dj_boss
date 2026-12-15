@@ -13,7 +13,7 @@ export function SubNavRelatorios({ abas }: { abas: { href: string; texto: string
             <Link
               href={a.href}
               aria-current={ativo(a.href) ? 'page' : undefined}
-              className="flex min-h-11 items-center border-b-2 border-transparent px-3 text-sm font-semibold text-texto-suave hover:text-texto aria-[current=page]:border-couro aria-[current=page]:text-texto"
+              className="flex min-h-11 items-center border-b-2 border-transparent px-3 text-sm font-semibold text-texto-suave hover:text-texto aria-[current=page]:border-acento aria-[current=page]:text-texto"
             >
               {a.texto}
             </Link>

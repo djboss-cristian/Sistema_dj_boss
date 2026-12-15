@@ -84,6 +84,22 @@ describe('cálculo do simulador', () => {
     expect(a.liquidoCentavos).toBe(740_000);
   });
 
+  it('regime do artista define o imposto; sem regime usa o fallback da agência', () => {
+    const e = validarEntrada({ ...base(), comissaoBp: 0 });
+    // MEI: isento mesmo com alíquota da agência configurada.
+    const mei = calcularSimulacao(e, { ...ctx, aliquotaImpostoBp: 600, regimeTributario: 'mei' });
+    expect(mei.impostoCentavos).toBe(0);
+    // Simples Nacional: aplica a alíquota efetiva do Simples (padrão 15,50%), não a da agência.
+    const simples = calcularSimulacao(e, { ...ctx, aliquotaImpostoBp: 600, regimeTributario: 'simples_nacional' });
+    expect(simples.impostoCentavos).toBe(155_000);
+    // Sem regime (artista sem cadastro): cai na alíquota da agência.
+    const semRegime = calcularSimulacao(e, { ...ctx, aliquotaImpostoBp: 600, regimeTributario: null });
+    expect(semRegime.impostoCentavos).toBe(60_000);
+    // Sem regime e sem alíquota da agência: imposto zero.
+    const nenhum = calcularSimulacao(e, { ...ctx, aliquotaImpostoBp: null, regimeTributario: null });
+    expect(nenhum.impostoCentavos).toBe(0);
+  });
+
   it('com ajuda de custo, a comissão vale só sobre o cachê artístico (igual ao show)', () => {
     const e = validarEntrada({ ...base(), cacheCentavos: 900_000, ajudaCustoCentavos: 180_000, comissaoBp: 2000 });
     expect(calcularSimulacao(e, ctx).comissaoCentavos).toBe(144_000);

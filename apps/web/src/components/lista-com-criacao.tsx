@@ -187,7 +187,7 @@ export function ListaComCriacao({
           id={idLista}
           role="listbox"
           aria-label={rotulo}
-          className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-borda bg-superficie py-1 shadow-suave"
+          className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-2xl border border-borda bg-superficie p-1 shadow-[var(--sombra-media)] animar-entrada"
         >
           {entradas.length === 0 && <li className="px-3 py-3 text-sm text-texto-suave">Nada encontrado.</li>}
           {entradas.map((e, n) => {
@@ -202,12 +202,13 @@ export function ListaComCriacao({
                 onMouseDown={(ev) => ev.preventDefault()}
                 onClick={() => ativar(e)}
                 onMouseEnter={() => setAtivo(n)}
-                className={`flex min-h-11 cursor-pointer items-center px-3 text-base ${
-                  n === ativo ? 'bg-superficie-2' : ''
-                } ${e.tipo === 'criar' ? 'font-semibold text-acento' : ''} ${e.tipo === 'gerenciar' ? 'border-t border-borda text-texto-suave underline' : ''} ${
+                className={`flex min-h-11 cursor-pointer items-center rounded-xl px-3 text-base transition-colors ${
+                  n === ativo ? 'bg-acento-suave text-texto' : 'text-texto'
+                } ${e.tipo === 'criar' ? 'font-semibold text-acento' : ''} ${e.tipo === 'gerenciar' ? 'mt-1 border-t border-borda text-texto-suave underline underline-offset-2' : ''} ${
                   marcado ? 'font-semibold' : ''
                 }`}
               >
+                {marcado && e.tipo === 'item' && <span aria-hidden className="mr-2 text-acento">✓</span>}
                 {e.tipo === 'vazio' && vazioTexto}
                 {e.tipo === 'item' && e.item.nome}
                 {e.tipo === 'criar' && `+ Criar "${e.texto}"`}

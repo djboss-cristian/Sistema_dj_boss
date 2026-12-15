@@ -1,7 +1,7 @@
 /**
  * Perfis de acesso: o dono define conjuntos de permissões (ex.: "Filmmaker") e liga cada pessoa a um.
  * - A base (financeiro | vendedor | producao) define as travas e vira o papel de quem recebe o perfil.
- * - Perfil de vendedor nunca tem Financeiro nem Relatórios financeiros (regra aqui, CHECK e gatilho no banco).
+ * - Perfil de vendedor nunca tem Relatórios financeiros; Financeiro (PF) é permitido (regra aqui, CHECK e gatilho no banco).
  * - Editar um perfil reaplica nas pessoas que não tiveram permissões ajustadas só para elas.
  * Só o administrador lê ou grava perfis.
  */
@@ -66,7 +66,7 @@ const nivel = {
 function normalizar(base: BasePerfil, niveis: Partial<Record<Modulo, Nivel>>): Record<Modulo, Nivel> {
   const completo = Object.fromEntries(MODULOS.map((m) => [m, nivel.parse(niveis[m] ?? 'nenhum')])) as Record<Modulo, Nivel>;
   if (base === 'vendedor' && MODULOS_FINANCEIROS.some((m) => completo[m] !== 'nenhum')) {
-    throw new AcessoNegado('Perfil de vendedor não pode ter Financeiro nem Relatórios financeiros.');
+    throw new AcessoNegado('Perfil de vendedor não pode ter Relatórios financeiros.');
   }
   return completo;
 }

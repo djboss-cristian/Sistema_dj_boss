@@ -36,7 +36,7 @@ export function CartaoDivida({ d, podeEditar }: { d: Divida; podeEditar: boolean
             aria-valuenow={progresso ?? 0}
             className="mt-2 h-2.5 overflow-hidden rounded-full bg-superficie-2"
           >
-            <div className="h-full rounded-full bg-couro" style={{ width: `${progresso}%` }} />
+            <div className="h-full rounded-full bg-acento" style={{ width: `${progresso}%` }} />
           </div>
         </>
       ) : (

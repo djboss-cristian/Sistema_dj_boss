@@ -28,6 +28,10 @@ const CAMPOS = [
   'emergenciaTelefone',
   'pix',
   'observacoes',
+  'regimeTributario',
+  'documento',
+  'percentualAgenciaBp',
+  'tipoPessoa',
 ] as const;
 
 /** Confere a foto antes de qualquer gravação; devolve null quando não veio arquivo. */
@@ -48,7 +52,17 @@ async function guardarFoto(pessoaId: string, foto: File): Promise<string> {
 }
 
 function dadosDoFormulario(f: FormData): DadosPessoa {
-  return Object.fromEntries(CAMPOS.map((c) => [c, texto(f, c)])) as unknown as DadosPessoa;
+  const dados = Object.fromEntries(CAMPOS.map((c) => [c, texto(f, c)])) as Record<string, unknown>;
+  // percentualAgenciaBp: UI envia em % (ex.: "20") -> converter para pontos-base (2000)
+  const pct = String(dados.percentualAgenciaBp ?? '').trim().replace(',', '.');
+  if (pct === '') {
+    dados.percentualAgenciaBp = null;
+  } else {
+    const n = Number(pct);
+    if (Number.isFinite(n)) dados.percentualAgenciaBp = Math.round(n * 100);
+    else dados.percentualAgenciaBp = pct; // deixa zod reclamar
+  }
+  return dados as unknown as DadosPessoa;
 }
 
 export async function salvarPessoaAcao(_: Resultado, f: FormData): Promise<Resultado> {

@@ -35,10 +35,12 @@ const escopoDe = (f: FormData): Escopo => (texto(f, 'escopo') === 'pf' ? 'pf' : 
 // ---------------------------------------------------------------------------
 
 export async function trocarEscopoAcao(f: FormData): Promise<void> {
-  await obterAcesso();
+  const acesso = await obterAcesso();
+  // Vendedor só pode usar financeiro pessoal (PF), nunca o PJ da agência (item 45).
+  const escopo = acesso.papel === 'vendedor' ? 'pf' : escopoDe(f);
   // Vale enquanto o navegador estiver aberto: ao abrir de novo, o Financeiro volta ao "Caixa inicial"
   // de Minhas configurações (lib/escopo.ts).
-  (await cookies()).set(COOKIE_ESCOPO, escopoDe(f), {
+  (await cookies()).set(COOKIE_ESCOPO, escopo, {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',

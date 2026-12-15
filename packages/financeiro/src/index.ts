@@ -31,4 +31,7 @@ export * from './reembolsos';
 export * from './adiantamentos';
 export * from './lote';
 export * from './pendencias';
-export * from './duplicados';
+export * from './pagamento-funcionario';
+export * from './imposto';
+export * from './repasse-artista';
+export * from './acesso';

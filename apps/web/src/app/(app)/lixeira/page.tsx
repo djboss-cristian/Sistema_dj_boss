@@ -31,7 +31,12 @@ export default async function PaginaLixeira() {
         ajuda={`O que você apagou fica aqui por ${dias} dias. Restaurar traz de volta junto com o que estava ligado.`}
       />
 
-      {itens.length === 0 && <p className="painel text-texto-suave">A lixeira está vazia.</p>}
+      {itens.length === 0 && (
+        <div className="estado-vazio">
+          <p className="text-lg font-semibold">A lixeira está vazia</p>
+          <p className="mt-1 text-texto-suave">Itens apagados aparecem aqui por alguns dias antes de sumirem de vez.</p>
+        </div>
+      )}
 
       <ul className="grid gap-3">
         {itens.map((i) => {

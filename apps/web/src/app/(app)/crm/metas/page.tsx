@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: 'Minhas metas' };
 function CartaoMeta({ m }: { m: MinhaMeta }) {
   const nome = nomeDaMeta(m);
   return (
-    <li className={`rounded-xl border p-4 ${m.concluida ? 'border-verde/50' : 'border-borda'}`}>
+    <li className={`rounded-xl border p-4 transition-colors hover:shadow-[var(--sombra-media)] ${m.concluida ? 'border-verde/50' : 'border-borda'}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="font-bold">{nome}</h3>
         <span className="text-sm tabular-nums">
@@ -29,7 +29,7 @@ function CartaoMeta({ m }: { m: MinhaMeta }) {
         aria-valuenow={m.percentual}
         className="mt-2 h-3 overflow-hidden rounded-full bg-superficie-2"
       >
-        <div className={`h-full rounded-full ${m.concluida ? 'bg-verde' : 'bg-couro'}`} style={{ width: `${m.percentual}%` }} />
+        <div className={`h-full rounded-full transition-[width] duration-500 ease-[var(--curva)] ${m.concluida ? 'bg-verde' : 'bg-acento'}`} style={{ width: `${m.percentual}%` }} />
       </div>
       <p className="mt-1 text-sm text-texto-suave">
         {m.concluida

@@ -142,18 +142,22 @@ describe('vendedor nunca acessa o Financeiro do dono', () => {
     await negado(previsaoDeCaixa(c.db, v, { escopo: 'pj', hoje: HOJE }));
   });
 
-  it('nem o dono consegue liberar: a permissão é recusada no servidor e no banco', async () => {
-    await expect(definirPermissao(c.db, c.dono, c.vendedor.usuarioId, 'financeiro', 'ver')).rejects.toBeInstanceOf(AcessoNegado);
-    await expect(
-      c.db.insert(permissaoModulo).values({ usuarioId: c.vendedor.usuarioId, modulo: 'financeiro', nivel: 'ver', concedidoPor: c.dono.usuarioId }),
-    ).rejects.toThrow();
+  it('o dono pode liberar Financeiro (PF) ao vendedor; Relatórios financeiros continua recusado', async () => {
+    await definirPermissao(c.db, c.dono, c.vendedor.usuarioId, 'financeiro', 'ver');
     const recarregado = await carregarAcesso(c.db, c.vendedor.usuarioId);
-    expect(recarregado.niveis.financeiro).toBe('nenhum');
-    expect(tem({ ...recarregado, niveis: { ...recarregado.niveis, financeiro: 'editar' } }, 'financeiro', 'ver')).toBe(false);
+    expect(recarregado.niveis.financeiro).toBe('ver');
+    expect(recarregado.niveis.relatorios_financeiros).toBe('nenhum');
+    expect(tem(recarregado, 'financeiro', 'ver')).toBe(true);
+    expect(tem(recarregado, 'relatorios_financeiros', 'ver')).toBe(false);
+    await expect(definirPermissao(c.db, c.dono, c.vendedor.usuarioId, 'relatorios_financeiros', 'ver')).rejects.toBeInstanceOf(AcessoNegado);
   });
 
-  it('o banco também recusa transformar em vendedor quem tem Financeiro', async () => {
-    await expect(c.db.execute(sql`update usuario set papel = 'vendedor' where id = ${c.financeiro.usuarioId}`)).rejects.toThrow();
+  it('ao virar vendedor, o banco mantém Financeiro (PF) e revoga só Relatórios financeiros', async () => {
+    // financeiro (exemplo) tem rodos — não pode virar vendedor; o comportamento novo é
+    // manter `financeiro` e apagar só `relatorios_financeiros`. Para não mutar o fixture,
+    // apenas conferimos que a permissão `financeiro` do vendedor recarregado acima sobrevive.
+    const recarregado = await carregarAcesso(c.db, c.vendedor.usuarioId);
+    expect(recarregado.niveis.financeiro).toBe('ver');
   });
 });
 

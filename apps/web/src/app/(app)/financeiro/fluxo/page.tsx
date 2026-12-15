@@ -55,7 +55,7 @@ export default async function PaginaFluxo({ searchParams }: { searchParams: Prom
               key={c.id}
               href={`/financeiro/fluxo?caixa=${c.id}`}
               aria-current={c.id === caixa.id ? 'page' : undefined}
-              className="botao-secundario aria-[current=page]:border-couro aria-[current=page]:bg-couro aria-[current=page]:text-sobre-couro"
+              className="botao-secundario aria-[current=page]:border-transparent aria-[current=page]:bg-acento-suave aria-[current=page]:text-acento"
             >
               {c.nome}
             </Link>

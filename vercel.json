@@ -1,0 +1,16 @@
+{
+  "crons": [
+    {
+      "path": "/api/avisos/enviar",
+      "schedule": "0 11 * * *"
+    },
+    {
+      "path": "/api/bancos/sincronizar",
+      "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/lixeira/limpar",
+      "schedule": "0 9 * * *"
+    }
+  ]
+}

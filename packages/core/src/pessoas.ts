@@ -83,6 +83,10 @@ export const esquemaPessoa = z.object({
   pix: texto,
   observacoes: texto,
   fotoCaminho: texto,
+  regimeTributario: vazioVira(z.enum(['mei', 'simples_nacional', 'lucro_presumido', 'lucro_real']).nullable().optional()),
+  documento: vazioVira(z.string().regex(/^[0-9]{11,14}$/, 'Documento com 11 (CPF) ou 14 (CNPJ) dígitos.').nullable().optional()),
+  percentualAgenciaBp: vazioVira(z.coerce.number().int().min(0).max(10000, 'Percentual entre 0 e 10000 (pontos-base).').nullable().optional()),
+  tipoPessoa: vazioVira(z.enum(['artista', 'vendedor', 'equipe', 'socio']).nullable().optional()),
 });
 
 export type DadosPessoa = z.input<typeof esquemaPessoa>;
@@ -139,6 +143,22 @@ export async function moverPessoa(db: Db, a: Acesso, id: string, grupoId: string
   await executarComo(db, a.usuarioId, async (tx) => {
     await tx.update(pessoa).set({ grupoId }).where(and(eq(pessoa.id, id), isNull(pessoa.apagadoEm)));
   });
+}
+
+export async function listarArtistas(db: Db, a: Acesso): Promise<{ id: string; nome: string }[]> {
+  exigirVer(a);
+  const [funcaoArtista] = await db.select({ id: funcao.id }).from(funcao).where(eq(funcao.nome, 'Artista')).limit(1);
+  const condicoes = [isNull(pessoa.apagadoEm)];
+  const ehArtista = funcaoArtista
+    ? or(eq(pessoa.tipoPessoa, 'artista'), eq(pessoa.funcaoId, funcaoArtista.id))
+    : eq(pessoa.tipoPessoa, 'artista');
+  condicoes.push(ehArtista!);
+  const linhas = await db
+    .select({ id: pessoa.id, nomeCompleto: pessoa.nomeCompleto, nomeArtistico: pessoa.nomeArtistico })
+    .from(pessoa)
+    .where(and(...condicoes))
+    .orderBy(asc(pessoa.nomeCompleto));
+  return linhas.map((p) => ({ id: p.id, nome: p.nomeArtistico || p.nomeCompleto }));
 }
 
 export async function listarPessoas(

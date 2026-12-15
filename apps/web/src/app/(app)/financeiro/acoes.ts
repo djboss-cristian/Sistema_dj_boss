@@ -38,7 +38,7 @@ import {
 import { AcessoNegado } from '@djboss/core';
 import { db } from '@/lib/db';
 import { escopoAtual } from '@/lib/escopo';
-import { numero, rodar, texto, type Resultado } from '@/lib/acao';
+import { numero, rodar, rodarFinanceiro, texto, type Resultado } from '@/lib/acao';
 import { enviarComprovante, TAMANHO_MAXIMO, TIPOS_ACEITOS } from '@/lib/armazenamento';
 import { obterAcesso } from '@/lib/sessao';
 import { sugerirCentroCusto, sugerirRateio } from '@djboss/eventos';

@@ -87,6 +87,8 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
   // "Acerto do show": só show verde com data de hoje ou passada, para quem vê o Financeiro do show.
   const acerto = e.financeiro && e.status === 'verde' && !e.semFinanceiro && e.data <= hoje ? await obterAcerto(db(), acesso, id) : null;
   const pessoas = editar || veTodosOsShows(acesso) ? await pessoasDoSistema(db(), acesso) : [];
+  const { listarArtistas } = await import('@djboss/core');
+  const artistas = await listarArtistas(db(), acesso);
   const equipe = await equipeDoShow(db(), acesso, id);
   const opcoesEquipe = editar ? await opcoesDaEquipe(db(), acesso) : null;
   const lancaFinanceiro = tem(acesso, 'financeiro', 'editar');
@@ -592,7 +594,7 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
                 <p className="ajuda">
                   Mudar a data do show move a competência e a quarta do repasse do cachê, da ajuda de custo e da comissão que ainda não foram recebidos. Parcelas mantêm o próprio vencimento.
                 </p>
-                <CamposEvento e={e} mostrarCache={verCache} mostrarComissao={e.financeiro != null} vendedores={veTodosOsShows(acesso) ? pessoas : undefined} clientes={clientes} hoje={hoje} />
+                <CamposEvento e={e} mostrarCache={verCache} mostrarComissao={e.financeiro != null} vendedores={veTodosOsShows(acesso) ? pessoas : undefined} artistas={artistas} clientes={clientes} hoje={hoje} />
               </Formulario>
             </details>
 

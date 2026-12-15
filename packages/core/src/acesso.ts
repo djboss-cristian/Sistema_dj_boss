@@ -40,8 +40,13 @@ export const NOMES_MODULO: Record<Modulo, string> = {
   assistente: 'Assistente',
 };
 
-/** Áreas que o vendedor nunca acessa. */
-export const MODULOS_FINANCEIROS: readonly Modulo[] = ['financeiro', 'relatorios_financeiros'];
+/**
+ * Áreas financeiras que o vendedor nunca acessa. Desde o pivot multi-artista (item 45,
+ * migration 0045), o vendedor pode ter Financeiro **pessoal (PF)** — o que continua
+ * bloqueado é Relatórios financeiros (DRE da agência); o PJ é barrado por escopo no
+ * serviço (Bloco 1), não por este módulo.
+ */
+export const MODULOS_FINANCEIROS: readonly Modulo[] = ['relatorios_financeiros'];
 
 export interface Acesso {
   usuarioId: string;
@@ -82,9 +87,10 @@ export function ehAdministrador(acesso: Acesso): boolean {
 }
 
 /**
- * Vendedor nunca acessa o Financeiro do dono (caixas, saldos, despesas, DRE, fluxo, cartões,
- * dívidas, relatórios e exportações financeiras). Vale aqui, no carregamento do acesso, na
- * gravação da permissão e no banco (gatilho permissao_vendedor_sem_financeiro).
+ * Vendedor nunca acessa Relatórios financeiros da agência (DRE, contador, dívidas...).
+ * O Financeiro **pessoal (PF)** é permitido quando concedido; o PJ da agência é
+ * bloqueado por escopo no serviço financeiro. Vale aqui, no carregamento do acesso,
+ * na gravação da permissão e no banco (gatilhos da migration 0045).
  */
 export const bloqueadoNoFinanceiro = (papel: Papel) => papel === 'vendedor';
 
@@ -228,12 +234,12 @@ export async function definirPermissao(
   await executarComo(db, ator.usuarioId, (tx) => gravarPermissao(tx, ator.usuarioId, usuarioId, modulo, nivel));
 }
 
-/** Regra (antes do gatilho do banco): vendedor nunca recebe Financeiro nem Relatórios financeiros. */
+/** Regra (antes do gatilho do banco): vendedor nunca recebe Relatórios financeiros. Financeiro (PF) é permitido. */
 export async function recusarFinanceiroParaVendedor(db: Db, usuarioId: string, modulo: Modulo, nivel: Nivel): Promise<void> {
   if (!MODULOS_FINANCEIROS.includes(modulo) || nivel === 'nenhum') return;
   const [alvo] = await db.select({ papel: usuario.papel }).from(usuario).where(eq(usuario.id, usuarioId));
   if (alvo && bloqueadoNoFinanceiro(alvo.papel)) {
-    throw new AcessoNegado('Vendedor não pode ter acesso ao Financeiro nem aos Relatórios financeiros.');
+    throw new AcessoNegado('Vendedor não pode ter acesso aos Relatórios financeiros.');
   }
 }
 

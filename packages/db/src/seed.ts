@@ -16,7 +16,7 @@ if (!url || !emailDono) {
 
 const cliente = postgres(url, { max: 1, prepare: false });
 const db = drizzle(cliente, { schema });
-const { usuario, permissaoModulo, caixa, conta, cartao, cliente: tabelaCliente } = schema;
+const { usuario, permissaoModulo, caixa, conta, cartao, cliente: tabelaCliente, pessoa, funcao } = schema;
 
 async function garantirUsuario(nome: string, email: string, papel: 'dono' | 'financeiro' | 'vendedor' | 'producao') {
   const [existe] = await db.select().from(usuario).where(eq(usuario.email, email));
@@ -44,6 +44,29 @@ const padrao = [
 ] as const;
 for (const [usuarioId, modulo, nivel] of padrao) {
   await db.insert(permissaoModulo).values({ usuarioId, modulo, nivel, concedidoPor: donoId }).onConflictDoNothing();
+}
+
+// Função "Artista" (se não existir)
+const [funcaoArtista] = await db.select().from(funcao).where(eq(funcao.nome, 'Artista'));
+let funcaoArtistaId = funcaoArtista?.id;
+if (!funcaoArtista) {
+  const [criada] = await db.insert(funcao).values({ nome: 'Artista' }).returning({ id: funcao.id });
+  funcaoArtistaId = criada?.id;
+}
+
+// Artista fictício (se não existir)
+const [artistaExemplo] = await db.select().from(pessoa).where(eq(pessoa.nomeCompleto, 'João Artista Exemplo'));
+if (!artistaExemplo) {
+  await db.insert(pessoa).values({
+    nomeCompleto: 'João Artista Exemplo',
+    nomeArtistico: 'DJ João',
+    funcaoId: funcaoArtistaId,
+    regimeTributario: 'simples_nacional',
+    documento: '12345678000199',
+    percentualAgenciaBp: 2000,
+    tipoPessoa: 'artista',
+    criadoPor: donoId,
+  });
 }
 
 const caixasExistentes = await db.select().from(caixa);

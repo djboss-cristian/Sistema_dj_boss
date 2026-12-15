@@ -112,7 +112,12 @@ export default async function PaginaDobras({ searchParams }: { searchParams: Pro
         </div>
       </form>
 
-      {shows.length === 0 && <p className="painel mb-4 text-texto-suave">Nenhum show confirmado de hoje em diante para partir.</p>}
+      {shows.length === 0 && (
+        <div className="estado-vazio mb-4">
+          <p className="text-lg font-semibold">Nenhum show confirmado de hoje em diante para partir.</p>
+          <p className="mt-1 text-texto-suave">Cadastre um show confirmado na agenda para usar a busca de dobras.</p>
+        </div>
+      )}
       {erro && <p className="painel mb-4 font-semibold text-vermelho">{erro}</p>}
 
       {resultado && (
@@ -128,12 +133,15 @@ export default async function PaginaDobras({ searchParams }: { searchParams: Pro
             <p className="ajuda mb-2">Informe consumo e preço do litro para ver a margem e o marcador de cada casa.</p>
           )}
           {resultado.casas.length === 0 ? (
-            <p className="painel text-texto-suave">Nenhuma casa da carteira com esses critérios dentro de {raio} km.</p>
+        <div className="estado-vazio">
+          <p className="text-lg font-semibold">Nenhuma casa com esses critérios dentro de {raio} km.</p>
+          <p className="mt-1 text-texto-suave">Tente um raio maior, outro show ou baixe o número de meses sem show.</p>
+        </div>
           ) : (
             <ul className="painel divide-y divide-borda overflow-hidden p-0">
               {resultado.casas.map((c) => (
                 <li key={c.id}>
-                  <Link href={`/crm/${c.id}`} className="grid gap-1 px-4 py-3 hover:bg-superficie-2 sm:grid-cols-[1fr_auto] sm:items-center sm:gap-4">
+                  <Link href={`/crm/${c.id}`} className="grid gap-1 px-4 py-3 transition-colors hover:bg-superficie-2 sm:grid-cols-[1fr_auto] sm:items-center sm:gap-4">
                     <span className="min-w-0">
                       <span className="block font-semibold">{c.nome}</span>
                       <span className="block text-sm text-texto-suave">

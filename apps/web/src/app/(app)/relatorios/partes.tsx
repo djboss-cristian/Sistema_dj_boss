@@ -13,7 +13,7 @@ export function EscolhaEscopo({ escopo }: { escopo: Escopo }) {
           name="escopo"
           value={e.valor}
           aria-pressed={escopo === e.valor}
-          className="min-h-10 rounded-lg px-4 text-sm font-semibold text-texto-suave aria-pressed:bg-couro aria-pressed:text-sobre-couro"
+          className="min-h-10 rounded-lg px-4 text-sm font-semibold text-texto-suave aria-pressed:bg-acento aria-pressed:text-sobre-acento"
         >
           {e.longo}
         </button>
@@ -47,7 +47,7 @@ export function Variacao({ atual, antes, rotulo, subirEhBom = true }: { atual: n
 /** Bloco de número: rótulo, valor e as comparações embaixo. */
 export function Bloco({ rotulo, valor, children, destaque = false }: { rotulo: string; valor: React.ReactNode; children?: React.ReactNode; destaque?: boolean }) {
   return (
-    <section className={`painel grid content-start gap-1 ${destaque ? 'border-couro' : ''}`}>
+    <section className={`painel grid content-start gap-1 ${destaque ? 'border-acento/40' : ''}`}>
       <h2 className="text-sm font-semibold text-texto-suave">{rotulo}</h2>
       <p className="text-2xl font-bold sm:text-3xl">{valor}</p>
       {children}
@@ -64,7 +64,7 @@ export function Pilulas({ opcoes, atual }: { opcoes: { valor: string; texto: str
           key={o.valor}
           href={o.href}
           aria-current={o.valor === atual}
-          className="inline-flex min-h-10 items-center rounded-full border border-borda px-4 text-sm font-semibold hover:bg-superficie-2 aria-[current=true]:border-couro aria-[current=true]:bg-couro aria-[current=true]:text-sobre-couro"
+          className="inline-flex min-h-10 items-center rounded-full border border-borda px-4 text-sm font-semibold hover:bg-superficie-2 aria-[current=true]:border-transparent aria-[current=true]:bg-acento-suave aria-[current=true]:text-acento"
         >
           {o.texto}
         </Link>

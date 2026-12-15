@@ -31,10 +31,13 @@
   --vidro-fundo: rgb(255 255 255 / 0.72);
   --vidro-borda: rgb(255 255 255 / 0.6);
   --sombra-suave: 0 1px 2px rgb(21 23 34 / 0.04), 0 1px 1px rgb(21 23 34 / 0.03);
+  --sombra-media: 0 8px 24px -12px rgb(21 23 34 / 0.14), 0 2px 6px rgb(21 23 34 / 0.04);
   --sombra-flutuante: 0 24px 48px -12px rgb(21 23 34 / 0.18), 0 2px 6px rgb(21 23 34 / 0.06);
   --brilho-1: rgb(124 128 255 / 0.18);
   --brilho-2: rgb(196 160 255 / 0.16);
   --curva: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-rapida: 150ms;
+  --dur-media: 220ms;
   color-scheme: light;
 }
 
@@ -59,6 +62,7 @@
   --vidro-fundo: rgb(25 28 36 / 0.7);
   --vidro-borda: rgb(255 255 255 / 0.08);
   --sombra-suave: 0 1px 2px rgb(0 0 0 / 0.3);
+  --sombra-media: 0 10px 28px -12px rgb(0 0 0 / 0.45), 0 2px 6px rgb(0 0 0 / 0.24);
   --sombra-flutuante: 0 24px 48px -12px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.3);
   --brilho-1: rgb(110 114 240 / 0.16);
   --brilho-2: rgb(150 110 230 / 0.12);
@@ -66,15 +70,9 @@
 }
 
 /* Logo: versão preta no tema claro, branca no escuro. */
-.logo-tema-escuro {
-  display: none;
-}
-:root[data-tema="escuro"] .logo-tema-claro {
-  display: none;
-}
-:root[data-tema="escuro"] .logo-tema-escuro {
-  display: block;
-}
+.logo-tema-escuro { display: none; }
+:root[data-tema="escuro"] .logo-tema-claro { display: none; }
+:root[data-tema="escuro"] .logo-tema-escuro { display: block; }
 
 /* Ficha: voos e motorista só aparecem com "Aéreo" escolhido no seletor de transporte. */
 .ficha-transporte:not(:has(select[name="v_tipo"] option[value="aereo"]:checked)) .so-aereo {
@@ -118,6 +116,7 @@
 html {
   background: var(--fundo);
   -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
 }
 
 body {
@@ -127,6 +126,12 @@ body {
   font-size: 1.0625rem;
   line-height: 1.55;
   font-variant-numeric: tabular-nums;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--acento) 22%, transparent);
+  color: var(--texto);
 }
 
 h1, h2, h3 {
@@ -139,14 +144,14 @@ h1, h2, h3 {
 
 a, button, input, select, textarea, summary {
   transition-property: color, background-color, border-color, box-shadow, opacity, transform;
-  transition-duration: 150ms;
+  transition-duration: var(--dur-rapida);
   transition-timing-function: var(--curva);
 }
 
 :focus-visible {
   outline: 3px solid var(--foco);
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 /* Vidro: só navegação e camadas (login, menu, modais, gavetas). Dados ficam sólidos. */
@@ -186,16 +191,16 @@ a, button, input, select, textarea, summary {
 
 @layer components {
   .botao-principal {
-    @apply botao bg-acento text-sobre-acento shadow-suave hover:bg-acento-forte active:scale-[0.98];
+    @apply botao bg-acento text-sobre-acento shadow-suave hover:-translate-y-px hover:bg-acento-forte hover:shadow-[var(--sombra-media)] active:translate-y-0 active:scale-[0.98];
   }
   .botao-secundario {
-    @apply botao border border-borda bg-superficie text-texto hover:bg-superficie-2 active:scale-[0.98];
+    @apply botao border border-borda bg-superficie text-texto shadow-suave hover:-translate-y-px hover:bg-superficie-2 hover:shadow-[var(--sombra-media)] active:translate-y-0 active:scale-[0.98];
   }
   .botao-perigo {
     @apply botao border border-vermelho/40 bg-transparent text-vermelho hover:bg-vermelho/10 active:scale-[0.98];
   }
   .campo {
-    @apply block w-full min-h-12 rounded-xl border border-borda bg-superficie px-3 text-base text-texto placeholder:text-texto-suave/70 focus:border-acento;
+    @apply block w-full min-h-12 rounded-xl border border-borda bg-superficie px-3 text-base text-texto placeholder:text-texto-suave/70 shadow-[inset_0_1px_0_rgb(255_255_255/0.35)] hover:border-texto-suave/35 focus:border-acento focus:shadow-[0_0_0_4px_color-mix(in_srgb,var(--acento)_10%,transparent)];
   }
   .rotulo {
     @apply mb-1 block text-sm font-semibold text-texto;
@@ -206,9 +211,12 @@ a, button, input, select, textarea, summary {
   .painel {
     @apply rounded-card border border-borda bg-superficie p-4 shadow-suave sm:p-5;
   }
+  .painel-interativo {
+    @apply transition-[transform,box-shadow,border-color,background-color] duration-200 ease-[var(--curva)] hover:-translate-y-0.5 hover:border-acento/30 hover:shadow-[var(--sombra-media)];
+  }
   /* Alertas do Painel e das telas: cor de status suave, borda fina, sempre com título em texto. */
   .alerta {
-    @apply rounded-card border p-4 text-left;
+    @apply rounded-card border p-4 text-left transition-[background-color,border-color,box-shadow,transform] duration-200;
   }
   .alerta-amarelo {
     @apply border-amarelo/35 bg-amarelo/10 hover:bg-amarelo/15;
@@ -221,14 +229,14 @@ a, button, input, select, textarea, summary {
   }
   /* Rótulo curto em pílula; .chip-ativo é o selecionado. */
   .chip {
-    @apply inline-flex min-h-9 items-center gap-1.5 rounded-full border border-borda bg-superficie px-3 text-sm font-semibold text-texto-suave hover:bg-superficie-2 hover:text-texto;
+    @apply inline-flex min-h-9 items-center gap-1.5 rounded-full border border-borda bg-superficie px-3 text-sm font-semibold text-texto-suave hover:border-texto-suave/25 hover:bg-superficie-2 hover:text-texto;
   }
   .chip-ativo {
     @apply border-transparent bg-acento-suave text-acento hover:bg-acento-suave hover:text-acento;
   }
   /* Controle segmentado (PJ/PF, Mês/Semana/Dia): itens com aria-current ou aria-pressed ficam ativos. */
   .segmento {
-    @apply inline-flex gap-1 rounded-full border border-borda bg-superficie-2 p-1;
+    @apply inline-flex gap-1 rounded-full border border-borda bg-superficie-2 p-1 shadow-[inset_0_1px_0_rgb(255_255_255/0.35)];
   }
   .segmento > * {
     @apply inline-flex min-h-9 items-center rounded-full px-4 text-sm font-semibold text-texto-suave hover:text-texto;
@@ -236,6 +244,13 @@ a, button, input, select, textarea, summary {
   .segmento > [aria-current="page"],
   .segmento > [aria-pressed="true"] {
     @apply bg-superficie text-texto shadow-suave;
+  }
+
+  .estado-vazio {
+    @apply rounded-card border border-dashed border-borda bg-superficie/60 px-5 py-10 text-center;
+  }
+  .skeleton {
+    @apply animate-pulse rounded-xl bg-superficie-2;
   }
 }
 
@@ -248,18 +263,29 @@ dialog[open] {
   box-shadow: var(--sombra-flutuante);
   -webkit-backdrop-filter: blur(24px) saturate(160%);
   backdrop-filter: blur(24px) saturate(160%);
+  max-height: min(85dvh, 48rem);
+  overflow: auto;
   opacity: 1;
   transform: none;
-  transition: opacity 200ms var(--curva), transform 200ms var(--curva);
+  transition: opacity var(--dur-media) var(--curva), transform var(--dur-media) var(--curva);
   @starting-style {
     opacity: 0;
-    transform: scale(0.98);
+    transform: translateY(6px) scale(0.985);
   }
 }
 dialog::backdrop {
-  background: rgb(16 18 24 / 0.25);
+  background: rgb(16 18 24 / 0.28);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
+}
+
+/* Entrada suave de conteúdo (usar com moderação). */
+.animar-entrada {
+  animation: surgir 260ms var(--curva) both;
+}
+@keyframes surgir {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
 }
 
 /* Comemoração de meta: confete caindo e o selo entrando. */
@@ -291,10 +317,17 @@ dialog::backdrop {
     radial-gradient(90% 70% at 0% 100%, color-mix(in srgb, var(--acento-forte) 70%, transparent), transparent 70%);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .confete {
-    display: none;
+/* Scrollbar discreta (desktop). */
+@media (pointer: fine) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--texto-suave) 35%, transparent) transparent;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .confete { display: none; }
   *, *::before, *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;

@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { calcularMargem, classificarMargem, COMISSAO_PADRAO_BP, comissaoCentavos, comissaoDoShow, ratear, type ClasseMargem } from '@djboss/eventos';
+import { calcularImposto, type RegimeTributario } from '@djboss/financeiro';
 
 export const TRANSPORTES = [
   { valor: 'carro', texto: 'Carro' },
@@ -121,7 +122,10 @@ export function validarEntrada(dados: unknown): EntradaSimulacao {
 }
 
 export interface ContextoSimulacao {
+  /** Alíquota de imposto da agência (bp) — fallback quando o artista não tem regime. */
   aliquotaImpostoBp: number | null;
+  /** Regime tributário do artista. `null` = usa a alíquota da agência (fallback). */
+  regimeTributario?: RegimeTributario | null;
   custoFixoCentavos: number;
   /** Shows do mês (verdes e amarelos) já na agenda, sem contar este. */
   showsNoMes: number;
@@ -192,7 +196,12 @@ export function calcularSimulacao(e: EntradaSimulacao, ctx: ContextoSimulacao): 
   const custosCentavos = linhas.reduce((s, l) => s + l.valorCentavos, 0);
   // Comissão só sobre o cachê artístico (valor total − ajuda de custo), como no show.
   const comissao = comissaoDoShow(e.cacheCentavos, e.ajudaCustoCentavos, e.comissaoBp);
-  const impostoCentavos = ctx.aliquotaImpostoBp == null ? 0 : comissaoCentavos(e.cacheCentavos, ctx.aliquotaImpostoBp);
+  // Imposto por regime do artista (MEI/Simples/Presumido/Real). Sem regime, usa a alíquota da agência.
+  const imp = calcularImposto(ctx.regimeTributario ?? null, {
+    faturamentoCentavos: e.cacheCentavos,
+    aliquotaAgenciaBp: ctx.aliquotaImpostoBp,
+  });
+  const impostoCentavos = imp.impostoCentavos;
   const showsConsiderados = ctx.showsNoMes + 1;
   const rateioCentavos = ratear(ctx.custoFixoCentavos, showsConsiderados);
   const m = calcularMargem({ cacheCentavos: e.cacheCentavos, comissaoCentavos: comissao, custosCentavos, rateioCentavos, impostoCentavos });
