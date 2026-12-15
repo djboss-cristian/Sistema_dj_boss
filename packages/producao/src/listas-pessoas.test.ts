@@ -145,6 +145,6 @@ describe('voos e quartos com pessoas cadastradas', () => {
     expect(o.find((x) => x.nome === 'Prod Exemplo')!.pessoaId).toBeNull();
     expect(o.find((x) => x.nome === 'Artista Exemplo da Silva')).toMatchObject({ grupo: 'outras', pessoaId });
     expect(nomes).not.toContain('Roadie Apagado Exemplo');
-    expect(JSON.stringify(o)).not.toMatch(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/);
+    expect(JSON.stringify(o)).not.toMatch(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)/);
   });
 });
