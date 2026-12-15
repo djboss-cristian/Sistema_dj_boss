@@ -7,10 +7,12 @@ import { obterAcesso } from '@/lib/sessao';
 
 /** Baixa a DRE para investidor em PDF ou planilha. Fica na auditoria. */
 const dataOuNada = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+/** `artista` vazio/desconhecido = agência inteira; nunca deixar um id inválido furar o filtro. */
+const uuidOuNada = (v: string | null) => (v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v : undefined);
 
 function voltarComErro(req: Request, erro: string, campos: URLSearchParams) {
   const url = new URL('/relatorios/dre-investidor', req.url);
-  for (const nome of ['escopo', 'ate']) {
+  for (const nome of ['escopo', 'ate', 'artista']) {
     const v = campos.get(nome);
     if (v) url.searchParams.set(nome, v);
   }
@@ -26,7 +28,12 @@ export async function GET(req: Request) {
   const escopoPedido = campos.get('escopo');
   const escopo = escopoPedido === 'pj' || escopoPedido === 'pf' ? escopoPedido : await escopoAtual();
   try {
-    const arquivo = await baixarDreInvestidor(db(), acesso, { escopo, formato, ate: dataOuNada(campos.get('ate')) });
+    const arquivo = await baixarDreInvestidor(db(), acesso, {
+      escopo,
+      formato,
+      ate: dataOuNada(campos.get('ate')),
+      artistaId: uuidOuNada(campos.get('artista')),
+    });
     return new Response(Buffer.from(arquivo.bytes), {
       headers: {
         'Content-Type': arquivo.tipoMime,

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { listarArtistas } from '@djboss/core';
 import { formatarReais, hojeEmSaoPaulo } from '@djboss/financeiro';
 import { dreInvestidor, LINHAS_DRE_INVESTIDOR, PedidoInvalido, type ColunaDreInvestidor, type LinhaDeExibicao } from '@djboss/relatorios';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
@@ -80,11 +81,15 @@ export default async function PaginaDreInvestidor({ searchParams }: { searchPara
   const escopoPedido = primeiro(sp.escopo);
   const escopo = escopoPedido === 'pj' || escopoPedido === 'pf' ? escopoPedido : await escopoAtual();
   const ate = dataValida(primeiro(sp.ate)) ?? hojeEmSaoPaulo();
+  const artistaPedido = primeiro(sp.artista);
+  const artistas = await listarArtistas(db(), acesso).catch(() => [] as { id: string; nome: string }[]);
+  const artistaValido = artistaPedido && artistas.some((a) => a.id === artistaPedido) ? artistaPedido : '';
+  const artistaId = artistaValido || undefined;
 
   let erro = primeiro(sp.erro);
   let r: Awaited<ReturnType<typeof dreInvestidor>> | null = null;
   try {
-    r = await dreInvestidor(db(), acesso, { escopo, ate });
+    r = await dreInvestidor(db(), acesso, { escopo, ate, artistaId });
   } catch (e) {
     if (e instanceof PedidoInvalido) erro = e.message;
     else {
@@ -109,6 +114,13 @@ export default async function PaginaDreInvestidor({ searchParams }: { searchPara
       <form method="get" action="/relatorios/dre-investidor" className="painel mb-6 grid content-start gap-3 lg:grid-cols-2">
         <Escolha rotulo="Caixa" nome="escopo" defaultValue={escopo} opcoes={CAIXAS} />
         <Campo rotulo="Até" nome="ate" type="date" defaultValue={ate} required ajuda="O mês dessa data é o último dos 12 meses." />
+        <Escolha
+          rotulo="Artista"
+          nome="artista"
+          defaultValue={artistaValido}
+          opcoes={[{ valor: '', texto: 'Todos (agência)' }, ...artistas.map((a) => ({ valor: a.id, texto: a.nome }))]}
+          ajuda="Vazio = agência inteira. Com artista: só shows desse artista."
+        />
         <div className="flex flex-wrap gap-3 lg:col-span-2">
           <button type="submit" className="botao-principal">
             Atualizar
