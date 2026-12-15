@@ -1,10 +1,10 @@
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { vivo, type Db } from '@djboss/db';
-import { configuracao, evento, lancamento } from '@djboss/db/schema';
+import { configuracao, evento, lancamento, pessoa } from '@djboss/db/schema';
 import { exigir, type Acesso } from '@djboss/core';
-import { mesDe, somarMeses } from '@djboss/financeiro';
+import { calcularImposto, mesDe, regimeDoBanco, somarMeses } from '@djboss/financeiro';
 import { gastosDoShowSemAcesso } from './gastos-show';
-import { calcularMargem, classificarMargem, comissaoCentavos, comissaoDoShow, ratear, type ClasseMargem } from './regras';
+import { calcularMargem, classificarMargem, comissaoDoShow, ratear, type ClasseMargem } from './regras';
 
 /** Despesas que formam o custo fixo do mês (inclui o imóvel). */
 const TIPOS_FIXOS = ['fixa_mensal', 'fixa_prazo', 'parcelada', 'balao_anual'] as const;
@@ -44,6 +44,12 @@ async function aliquotaImposto(db: Db): Promise<number | null> {
   return v?.aliquotaBp ?? null;
 }
 
+async function regimeDoArtista(db: Db, artistaId: string | null): Promise<import('@djboss/financeiro').RegimeTributario> {
+  if (!artistaId) return null;
+  const [p] = await db.select({ regime: pessoa.regimeTributario }).from(pessoa).where(and(eq(pessoa.id, artistaId), vivo(pessoa)));
+  return regimeDoBanco(p?.regime ?? null);
+}
+
 export interface ContextoDeMargem {
   custoFixoCentavos: number;
   /** Despesa fixa sem valor no mês: o rateio fica menor do que deveria. */
@@ -51,6 +57,8 @@ export interface ContextoDeMargem {
   /** Shows do mês (verdes e amarelos) já na agenda. */
   showsNoMes: number;
   aliquotaImpostoBp: number | null;
+  /** Regime tributário do artista (quando conhecido). Null = usa alíquota da agência. */
+  regimeTributario?: import('@djboss/financeiro').RegimeTributario | null;
   marcador: { boaBp: number; ressalvaBp: number };
 }
 
@@ -123,8 +131,10 @@ export async function margemDoEvento(db: Db, a: Acesso, eventoId: string): Promi
   const showsNoMes = Number(shows!.n);
   const rateioCentavos = ratear(fixo.totalCentavos, showsNoMes);
   const aliquotaImpostoBp = await aliquotaImposto(db);
-  // Mesmo arredondamento da comissão: percentual sobre o cachê, ao centavo mais próximo.
-  const impostoCentavos = aliquotaImpostoBp == null ? 0 : comissaoCentavos(e.cacheCentavos, aliquotaImpostoBp);
+  const regimeTributario = await regimeDoArtista(db, e.artistaId ?? null);
+  // Imposto por regime do artista; sem regime, cai na alíquota da agência (fallback).
+  const imp = calcularImposto(regimeTributario, { faturamentoCentavos: e.cacheCentavos, aliquotaAgenciaBp: aliquotaImpostoBp });
+  const impostoCentavos = imp.impostoCentavos;
   const m = calcularMargem({ cacheCentavos: e.cacheCentavos, comissaoCentavos: comissao, custosCentavos, rateioCentavos, impostoCentavos });
 
   return {
