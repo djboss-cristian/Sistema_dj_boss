@@ -34,3 +34,4 @@ export * from './pendencias';
 export * from './pagamento-funcionario';
 export * from './imposto';
 export * from './repasse-artista';
+export * from './acesso';

@@ -1,5 +1,8 @@
 import 'server-only';
 import { AcessoNegado } from '@djboss/core';
+import { obterAcesso } from '@/lib/sessao';
+import { exigirFinanceiro } from '@djboss/financeiro';
+import { escopoAtual } from '@/lib/escopo';
 
 /** Resultado padrão das ações de formulário, mostrado na tela. */
 export type Resultado = { erro?: string; ok?: string };
@@ -19,6 +22,16 @@ export async function rodar(fn: () => Promise<string | void>): Promise<Resultado
     console.error(e);
     return { erro: 'Não foi possível salvar. Tente de novo; se continuar, avise o administrador.' };
   }
+}
+
+/** Rodar com guarda de escopo financeiro para vendedor (PF apenas). */
+export async function rodarFinanceiro(
+  nivel: 'ver' | 'editar',
+  fn: () => Promise<string | void>
+): Promise<Resultado> {
+  const acesso = await obterAcesso();
+  exigirFinanceiro(acesso, nivel, await escopoAtual());
+  return rodar(fn);
 }
 
 export const texto = (f: FormData, campo: string) => String(f.get(campo) ?? '').trim();
