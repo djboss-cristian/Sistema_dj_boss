@@ -134,7 +134,7 @@ export function QuadroFunil({ colunas, podeEditar }: { colunas: ColunaQuadro[]; 
                       setArrastando(null);
                       setSobre(null);
                     }}
-                    className={`rounded-2xl border border-borda bg-superficie p-3 shadow-suave transition-[transform,box-shadow,opacity] duration-150 hover:-translate-y-0.5 hover:shadow-flutuante ${
+                    className={`rounded-2xl border border-borda bg-superficie p-3 shadow-suave transition-[transform,box-shadow,opacity] duration-150 hover:-translate-y-0.5 hover:shadow-[var(--sombra-media)] ${
                       podeEditar ? 'cursor-grab active:cursor-grabbing' : ''
                     } ${arrastando === n.id ? 'rotate-1 opacity-60 shadow-flutuante' : ''}`}
                   >

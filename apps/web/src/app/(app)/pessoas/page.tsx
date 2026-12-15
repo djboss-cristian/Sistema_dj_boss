@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ehAdministrador, listarGrupos, listarPessoas, tem } from '@djboss/core';
+import { ehAdministrador, listarGrupos, listarPessoas, tem, type Acesso } from '@djboss/core';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { db } from '@/lib/db';
 import { exigirModulo } from '@/lib/sessao';

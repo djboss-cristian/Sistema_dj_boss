@@ -228,9 +228,9 @@ export default async function PaginaExplorarGastos({ searchParams }: { searchPar
           </section>
 
           {resultado.itens.length === 0 ? (
-            <div className="painel py-10 text-center">
+            <div className="estado-vazio">
               <p className="text-lg font-semibold">Nenhum gasto com esses filtros.</p>
-              <p className="mt-1 text-texto-suave">Mude o período ou tire algum filtro.</p>
+              <p className="mt-1 text-texto-suave">Mude o período ou tire algum filtro para ver os resultados.</p>
             </div>
           ) : (
             <>

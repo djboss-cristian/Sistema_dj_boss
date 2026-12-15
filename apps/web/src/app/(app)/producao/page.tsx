@@ -26,7 +26,7 @@ function Cartao({ c }: { c: CartaoDoQuadro }) {
     <li>
       <Link
         href={`/producao/${c.eventoId}`}
-        className={`painel block border-l-4 ${borda} hover:-translate-y-0.5 hover:shadow-flutuante`}
+        className={`painel block border-l-4 ${borda} hover:-translate-y-0.5 hover:shadow-[var(--sombra-media)]`}
       >
         <p className="text-sm text-texto-suave">
           {dataBR(c.data)} · {c.cidade}

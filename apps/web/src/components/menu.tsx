@@ -95,7 +95,7 @@ export function Menu({ itens, cupom = false }: { itens: ItemMenu[]; cupom?: bool
   return (
     <nav aria-label="Menu principal">
       {/* Mobile: experiência horizontal simples (sem agrupamento visual). */}
-      <ul className="flex gap-1 overflow-x-auto px-3 py-2 lg:hidden">
+      <ul className="flex gap-1 overflow-x-auto px-3 py-2 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {cupom && (
           <li className="shrink-0">
             <ItemLink href={CUPOM.href} texto={CUPOM.texto} icone={CUPOM.icone} ativo={ativo(CUPOM.href)} />
@@ -104,8 +104,8 @@ export function Menu({ itens, cupom = false }: { itens: ItemMenu[]; cupom?: bool
         {[...operacao, ...sistema].map(renderItem)}
       </ul>
       <div className="hidden lg:block">
-        <p className="px-2 text-[0.7rem] font-semibold uppercase tracking-wide text-texto-suave/70">{TITULOS_GRUPO.operacao}</p>
-        <ul className="mt-1 flex flex-col gap-0.5">
+        <p className="px-3 text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-texto-suave/70">{TITULOS_GRUPO.operacao}</p>
+        <ul className="mt-2 flex flex-col gap-1">
           {cupom && (
             <li>
               <ItemLink href={CUPOM.href} texto={CUPOM.texto} icone={CUPOM.icone} ativo={ativo(CUPOM.href)} />
@@ -115,8 +115,9 @@ export function Menu({ itens, cupom = false }: { itens: ItemMenu[]; cupom?: bool
         </ul>
         {sistema.length > 0 && (
           <>
-            <p className="mt-4 px-2 text-[0.7rem] font-semibold uppercase tracking-wide text-texto-suave/70">{TITULOS_GRUPO.sistema}</p>
-            <ul className="mt-1 flex flex-col gap-0.5">{sistema.map(renderItem)}</ul>
+            <div className="mx-3 my-4 border-t border-borda/70" aria-hidden />
+            <p className="px-3 text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-texto-suave/70">{TITULOS_GRUPO.sistema}</p>
+            <ul className="mt-2 flex flex-col gap-1">{sistema.map(renderItem)}</ul>
           </>
         )}
       </div>

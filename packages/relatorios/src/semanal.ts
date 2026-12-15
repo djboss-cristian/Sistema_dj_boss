@@ -26,7 +26,7 @@ import {
   podeVerAgenda,
   quartasDeRepasse,
 } from '@djboss/eventos';
-import { formatarReais, hojeEmSaoPaulo, resumoDoPainel, somarDias, type Escopo } from '@djboss/financeiro';
+import { formatarReais, hojeEmSaoPaulo, listarLancamentos, resumoDoPainel, somarDias, type Escopo } from '@djboss/financeiro';
 import { caber, seguro } from './arquivos';
 import { exigirRelatorioFinanceiro, relatorioDoPeriodo } from './financeiro';
 import { PedidoInvalido, type ArquivoGerado } from './gerador';
@@ -52,6 +52,12 @@ export interface RelatorioSemanal {
     shows: { nome: string; data: string; cidade: string }[];
     contasAPagarCentavos: number;
     quarta: { data: string; esperadoCentavos: number } | null;
+  };
+  /** O que vai entrar nos próximos 30 dias a partir do fim da semana. Opcional para compatibilidade. */
+  aEntrar?: {
+    quartas: { data: string; esperadoCentavos: number }[];
+    outras: { descricao: string; vencimento: string; valorCentavos: number }[];
+    totalCentavos: number;
   };
 }
 
@@ -130,6 +136,29 @@ export async function relatorioSemanal(db: Db, a: Acesso, d: { referencia: strin
   const contas = await resumoDoPainel(db, a, proxima.de, d.escopo, 6);
   const q = (await quartasDeRepasse(db, a)).find((x) => x.quarta >= proxima.de && x.quarta <= proxima.ate);
 
+  const rWeekAte = somarDias(segunda, 6);
+
+  // O que vai entrar nos próximos 30 dias a partir do dia seguinte ao fim da semana.
+  const seguinte = somarDias(rWeekAte, 1);
+  const dentroDeTrinta = somarDias(seguinte, 29);
+  const quartasTodas = await quartasDeRepasse(db, a);
+  const quartas = quartasTodas.filter((x) => x.quarta >= seguinte && x.quarta <= dentroDeTrinta);
+  // "Outras": receitas previstas que não são de show (sem evento ligado), para não duplicar as quartas.
+  const outrasTodas = await listarLancamentos(db, a, {
+    tipo: 'receita',
+    status: 'previsto',
+    escopo: d.escopo,
+    de: seguinte,
+    ate: dentroDeTrinta,
+    hoje: hojeEmSaoPaulo(),
+  });
+  const outras = outrasTodas
+    .filter((l) => l.eventoId == null)
+    .slice(0, 5)
+    .map((l) => ({ descricao: l.descricao, vencimento: l.vencimento, valorCentavos: l.valorCentavos ?? 0 }));
+  const totalQuartas = soma(quartas, (x) => x.esperadoCentavos);
+  const totalOutras = soma(outras, (o) => o.valorCentavos);
+
   return {
     semana,
     numeros,
@@ -141,6 +170,11 @@ export async function relatorioSemanal(db: Db, a: Acesso, d: { referencia: strin
       shows: proximos.map((e) => ({ nome: e.nome, data: e.data, cidade: e.uf ? `${e.cidade} (${e.uf})` : e.cidade })),
       contasAPagarCentavos: soma(contas.pagarProximas, (i) => i.valorCentavos),
       quarta: q ? { data: q.quarta, esperadoCentavos: q.esperadoCentavos } : null,
+    },
+    aEntrar: {
+      quartas: quartas.map((x) => ({ data: x.quarta, esperadoCentavos: x.esperadoCentavos })),
+      outras,
+      totalCentavos: totalQuartas + totalOutras,
     },
   };
 }

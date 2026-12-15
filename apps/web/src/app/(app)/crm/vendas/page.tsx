@@ -132,7 +132,7 @@ export default async function PaginaMinhasVendas({ searchParams }: { searchParam
                 href={`/crm/vendas?periodo=${p.valor}`}
                 aria-current={p.valor === periodo ? 'page' : undefined}
                 className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${
-                  p.valor === periodo ? 'border-couro bg-couro text-sobre-couro' : 'border-borda hover:bg-superficie-2'
+                  p.valor === periodo ? 'border-transparent bg-acento-suave text-acento' : 'border-borda hover:bg-superficie-2'
                 }`}
               >
                 {p.texto}

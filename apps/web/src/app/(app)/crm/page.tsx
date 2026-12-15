@@ -217,8 +217,9 @@ export default async function PaginaCrm({ searchParams }: { searchParams: Promis
       </p>
 
       {lista.length === 0 ? (
-        <div className="painel py-10 text-center">
+        <div className="estado-vazio">
           <p className="text-lg font-semibold">{filtrando ? 'Nenhum cliente com esses filtros.' : 'Nenhum cliente ainda.'}</p>
+          <p className="mt-1 text-texto-suave">{filtrando ? 'Tente outro termo ou limpe os filtros.' : 'Cadastre o primeiro cliente para começar sua carteira.'}</p>
           {filtrando && (
             <Link href="/crm" className="botao-secundario mt-4">
               Limpar filtros
@@ -239,7 +240,7 @@ export default async function PaginaCrm({ searchParams }: { searchParams: Promis
         <ul className="painel divide-y divide-borda overflow-hidden p-0">
           {lista.map((c) => (
             <li key={c.id}>
-              <Link href={`/crm/${c.id}`} className="grid gap-2 px-4 py-3 hover:bg-superficie-2 sm:grid-cols-[1fr_12rem] sm:items-center sm:gap-4">
+              <Link href={`/crm/${c.id}`} className="grid gap-2 px-4 py-3 transition-colors hover:bg-superficie-2 sm:grid-cols-[1fr_12rem] sm:items-center sm:gap-4">
                 <span className="min-w-0">
                   <span className="block font-semibold">
                     {c.nome}

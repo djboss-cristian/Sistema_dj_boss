@@ -81,8 +81,8 @@ export function SubNavFinanceiroAgrupado({
   const ehMobile = typeof window !== 'undefined' && window.innerWidth < 1024;
 
   return (
-    <nav aria-label="Seções do financeiro agrupadas" className="vidro-barra z-[5] -mx-4 mb-6 border-y border-borda py-2 sm:mx-0 sm:rounded-full sm:border lg:sticky lg:top-3">
-      <ul className="relative flex flex-col gap-1.5 overflow-x-auto px-4 sm:px-1 lg:flex-row lg:flex-wrap lg:gap-1 lg:items-center">
+    <nav aria-label="Seções do financeiro agrupadas" className="vidro-barra z-[5] -mx-4 mb-6 border-y border-borda py-2 sm:mx-0 sm:rounded-2xl sm:border lg:sticky lg:top-3">
+      <ul className="relative flex flex-col gap-1.5 overflow-x-auto px-4 sm:px-2 lg:flex-row lg:flex-wrap lg:items-center lg:gap-1">
         {grupos.map((grupo) => {
           const temAtivo = grupo.abas.some((a) => ativo(a.href));
           const expandido = ehMobile ? expandidos.has(grupo.id) : true;

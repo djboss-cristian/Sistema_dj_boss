@@ -75,12 +75,12 @@ export default async function PaginaSaude() {
       <h2 className="mb-3 text-xl font-bold">Recomendações</h2>
       <ul className="grid gap-3">
         {s.recomendacoes.map((r) => (
-          <li key={r.chave} className={`painel border-l-4 ${ESTILO[r.nivel].borda}`}>
+          <li key={r.chave} className={`painel border-l-4 ${ESTILO[r.nivel].borda} transition-colors hover:bg-superficie-2/30`}>
             <p className={`text-sm font-semibold ${ESTILO[r.nivel].texto}`}>{ESTILO[r.nivel].selo}</p>
             <p className="font-semibold">{r.titulo}</p>
             <p className="mt-1 text-texto-suave">{r.texto}</p>
             {r.href && (
-              <Link href={r.href} className="mt-2 inline-block text-sm font-semibold underline">
+              <Link href={r.href} className="mt-2 inline-flex min-h-10 items-center text-sm font-semibold text-acento underline underline-offset-2">
                 Resolver
               </Link>
             )}

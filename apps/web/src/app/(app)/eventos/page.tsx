@@ -279,7 +279,10 @@ function Mes({
       {/* Celular: lista dos dias com show. */}
       <div className="grid gap-3 sm:hidden">
         {doMes.length === 0 ? (
-          <p className="painel text-texto-suave">Nenhum show neste mês.</p>
+          <div className="estado-vazio">
+            <p className="text-lg font-semibold">Nenhum show neste mês.</p>
+            <p className="mt-1 text-texto-suave">Troque o mês ou crie um novo show.</p>
+          </div>
         ) : (
           doMes.map((d) => <Dia key={d} dia={d} shows={porDia.get(d)!} hoje={hoje} />)
         )}
@@ -330,7 +333,7 @@ function Dia({ dia, shows, hoje, href, compacto = false }: { dia: string; shows:
         )}
       </h3>
       {shows.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-borda px-3 py-3 text-sm text-texto-suave">Sem show.</p>
+        <p className="rounded-2xl border border-dashed border-borda bg-superficie/40 px-3 py-4 text-center text-sm text-texto-suave">Sem show.</p>
       ) : (
         <ul className="grid gap-2">
           {shows.map((e) => (

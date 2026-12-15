@@ -1,19 +1,15 @@
-/** Skeleton de carregamento para Produção (kanban). */
-function Skeleton({ className = '' }: { className?: string }) {
-  return <div className={`animate-pulse bg-borda/50 rounded ${className}`} aria-hidden="true" />;
-}
-
-export default function ProducaoLoading() {
+export default function LoadingProducao() {
   return (
-    <div className="space-y-6" role="status" aria-live="polite" aria-label="Carregando produção">
-      <div className="grid gap-4 sm:grid-cols-3" aria-hidden="true">
-        {[0, 1, 2].map((c) => (
-          <section key={c} className="painel space-y-3">
-            <Skeleton className="h-6 w-32" />
-            <Skeleton className="h-20 w-full" />
-            <Skeleton className="h-20 w-full" />
-            <Skeleton className="h-20 w-full" />
-          </section>
+    <div className="space-y-4">
+      <div className="skeleton h-12 w-56 rounded-full" />
+      <div className="flex flex-wrap gap-2">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="skeleton h-10 w-24 rounded-full" />
+        ))}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="skeleton h-48 w-full rounded-card" />
         ))}
       </div>
     </div>

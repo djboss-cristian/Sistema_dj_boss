@@ -25,7 +25,7 @@ export default async function PaginaEtiquetas() {
       <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
         <div className="grid content-start gap-4">
           {grupos.map((g) => (
-            <section key={g.grupo} className="painel" aria-label={g.titulo}>
+            <section key={g.grupo} className="painel painel-interativo" aria-label={g.titulo}>
               <h2 className="text-lg font-bold">{g.titulo}</h2>
               {g.etiquetas.length ? (
                 <p className="mt-2 flex flex-wrap gap-1">
