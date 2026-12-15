@@ -141,9 +141,10 @@ export async function lancarSalarioDoMes(
       chaveConfiguracao: null,
     });
   } else {
-    modeloId = modelo[0].id;
-    valorModelo = modelo[0].valorCentavos;
-    diaModelo = modelo[0].diaVencimento;
+    const m = modelo[0]!;
+    modeloId = m.id;
+    valorModelo = m.valorCentavos;
+    diaModelo = m.diaVencimento;
     jaExistia = true;
   }
 

@@ -48,8 +48,10 @@ for (const [usuarioId, modulo, nivel] of padrao) {
 
 // Função "Artista" (se não existir)
 const [funcaoArtista] = await db.select().from(funcao).where(eq(funcao.nome, 'Artista'));
+let funcaoArtistaId = funcaoArtista?.id;
 if (!funcaoArtista) {
-  await db.insert(funcao).values({ nome: 'Artista', criadoPor: donoId });
+  const [criada] = await db.insert(funcao).values({ nome: 'Artista' }).returning({ id: funcao.id });
+  funcaoArtistaId = criada?.id;
 }
 
 // Artista fictício (se não existir)
@@ -58,7 +60,7 @@ if (!artistaExemplo) {
   await db.insert(pessoa).values({
     nomeCompleto: 'João Artista Exemplo',
     nomeArtistico: 'DJ João',
-    funcaoId: funcaoArtista?.id,
+    funcaoId: funcaoArtistaId,
     regimeTributario: 'simples_nacional',
     documento: '12345678000199',
     percentualAgenciaBp: 2000,

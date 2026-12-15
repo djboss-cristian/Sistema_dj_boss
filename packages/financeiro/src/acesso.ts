@@ -8,7 +8,7 @@
  * A página/layout já faz a guarda visual; aqui blindamos o serviço/ação.
  */
 
-import { Acesso, AcessoNegado, tem, type Nivel } from '@djboss/core';
+import { AcessoNegado, tem, type Acesso, type Nivel } from '@djboss/core';
 import type { Escopo } from './escopo';
 
 /**

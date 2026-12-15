@@ -168,6 +168,7 @@ export async function listarRepassesArtista(
     .where(eq(categoria.nome, CATEGORIA_REPASSE_NOME));
   if (!categoriaId.length) return [];
 
+  const catId = categoriaId[0]!.id;
   const r = await db
     .select({
       id: lancamento.id,
@@ -188,7 +189,7 @@ export async function listarRepassesArtista(
     .leftJoin(pessoa, eq(pessoa.id, lancamento.pagoPorPessoaId))
     .where(
       and(
-        eq(lancamento.categoriaId, categoriaId[0].id),
+        eq(lancamento.categoriaId, catId),
         vivo(lancamento),
         artistaId ? eq(lancamento.pagoPorPessoaId, artistaId) : sql`true`,
       ),
