@@ -87,10 +87,11 @@ const dataValida = (v: unknown): v is string => {
 type LinhaMes = { linha: LinhaDreInvestidor; mes: string; total: number };
 
 /** Uma consulta só, por mês e por linha, com os mesmos filtros do `dre` (competência, sem cancelado, apagado ou sem valor). */
-async function totaisPorMes(db: Db, escopo: Escopo, de: string, ate: string): Promise<LinhaMes[]> {
+async function totaisPorMes(db: Db, escopo: Escopo, de: string, ate: string, artistaId?: string | null): Promise<LinhaMes[]> {
   const cfg = (await lerConfiguracao(db, 'dre_categorias_financeiras')) as { nome?: string }[] | null;
   const nomes = (cfg ?? []).map((x) => (x.nome ?? '').trim().toLowerCase()).filter(Boolean);
   const financeiras = nomes.length ? sql`lower(c.nome) in (${sql.join(nomes.map((n) => sql`${n}`), sql`, `)})` : sql`false`;
+  const filtroArtista = artistaId ? sql` and l.evento_id in (select id from evento where artista_id = ${artistaId})` : sql``;
   const r = await linhas<{ linha: LinhaDreInvestidor; mes: string; total: string | number }>(
     db,
     sql`select
@@ -102,7 +103,7 @@ async function totaisPorMes(db: Db, escopo: Escopo, de: string, ate: string): Pr
           l.competencia::text as mes, sum(l.valor_centavos) as total
         from lancamento l join categoria c on c.id = l.categoria_id
         where l.tipo in ('receita', 'despesa') and l.status <> 'cancelado' and l.apagado_em is null and l.valor_centavos is not null
-          and l.competencia >= ${de} and l.competencia <= ${ate} ${doEscopo(escopo, sql`l.caixa_id`)}
+          and l.competencia >= ${de} and l.competencia <= ${ate} ${doEscopo(escopo, sql`l.caixa_id`)} ${filtroArtista}
         group by 1, l.competencia`,
   );
   return r.map((x) => ({ linha: x.linha, mes: x.mes, total: Number(x.total) }));
@@ -111,7 +112,7 @@ async function totaisPorMes(db: Db, escopo: Escopo, de: string, ate: string): Pr
 const coluna = (rotulo: string, dados: LinhaMes[], de: string, ate: string) =>
   montarDreInvestidor(rotulo, dados.filter((x) => x.mes >= de && x.mes <= ate));
 
-export async function dreInvestidor(db: Db, a: Acesso, d: { escopo: Escopo; ate?: string }): Promise<ResultadoDreInvestidor> {
+export async function dreInvestidor(db: Db, a: Acesso, d: { escopo: Escopo; ate?: string; artistaId?: string | null }): Promise<ResultadoDreInvestidor> {
   if (!podeVerRelatorioFinanceiro(a)) throw new AcessoNegado();
   if (d.escopo !== 'pj' && d.escopo !== 'pf') throw new PedidoInvalido('Caixa inválido.');
   const ate = d.ate ?? hojeEmSaoPaulo();
@@ -120,7 +121,7 @@ export async function dreInvestidor(db: Db, a: Acesso, d: { escopo: Escopo; ate?
   const ano = Number(ate.slice(0, 4));
   const ateAnoPassado = somarMeses(ultimoMes, -12);
   // Janeiro do ano passado é anterior ao primeiro dos 12 meses: uma consulta cobre tudo.
-  const dados = await totaisPorMes(db, d.escopo, `${ano - 1}-01-01`, ultimoMes);
+  const dados = await totaisPorMes(db, d.escopo, `${ano - 1}-01-01`, ultimoMes, d.artistaId);
   const meses = Array.from({ length: 12 }, (_, i) => {
     const m = somarMeses(ultimoMes, i - 11);
     return coluna(rotuloDoMes(m), dados, m, m);
@@ -282,10 +283,10 @@ export type FormatoDreInvestidor = (typeof FORMATOS_DRE_INVESTIDOR)[number];
 export async function baixarDreInvestidor(
   db: Db,
   a: Acesso,
-  p: { escopo: Escopo; ate?: string; formato: FormatoDreInvestidor },
+  p: { escopo: Escopo; ate?: string; formato: FormatoDreInvestidor; artistaId?: string | null },
 ): Promise<ArquivoGerado> {
   if (!(FORMATOS_DRE_INVESTIDOR as readonly string[]).includes(p.formato)) throw new PedidoInvalido('Escolha o formato.');
-  const r = await dreInvestidor(db, a, p);
+  const r = await dreInvestidor(db, a, { escopo: p.escopo, ate: p.ate, artistaId: p.artistaId });
   const hoje = hojeEmSaoPaulo();
   const bytes = p.formato === 'pdf' ? await pdfDreInvestidor(r, hoje) : await planilhaDreInvestidor(r);
   const nome = `dre-investidor-${r.escopo}-${r.ate}.${p.formato}`;

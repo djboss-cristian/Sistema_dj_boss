@@ -32,3 +32,5 @@ export * from './adiantamentos';
 export * from './lote';
 export * from './pendencias';
 export * from './pagamento-funcionario';
+export * from './imposto';
+export * from './repasse-artista';

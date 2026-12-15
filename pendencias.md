@@ -99,7 +99,7 @@
    - shows importados como histórico (sem financeiro) ficam fora.
    (03/12/2026)
 
-35\. **Atualizada em 10/12/2026 (pivot multi-artista):** vendedor continua bloqueado do Financeiro PJ da agência, MAS ganha acesso ao escopo `pessoal_pf` (caixa PF, lançamentos PF, categorias PF) para controlar vendas/gastos/lucro pessoal. Permissões por escopo, não por módulo inteiro. Ver item 45 e Fase 4 do plano.
+35\. **Atualizada em 10/12/2026 (pivot multi-artista):** vendedor continua bloqueado do Financeiro PJ da agência e dos Relatórios financeiros, MAS ganha acesso ao escopo `pessoal_pf` (caixa PF, lançamentos PF, categorias PF) para controlar vendas/gastos/lucro pessoal. Regra no código: vendedor bloqueado só em `relatorios_financeiros`; `financeiro` vale pela permissão concedida (PF); PJ barrado por escopo no serviço. Ver item 45 e Fase 4 do plano.
 
 36\. Painel de dívidas, regras por padrão até o dono decidir:
    - dívida = despesa recorrente parcelada, fixa com prazo ou balão anual; fixa mensal comum não entra;

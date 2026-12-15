@@ -316,6 +316,13 @@
       "when": 1796349000000,
       "tag": "0044_multi_artista",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797000000045,
+      "tag": "0045_vendedor_financeiro_pf",
+      "breakpoints": true
     }
   ]
 }

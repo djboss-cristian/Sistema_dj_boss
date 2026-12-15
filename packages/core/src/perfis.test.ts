@@ -185,14 +185,13 @@ describe('perfis de acesso', () => {
 });
 
 describe('vendedor nunca tem Financeiro nem Relatórios financeiros', () => {
-  it('perfil com base vendedor e financeiro "ver": erro na regra', async () => {
-    await expect(
-      criarPerfil(db, dono, {
-        nome: 'Vendedor sênior',
-        base: 'vendedor',
-        niveis: { crm: 'editar', financeiro: 'ver' },
-      }),
-    ).rejects.toThrow(AcessoNegado);
+  it('perfil com base vendedor e financeiro "ver" (PF): permitido; relatorios_financeiros: erro na regra', async () => {
+    const ok = await criarPerfil(db, dono, {
+      nome: 'Vendedor sênior',
+      base: 'vendedor',
+      niveis: { crm: 'editar', financeiro: 'ver' },
+    });
+    expect(ok).toBeTruthy();
     await expect(
       criarPerfil(db, dono, {
         nome: 'Vendedor sênior',
@@ -215,38 +214,44 @@ describe('vendedor nunca tem Financeiro nem Relatórios financeiros', () => {
     ).rejects.toThrow(AcessoNegado);
   });
 
-  it('ajuste e definição de permissão recusam Relatórios financeiros para o vendedor', async () => {
+  it('ajuste e definição de permissão recusam Relatórios financeiros para o vendedor (financeiro PF permitido)', async () => {
     const id = await novo('vendedor', 'vend-relfin@exemplo.test');
     await expect(ajustarPermissao(db, dono, id, 'relatorios_financeiros', 'ver')).rejects.toThrow(AcessoNegado);
     await expect(definirPermissao(db, dono, id, 'relatorios_financeiros', 'ver')).rejects.toThrow(AcessoNegado);
-    await expect(ajustarPermissao(db, dono, id, 'financeiro', 'ver')).rejects.toThrow(AcessoNegado);
+    await ajustarPermissao(db, dono, id, 'financeiro', 'ver');
+    const depois = await carregarAcesso(db, id);
+    expect(depois.niveis.financeiro).toBe('ver');
+    expect(depois.niveis.relatorios_financeiros).toBe('nenhum');
   });
 
-  it('inserção direta em permissao_modulo: erro do gatilho', async () => {
+  it('inserção direta em permissao_modulo: gatilho recusa só Relatórios financeiros', async () => {
     const id = await novo('vendedor', 'vend-gatilho@exemplo.test');
     const erro = await mensagemDeErro(
       db.execute(sql`insert into permissao_modulo (usuario_id, modulo, nivel) values (${id}, 'relatorios_financeiros', 'ver')`),
     );
-    expect(erro).toContain('Vendedor não pode ter acesso ao Financeiro');
-    const erroFin = await mensagemDeErro(
-      db.execute(sql`insert into permissao_modulo (usuario_id, modulo, nivel) values (${id}, 'financeiro', 'ver')`),
-    );
-    expect(erroFin).toContain('Vendedor não pode ter acesso ao Financeiro');
+    expect(erro).toContain('Relatórios financeiros');
+    // Financeiro (PF) é permitido direto no banco (migration 0045).
+    await db.execute(sql`insert into permissao_modulo (usuario_id, modulo, nivel) values (${id}, 'financeiro', 'ver')`);
+    const depois = await carregarAcesso(db, id);
+    expect(depois.niveis.financeiro).toBe('ver');
   });
 
-  it('o banco recusa perfil de vendedor com Financeiro gravado direto', async () => {
+  it('o banco recusa perfil de vendedor com Relatórios financeiros gravado direto', async () => {
     const erro = await mensagemDeErro(
       db.execute(
         sql`insert into perfil_acesso (nome, base, niveis) values ('Burla', 'vendedor', ${JSON.stringify({ relatorios_financeiros: 'ver' })}::jsonb)`,
       ),
     );
-    expect(erro).toContain('perfil_acesso_vendedor_sem_financeiro');
+    expect(erro).toContain('perfil_acesso_vendedor_sem_financeiro_pj');
   });
 
-  it('o banco recusa tornar vendedor quem tem Relatórios financeiros', async () => {
+  it('ao virar vendedor, o banco mantém Financeiro e revoga só Relatórios financeiros', async () => {
     const id = await novo('financeiro', 'fin-vira-vend@exemplo.test');
-    const erro = await mensagemDeErro(db.update(usuario).set({ papel: 'vendedor' }).where(eq(usuario.id, id)));
-    expect(erro).toContain('Tire o acesso ao Financeiro');
+    // financeiro tem financeiro+relatorios_financeiros; virar vendedor deve só apagar relatorios_financeiros.
+    await db.update(usuario).set({ papel: 'vendedor' }).where(eq(usuario.id, id));
+    const depois = await carregarAcesso(db, id);
+    expect(depois.niveis.financeiro).toBe('editar');
+    expect(depois.niveis.relatorios_financeiros).toBe('nenhum');
   });
 });
 

@@ -114,8 +114,8 @@ export const perfilAcesso = pgTable(
   (t) => [
     check('perfil_acesso_base', sql`${t.base} <> 'dono'`),
     check(
-      'perfil_acesso_vendedor_sem_financeiro',
-      sql`${t.base} <> 'vendedor' OR (coalesce(${t.niveis} ->> 'financeiro', 'nenhum') = 'nenhum' AND coalesce(${t.niveis} ->> 'relatorios_financeiros', 'nenhum') = 'nenhum')`,
+      'perfil_acesso_vendedor_sem_financeiro_pj',
+      sql`${t.base} <> 'vendedor' OR coalesce(${t.niveis} ->> 'relatorios_financeiros', 'nenhum') = 'nenhum'`,
     ),
   ],
 );
