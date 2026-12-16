@@ -8,10 +8,12 @@ import {
   decidirAparelho,
   ehAdministrador,
   podeVerRelatorioFinanceiro,
+  registrarNegacaoSegura,
   tem,
   vincularContaDeLogin,
   type Acesso,
   type Modulo,
+  type MotivoNegacao,
 } from '@djboss/core';
 import { bancoConfigurado, supabaseConfigurado } from './env';
 import { db } from './db';
@@ -50,30 +52,43 @@ export const obterAcesso = cache(async (): Promise<Acesso> => {
   return acesso;
 });
 
+/** Registra a negação na auditoria (sem vazar detalhe ao cliente) e mantém o 404. */
+async function registrarENotFound(
+  acesso: Acesso,
+  motivo: MotivoNegacao,
+  recurso: string,
+  nivel?: string,
+): Promise<never> {
+  await registrarNegacaoSegura(db(), { usuarioId: acesso.usuarioId, motivo, recurso, nivel: nivel ?? null });
+  return notFound();
+}
+
 /** Para páginas de módulo: sem permissão, a página simplesmente não existe (404). */
 export async function exigirModulo(modulo: Modulo, nivel: 'ver' | 'editar' = 'ver'): Promise<Acesso> {
   const acesso = await obterAcesso();
-  if (!tem(acesso, modulo, nivel)) notFound();
+  if (!tem(acesso, modulo, nivel)) await registrarENotFound(acesso, 'sem_modulo', modulo, nivel);
   return acesso;
 }
 
 /** Relatórios financeiros (DRE, contador, mês a mês, previsão, dívidas, consórcio): Relatórios financeiros + Financeiro. */
 export async function exigirRelatorioFinanceiro(): Promise<Acesso> {
   const acesso = await obterAcesso();
-  if (!podeVerRelatorioFinanceiro(acesso)) notFound();
+  if (!podeVerRelatorioFinanceiro(acesso)) await registrarENotFound(acesso, 'sem_relatorio_financeiro', 'relatorios_financeiros', 'ver');
   return acesso;
 }
 
 /** Área de Relatórios: basta ter Relatórios comerciais ou poder ver os financeiros. */
 export async function exigirAlgumRelatorio(): Promise<Acesso> {
   const acesso = await obterAcesso();
-  if (!tem(acesso, 'relatorios', 'ver') && !podeVerRelatorioFinanceiro(acesso)) notFound();
+  if (!tem(acesso, 'relatorios', 'ver') && !podeVerRelatorioFinanceiro(acesso)) {
+    await registrarENotFound(acesso, 'sem_relatorio_financeiro', 'relatorios', 'ver');
+  }
   return acesso;
 }
 
 export async function exigirAdministradorOu404(): Promise<Acesso> {
   const acesso = await obterAcesso();
-  if (!ehAdministrador(acesso)) notFound();
+  if (!ehAdministrador(acesso)) await registrarENotFound(acesso, 'sem_admin', 'usuarios');
   return acesso;
 }
 

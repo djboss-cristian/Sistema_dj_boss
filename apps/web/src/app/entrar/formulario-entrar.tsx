@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Campo } from '@/components/formulario';
 import { Turnstile, executarTurnstile } from '@/components/turnstile';
 import { supabaseNavegador } from '@/lib/supabase/navegador';
+import { verificarTurnstileAntesDoLogin } from './acoes';
 
 const CHAVE_LEMBRAR = 'djb_lembrar_login';
 
@@ -58,16 +59,15 @@ export function FormularioEntrar({ sairAntes, soNesteAparelho = false }: { sairA
   const [enviando, setEnviando] = useState(false);
   const [lembrar, setLembrar] = useState(true);
   const [email, setEmail] = useState('');
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  // O token do widget é só um sinal de "carregou"; o token usado é sempre um novo,
+  // pedido no envio (token do Turnstile é de uso único).
   const [turnstileErro, setTurnstileErro] = useState<string | null>(null);
 
-  function onTurnstileVerify(token: string) {
-    setTurnstileToken(token);
+  function onTurnstileVerify() {
     setTurnstileErro(null);
   }
   function onTurnstileErro(msg: string) {
     setTurnstileErro(msg);
-    setTurnstileToken(null);
   }
 
   useEffect(() => {
@@ -93,18 +93,25 @@ export function FormularioEntrar({ sairAntes, soNesteAparelho = false }: { sairA
     const senha = String(dados.get('senha') ?? '');
     const supabase = supabaseNavegador();
 
-    // Validar Turnstile se siteKey estiver configurado
+    // Token novo a cada tentativa + validação NO SERVIDOR (siteverify) antes de entrar.
+    // Sem a chave secreta no servidor, a ação aprova (o widget também não aparece).
+    // Uma verificação só: o token é de uso único, então não o repassamos ao Supabase
+    // (o captcha oficial dele está desligado; se um dia for ligado, esta etapa sai).
     const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
     if (siteKey) {
-      if (!turnstileToken) {
-        try {
-          const token = await executarTurnstile(siteKey);
-          setTurnstileToken(token);
-        } catch (e) {
-          setEnviando(false);
-          setErro(e instanceof Error ? e.message : 'Verificação de segurança falhou.');
-          return;
-        }
+      let tokenParaValidar: string;
+      try {
+        tokenParaValidar = await executarTurnstile(siteKey);
+      } catch (e) {
+        setEnviando(false);
+        setErro(e instanceof Error ? e.message : 'Verificação de segurança falhou.');
+        return;
+      }
+      const check = await verificarTurnstileAntesDoLogin(tokenParaValidar);
+      if (!check.ok) {
+        setEnviando(false);
+        setErro(check.erro ?? 'Verificação de segurança falhou.');
+        return;
       }
     }
 

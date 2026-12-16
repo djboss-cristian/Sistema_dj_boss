@@ -3,6 +3,19 @@ import { cookies, headers } from 'next/headers';
 import { aparelhoRevogado, registrarAparelho, vincularContaDeLogin } from '@djboss/core';
 import { db } from '@/lib/db';
 import { supabaseServidor } from '@/lib/supabase/servidor';
+import { verificarTurnstileDoFormulario } from '@/lib/turnstile';
+
+/**
+ * Valida o token Turnstile no servidor ANTES do login.
+ * Sem TURNSTILE_SECRET_KEY configurada, não bloqueia (widget também não aparece).
+ * Com a chave, token ausente/inválido impede a tentativa — o bypass client-side não passa.
+ */
+export async function verificarTurnstileAntesDoLogin(token: string | null): Promise<{ ok: boolean; erro?: string }> {
+  const h = await headers();
+  const ip = h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip')?.trim() || null;
+  const r = await verificarTurnstileDoFormulario(token, ip);
+  return r.ok ? { ok: true } : { ok: false, erro: r.motivo ?? 'Verificação de segurança falhou. Tente de novo.' };
+}
 
 const COOKIE_APARELHO = 'djb_aparelho';
 
@@ -29,7 +42,17 @@ export async function registrarAparelhoAtual(): Promise<void> {
   // Aparelho desconectado pelo administrador nunca volta: um novo login gera um identificador novo.
   if (!id || (await aparelhoRevogado(db(), usuarioId, id))) {
     id = crypto.randomUUID();
-    jar.set(COOKIE_APARELHO, id, { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 400 });
+    // Em HTTP local (localhost) o navegador recusa cookie `secure`; fora daí, só HTTPS.
+  const proto = (await headers()).get('x-forwarded-proto')?.split(',')[0]?.trim() ?? '';
+  const host = (await headers()).get('host') ?? '';
+  const local = host.startsWith('localhost') || host.startsWith('127.0.0.1') || host.startsWith('[::1]');
+  jar.set(COOKIE_APARELHO, id, {
+    httpOnly: true,
+    secure: proto === 'https' || (!local && proto !== 'http'),
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 60 * 60 * 24 * 400,
+  });
   }
   const ua = (await headers()).get('user-agent') ?? '';
   await registrarAparelho(db(), usuarioId, id, descreverAparelho(ua));

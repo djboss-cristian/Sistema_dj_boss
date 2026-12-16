@@ -1,9 +1,47 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
+
+type TurnstileApi = {
+  render: (elemento: HTMLElement, opcoes: Record<string, unknown>) => string;
+  remove: (id: string) => void;
+  execute: (id?: string) => void;
+  reset: (id?: string) => void;
+};
+
+function apiTurnstile(): TurnstileApi | undefined {
+  return typeof window === 'undefined' ? undefined : (window as unknown as { turnstile?: TurnstileApi }).turnstile;
+}
+
+/** Carrega o script uma vez e só resolve quando `window.turnstile` existir (com timeout). */
+function garantirScriptTurnstile(timeoutMs = 15000): Promise<TurnstileApi> {
+  if (typeof window === 'undefined') return Promise.reject(new Error('Turnstile não disponível.'));
+  const existente = apiTurnstile();
+  if (existente) return Promise.resolve(existente);
+  return new Promise<TurnstileApi>((resolve, reject) => {
+    const inicio = Date.now();
+    const script = document.getElementById('turnstile-script') as HTMLScriptElement | null;
+    if (!script) {
+      const novo = document.createElement('script');
+      novo.id = 'turnstile-script';
+      novo.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      novo.async = true;
+      novo.defer = true;
+      document.head.appendChild(novo);
+    }
+    const sondar = () => {
+      const api = apiTurnstile();
+      if (api) return resolve(api);
+      if (Date.now() - inicio > timeoutMs) return reject(new Error('Verificação de segurança não carregou. Tente de novo.'));
+      window.setTimeout(sondar, 100);
+    };
+    sondar();
+  });
+}
 
 /**
- * Widget do Cloudflare Turnstile (CAPTCHA invisível).
- * Renderiza o widget, captura o token e devolve para validar no servidor.
+ * Widget do Cloudflare Turnstile (invisível). Monta o widget quando o script
+ * termina de carregar e avisa o formulário quando há token. Cada envio pede um
+ * token novo via `executarTurnstile` (o token é de uso único).
  */
 export function Turnstile({
   siteKey,
@@ -15,85 +53,90 @@ export function Turnstile({
   onError?: (message: string) => void;
 }) {
   const widgetRef = useRef<HTMLDivElement>(null);
-  const [token, setToken] = useState<string | null>(null);
-  const [widgetId, setWidgetId] = useState<string | null>(null);
+  const callbacks = useRef({ onVerify, onError });
+  callbacks.current = { onVerify, onError };
 
   useEffect(() => {
-    // Carrega o script do Turnstile se ainda não estiver presente.
-    if (typeof window === 'undefined' || document.getElementById('turnstile-script')) return;
-    const script = document.createElement('script');
-    script.id = 'turnstile-script';
-    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-    script.async = true;
-    script.defer = true;
-    document.head.appendChild(script);
-  }, []);
-
-  useEffect(() => {
-    if (!widgetRef.current || typeof window === 'undefined' || !(window as any).turnstile) return;
-
-    const id = (window as any).turnstile.render(widgetRef.current!, {
-      sitekey: siteKey,
-      size: 'invisible',
-      callback: (t: string) => {
-        setToken(t);
-        onVerify(t);
-      },
-      'error-callback': (err: any) => {
-        const msg = err?.message || 'Falha de verificação do Turnstile.';
-        setWidgetId(null);
-        onError?.(msg);
-      },
-      'expired-callback': () => {
-        setToken(null);
-        setWidgetId(null);
-        // Re-renderiza para permitir nova tentativa se o usuário tentar enviar de novo.
-        if (widgetRef.current && typeof window !== 'undefined' && (window as any).turnstile) {
-          (window as any).turnstile.reset();
-        }
-      },
-    });
-    setWidgetId(id);
-
+    let cancelado = false;
+    let id: string | undefined;
+    let api: TurnstileApi | undefined;
+    void (async () => {
+      try {
+        api = await garantirScriptTurnstile();
+      } catch (e) {
+        if (!cancelado) callbacks.current.onError?.(e instanceof Error ? e.message : 'Falha de verificação do Turnstile.');
+        return;
+      }
+      if (cancelado || !widgetRef.current) return;
+      id = api.render(widgetRef.current, {
+        sitekey: siteKey,
+        size: 'invisible',
+        callback: (t: string) => callbacks.current.onVerify(t),
+        'error-callback': (err: { message?: string }) =>
+          callbacks.current.onError?.(err?.message || 'Falha de verificação do Turnstile.'),
+        'expired-callback': () => {
+          try {
+            api?.reset(id);
+          } catch {
+            /* widget já removido */
+          }
+        },
+      });
+    })();
     return () => {
-      if (id && typeof window !== 'undefined' && (window as any).turnstile) {
-        (window as any).turnstile.remove(id);
+      cancelado = true;
+      if (id) {
+        try {
+          api?.remove(id);
+        } catch {
+          /* widget já removido */
+        }
       }
     };
-  }, [widgetRef.current, siteKey]);
+  }, [siteKey]);
 
   return <div ref={widgetRef} className="sr-only" aria-hidden={true} />;
 }
 
 /**
- * Executa a verificação manualmente (útil ao submeter o formulário).
- * Deve ser chamado após garantir que o token existe.
+ * Pede um token novo do Turnstile no envio do formulário.
+ * Rejeita se o script não carregar, se o widget falhar ou se passar do tempo limite.
  */
-export function executarTurnstile(siteKey: string): Promise<string> {
-  if (typeof window === 'undefined' || !(window as any).turnstile) {
-    return Promise.reject(new Error('Turnstile não disponível.'));
-  }
-  return new Promise((resolve, reject) => {
-    const callback = (token: string) => resolve(token);
-    const errorCallback = (err: any) => reject(new Error(err?.message || 'Turnstile falhou.'));
-    // Cria um container temporário para renderização explícita.
+export async function executarTurnstile(siteKey: string, timeoutMs = 20000): Promise<string> {
+  const api = await garantirScriptTurnstile();
+  return new Promise<string>((resolve, reject) => {
     const container = document.createElement('div');
     container.style.position = 'absolute';
     container.style.left = '-9999px';
+    container.style.top = '-9999px';
     document.body.appendChild(container);
-    const id = (window as any).turnstile.render(container, {
+    let encerrado = false;
+    const limpar = () => {
+      try {
+        api.remove(id);
+      } catch {
+        /* já removido */
+      }
+      container.remove();
+    };
+    const concluir = (fn: () => void) => {
+      if (encerrado) return;
+      encerrado = true;
+      window.clearTimeout(temporizador);
+      fn();
+      limpar();
+    };
+    const id = api.render(container, {
       sitekey: siteKey,
       size: 'invisible',
-      callback,
-      'error-callback': errorCallback,
-      'expired-callback': () => reject(new Error('Token expirou.')),
+      callback: (t: string) => concluir(() => resolve(t)),
+      'error-callback': (err: { message?: string }) =>
+        concluir(() => reject(new Error(err?.message || 'Verificação de segurança falhou.'))),
+      'expired-callback': () => concluir(() => reject(new Error('Verificação de segurança expirou. Tente de novo.'))),
     });
-    // Limpa após 30s.
-    setTimeout(() => {
-      try {
-        (window as any).turnstile.remove(id);
-        document.body.removeChild(container);
-      } catch {}
-    }, 30000);
+    const temporizador = window.setTimeout(
+      () => concluir(() => reject(new Error('Verificação de segurança demorou demais. Tente de novo.'))),
+      timeoutMs,
+    );
   });
 }

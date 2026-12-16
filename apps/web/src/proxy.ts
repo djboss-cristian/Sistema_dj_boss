@@ -8,8 +8,26 @@ import { CABECALHO_ENTRADA, ehEntradaNoInicio } from './lib/tela-inicial';
  * /agenda: assinatura de calendário (.ics) pessoal, com link secreto e sem valores (o ver no app é /eventos).
  * /lead: formulário público de pedido de orçamento (limite por origem e campo isca em @djboss/crm).
  */
-const PUBLICAS = ['/entrar', '/configuracao-pendente', '/offline', '/ficha-grupo', '/roteiro', '/agenda', '/lead', '/api/avisos/enviar', '/api/lixeira/limpar'];
-// /api/avisos/enviar e /api/lixeira/limpar: rotinas agendadas; exigem o segredo CRON_SECRET no cabeçalho.
+/**
+ * Rotas públicas (sem login) e rotinas agendadas (crons).
+ * Função pura exportada para teste: a lista precisa casar 1:1 com os crons de vercel.json.
+ */
+export function ehPublica(caminho: string): boolean {
+  const PUBLICAS = [
+    '/entrar',
+    '/configuracao-pendente',
+    '/offline',
+    '/ficha-grupo',
+    '/roteiro',
+    '/agenda',
+    '/lead',
+    '/api/avisos/enviar',
+    '/api/bancos/sincronizar',
+    '/api/lixeira/limpar',
+  ];
+  return PUBLICAS.some((p) => caminho === p || caminho.startsWith(`${p}/`));
+}
+// As rotinas /api/* exigem o segredo CRON_SECRET no cabeçalho (Bearer, tempo constante).
 
 /**
  * Renova a sessão do Supabase a cada requisição e manda quem não entrou para /entrar.
@@ -19,7 +37,7 @@ export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const chave = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   const caminho = request.nextUrl.pathname;
-  const publica = PUBLICAS.some((p) => caminho === p || caminho.startsWith(`${p}/`));
+  const publica = ehPublica(caminho);
 
   if (!url || !chave) {
     return publica ? NextResponse.next() : NextResponse.redirect(new URL('/configuracao-pendente', request.url));
