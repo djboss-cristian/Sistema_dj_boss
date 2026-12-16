@@ -15,3 +15,4 @@ export * from './comissoes';
 export * from './metas-vendedor';
 export * from './mensagens';
 export * from './linha-do-tempo';
+export * from './datas-livres';
