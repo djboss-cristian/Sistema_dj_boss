@@ -7,7 +7,8 @@ export type WidgetPainelId =
   | 'crm_alertas'
   | 'pos_venda'
   | 'assistente_cta'
-  | 'config_pendencias';
+  | 'config_pendencias'
+  | 'seguranca';
 
 export type ConfigWidgetPainel = { id: WidgetPainelId; oculto: boolean };
 
@@ -23,6 +24,7 @@ export const WIDGETS_PADRAO: ConfigWidgetPainel[] = [
   { id: 'pos_venda', oculto: false },
   { id: 'assistente_cta', oculto: false },
   { id: 'config_pendencias', oculto: false },
+  { id: 'seguranca', oculto: false },
 ];
 
 const IDS = new Set(WIDGETS_PADRAO.map((w) => w.id));

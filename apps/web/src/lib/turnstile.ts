@@ -17,8 +17,11 @@ export async function verificarTurnstile(
   secretKey: string | undefined,
   remoteIp?: string | null,
   fetchFn: FetchLike = fetch as FetchLike,
+  opcoes?: { permitirSemTokenEmLocal?: boolean },
 ): Promise<{ ok: boolean; motivo?: string }> {
   if (!secretKey) return { ok: true };
+  // Só no host local: widget pode não rodar com sitekey de produção. Nunca em produção.
+  if (!token && opcoes?.permitirSemTokenEmLocal) return { ok: true };
   if (!token) return { ok: false, motivo: 'Verificação de segurança ausente. Tente de novo.' };
   try {
     const body = new URLSearchParams({ secret: secretKey, response: token });
@@ -37,6 +40,10 @@ export async function verificarTurnstile(
 }
 
 /** Lê o segredo do ambiente (fora do código) e valida o token recebido do formulário. */
-export async function verificarTurnstileDoFormulario(token: string | null | undefined, remoteIp?: string | null) {
-  return verificarTurnstile(token, process.env.TURNSTILE_SECRET_KEY, remoteIp);
+export async function verificarTurnstileDoFormulario(
+  token: string | null | undefined,
+  remoteIp?: string | null,
+  opcoes?: { permitirSemTokenEmLocal?: boolean },
+) {
+  return verificarTurnstile(token, process.env.TURNSTILE_SECRET_KEY, remoteIp, fetch as FetchLike, opcoes);
 }

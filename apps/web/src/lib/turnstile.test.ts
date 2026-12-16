@@ -28,4 +28,15 @@ describe('Turnstile server-side (siteverify)', () => {
     expect((await verificarTurnstile('ruim', 'segredo', null, fetchFalha)).ok).toBe(false);
     expect((await verificarTurnstile('bom', 'segredo', null, fetchErro)).ok).toBe(false);
   });
+
+  it('sem token: só o host local é dispensado; a rede nunca é chamada', async () => {
+    let chamou = false;
+    const espiao: FetchLike = async () => {
+      chamou = true;
+      return fetchOk('x', {});
+    };
+    await expect(verificarTurnstile(null, 'segredo', null, espiao, { permitirSemTokenEmLocal: true })).resolves.toEqual({ ok: true });
+    expect((await verificarTurnstile(null, 'segredo', null, espiao)).ok).toBe(false);
+    expect(chamou).toBe(false);
+  });
 });

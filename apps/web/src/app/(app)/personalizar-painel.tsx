@@ -18,6 +18,7 @@ const NOMES: Record<WidgetPainelId, string> = {
   pos_venda: 'Pós-venda e parcerias',
   assistente_cta: 'Assistente com IA',
   config_pendencias: 'Itens a configurar',
+  seguranca: 'Segurança (acessos negados)',
 };
 
 export function PersonalizarPainel({

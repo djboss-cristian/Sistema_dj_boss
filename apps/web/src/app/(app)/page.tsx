@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
-import { aparelhosRecentes, dataHora, ehAdministrador } from '@djboss/core';
+import { aparelhosRecentes, contarNegacoesRecentes, dataHora, ehAdministrador } from '@djboss/core';
 import { resumoSemanal, type ResumoSemanal } from '@djboss/relatorios';
 import { alertasDoCrm, lembretesDoCrm } from '@djboss/crm';
 import { alertasDeRepasse, podeVerAgenda, resumoDeEventos } from '@djboss/eventos';
@@ -70,6 +70,7 @@ export default async function PainelDoDia() {
     ehAdministrador(acesso) ? itensDeConfiguracao(db(), acesso) : Promise.resolve([]),
     lerPreferencia<unknown>(db(), acesso.usuarioId, PREF_PAINEL_WIDGETS, []),
   ]);
+  const negacoes = ehAdministrador(acesso) ? await contarNegacoesRecentes(db(), acesso, { dias: 7 }).catch(() => null) : null;
   const segunda = new Date(`${hoje}T12:00:00Z`).getUTCDay() === 1;
   const widgets = normalizarWidgetsPainel(widgetsSalvos);
   const temResumo = Boolean(resumo.resultados || resumo.contas || resumo.shows || resumo.alertas.length > 0);
@@ -82,6 +83,7 @@ export default async function PainelDoDia() {
     ...(lembretes.posVenda.length > 0 || lembretes.parcerias.length > 0 ? (['pos_venda'] as const) : []),
     ...(tem(acesso, 'assistente', 'ver') ? (['assistente_cta'] as const) : []),
     ...(ehAdministrador(acesso) && itensConfig.length > 0 ? (['config_pendencias'] as const) : []),
+    ...(negacoes && negacoes.total > 0 ? (['seguranca'] as const) : []),
   ];
   const visiveis = widgets.filter((w) => disponiveis.includes(w.id) && !w.oculto).map((w) => w.id);
   const mostrar = (id: WidgetPainelId) => visiveis.includes(id);
@@ -313,6 +315,26 @@ export default async function PainelDoDia() {
                 Pergunte em linguagem natural: "clientes do PR sem show há 6 meses", "despesas PJ previstas dezembro", "shows verde em Curitiba"
               </span>
             </Link>
+          ) : null,
+          seguranca: negacoes && negacoes.total > 0 ? (
+            <section key="seguranca" className="painel mb-4" aria-label="Segurança">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="text-xl font-semibold">Segurança</h2>
+                <Link href="/usuarios/atividade" className="text-sm font-semibold text-texto-suave underline-offset-2 hover:text-texto hover:underline">
+                  Atividade ›
+                </Link>
+              </div>
+              <p className="mt-2 font-semibold text-vermelho">
+                {negacoes!.total} {negacoes!.total === 1 ? 'tentativa de acesso negada' : 'tentativas de acesso negada'} nos últimos 7 dias
+              </p>
+              <ul className="mt-1 flex flex-wrap gap-2 text-sm text-texto-suave">
+                {negacoes!.porMotivo.map((m) => (
+                  <li key={m.motivo} className="chip bg-superficie-2">
+                    {m.motivo.replaceAll('_', ' ')}: {m.quantidade}
+                  </li>
+                ))}
+              </ul>
+            </section>
           ) : null,
           config_pendencias: ehAdministrador(acesso) && itensConfig.length > 0 ? (
             <details key="config_pendencias" className="painel mb-4 border-amarelo/35">

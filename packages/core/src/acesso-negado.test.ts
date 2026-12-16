@@ -3,7 +3,8 @@ import { eq } from 'drizzle-orm';
 import { criarBancoDeTeste } from '@djboss/db/teste';
 import { auditoria, usuario } from '@djboss/db/schema';
 import type { Db } from '@djboss/db';
-import { montarRegistroNegacao, registrarNegacao, registrarNegacaoSegura } from './acesso-negado';
+import { contarNegacoesRecentes, montarRegistroNegacao, registrarNegacao, registrarNegacaoSegura } from './acesso-negado';
+import { AcessoNegado, carregarAcesso } from './acesso';
 
 let db: Db;
 let fechar: () => Promise<void>;
@@ -41,5 +42,36 @@ describe('registro de negação de acesso', () => {
     await expect(
       registrarNegacaoSegura({} as Db, { usuarioId: null, motivo: 'sem_admin', recurso: 'usuarios' }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('resumo de negações recentes', () => {
+  it('conta por motivo e só o administrador pode ler', async () => {
+    const dono = await carregarAcesso(db, donoId);
+    await registrarNegacao(db, { usuarioId: donoId, motivo: 'sem_modulo', recurso: 'financeiro', nivel: 'ver' });
+    await registrarNegacao(db, { usuarioId: donoId, motivo: 'sem_modulo', recurso: 'crm', nivel: 'ver' });
+    await registrarNegacao(db, { usuarioId: donoId, motivo: 'sem_admin', recurso: 'usuarios' });
+
+    const r = await contarNegacoesRecentes(db, dono, { dias: 7 });
+    expect(r.total).toBeGreaterThanOrEqual(3);
+    expect(r.porMotivo.find((m) => m.motivo === 'sem_modulo')!.quantidade).toBeGreaterThanOrEqual(2);
+    expect(r.porMotivo.find((m) => m.motivo === 'sem_admin')!.quantidade).toBeGreaterThanOrEqual(1);
+
+    const semAdmin = { ...dono, papel: 'vendedor' as const };
+    await expect(contarNegacoesRecentes(db, semAdmin)).rejects.toThrow(AcessoNegado);
+  });
+
+  it('ignora registros fora da janela de dias', async () => {
+    const dono = await carregarAcesso(db, donoId);
+    await db.insert(auditoria).values({
+      usuarioId: donoId,
+      tabela: 'acesso_negado',
+      registroId: 'antigo',
+      acao: 'NEGADO',
+      depois: { motivo: 'inativo', recurso: 'antigo' },
+      ocorridoEm: new Date('2020-01-01T12:00:00Z'),
+    });
+    const r = await contarNegacoesRecentes(db, dono, { dias: 7 });
+    expect(r.porMotivo.find((m) => m.motivo === 'inativo')).toBeUndefined();
   });
 });
