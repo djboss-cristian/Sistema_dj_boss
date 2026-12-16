@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Campo } from '@/components/formulario';
 import { supabaseNavegador } from '@/lib/supabase/navegador';
+import { escolherFatorTotp, mensagemErro2fa } from '@/lib/fator-2fa';
 import { registrarAparelhoAtual } from '../acoes';
 
 export default function PaginaVerificar() {
@@ -13,7 +14,7 @@ export default function PaginaVerificar() {
     supabaseNavegador()
       .auth.mfa.listFactors()
       .then(({ data }) => {
-        if (!data?.totp?.length) window.location.replace('/entrar/configurar-2fa');
+        if (!escolherFatorTotp(data?.totp)) window.location.replace('/entrar/configurar-2fa');
       });
   }, []);
 
@@ -22,7 +23,8 @@ export default function PaginaVerificar() {
     setEnviando(true);
     const supabase = supabaseNavegador();
     const { data } = await supabase.auth.mfa.listFactors();
-    const fator = data?.totp?.[0];
+    // Mais recente entre os verificados: um fator antigo não é escolhido por engano.
+    const fator = escolherFatorTotp(data?.totp);
     if (!fator) {
       window.location.href = '/entrar/configurar-2fa';
       return;
@@ -31,7 +33,7 @@ export default function PaginaVerificar() {
     const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: fator.id, code: codigo });
     if (error) {
       setEnviando(false);
-      setErro('Código incorreto ou vencido. Confira o app e tente de novo.');
+      setErro(mensagemErro2fa(error));
       return;
     }
     await registrarAparelhoAtual();

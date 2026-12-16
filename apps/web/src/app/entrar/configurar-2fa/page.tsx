@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Campo } from '@/components/formulario';
 import { supabaseNavegador } from '@/lib/supabase/navegador';
+import { escolherFatorTotp } from '@/lib/fator-2fa';
 import { registrarAparelhoAtual } from '../acoes';
 
 type Cadastro = { fatorId: string; qr: string; segredo: string };
@@ -16,7 +17,7 @@ export default function PaginaConfigurar2FA() {
     (async () => {
       const supabase = supabaseNavegador();
       const { data: fatores } = await supabase.auth.mfa.listFactors();
-      if (fatores?.totp?.length) {
+      if (escolherFatorTotp(fatores?.totp)) {
         window.location.href = '/entrar/verificar';
         return;
       }
