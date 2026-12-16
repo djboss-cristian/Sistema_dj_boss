@@ -5,8 +5,8 @@ import { tem } from '@djboss/core';
 import { contratanteDoShow, opcoesDeCliente } from '@djboss/crm';
 import {
   ajudaVersusViagem,
-  ehGastoDeViagem,
   diasDeViagem,
+  ehGastoDeViagem,
   equipeDoShow,
   gastosDoShow,
   listarParcelas,
@@ -47,6 +47,7 @@ import { VendaDoShow } from '../../crm/venda-do-show';
 import { CamposEquipe } from '../campos-equipe';
 import { CamposEvento } from '../campos-evento';
 import { horario, SeloEvento } from '../componentes';
+import { RecibosDoShow } from './recibos-do-show';
 
 const reaisCampo = (c: number) => (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -184,6 +185,13 @@ export default async function PaginaShow({ params }: { params: Promise<{ id: str
           ) : undefined
         }
       />
+
+      {e.financeiro && (
+        <section className="mb-4">
+          <h2 className="text-lg font-bold">Recibos emitidos</h2>
+          <RecibosDoShow eventoId={id} />
+        </section>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
         <div className="grid content-start gap-4">

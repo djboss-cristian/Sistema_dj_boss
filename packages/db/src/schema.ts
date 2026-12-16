@@ -1804,7 +1804,31 @@ export const mensagemEnviada = pgTable(
   (t) => [index('mensagem_enviada_cliente').on(t.clienteId)],
 );
 
-/** Link público de datas livres: de 1 a 12 meses (AAAA-MM). */
+/** Recibo do cachê emitido para o contratante: numeração sequencial, histórico e cancelamento com motivo. */
+export const reciboDoShow = pgTable(
+    'recibo_do_show',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        eventoId: uuid('evento_id').notNull().references(() => evento.id),
+        numeroSequencial: integer('numero_sequencial').notNull(),
+        valorCentavos: bigint('valor_centavos', { mode: 'number' }).notNull(),
+        recebidoEm: date('recebido_em', { mode: 'string' }).notNull(),
+        dataEmissao: timestamp('data_emissao', { withTimezone: true }).defaultNow().notNull(),
+        canceladoEm: timestamp('cancelado_em', { withTimezone: true }),
+        motivoCancelamento: text('motivo_cancelamento'),
+        geradoPor: uuid('gerado_por').notNull().references(() => usuario.id),
+        criadoEm: timestamp('criado_em', { withTimezone: true }).defaultNow().notNull(),
+    },
+    (t) => [
+        check('recibo_do_show_valor_centavos', sql`${t.valorCentavos} > 0`),
+        check('recibo_do_show_numero_sequencial', sql`${t.numeroSequencial} > 0`),
+        index('recibo_do_show_evento').on(t.eventoId),
+        unique('recibo_do_show_evento_sequencial').on(t.eventoId, t.numeroSequencial),
+    ]
+);
+/**
+ * Link público de datas livres: de 1 a 12 meses (AAAA-MM).
+ */
 export const linkDatasLivres = pgTable(
   'link_datas_livres',
   {

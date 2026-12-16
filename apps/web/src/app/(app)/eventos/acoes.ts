@@ -7,15 +7,18 @@ import {
   adicionarEquipe,
   bpDePercentual,
   cancelarEvento,
+  cancelarRecibo,
   criarEvento,
   definirParcelas,
   desligarLinkAgenda,
   duplicarEvento,
   editarEvento,
   gerarLinkAgenda,
+  gerarRecibo,
   lancarDiarias,
   lancarValorDaEquipe,
   linkAtivoAgenda,
+  listarRecibosDoShow,
   removerDeslocamento,
   removerEquipe,
   salvarAcerto,
@@ -217,4 +220,34 @@ export async function desligarLinkAgendaAcao(): Promise<Resultado> {
     await desligarLinkAgenda(db(), await obterAcesso());
     return 'Link desligado. O calendário deixa de atualizar.';
   });
+}
+
+/** Gera o recibo do show com número sequencial e abre a edição da cópia. */
+export async function gerarReciboAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const id = await gerarRecibo(db(), await obterAcesso(), texto(f, 'id'));
+    revalidar();
+    return `Recibo #${id.numeroSequencial} gerado.`;
+  });
+}
+
+/** Cancela o recibo do show, registrando o motivo. Não apaga nada. */
+export async function cancelarReciboAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await cancelarRecibo(db(), await obterAcesso(), texto(f, 'id'), texto(f, 'motivo'));
+    revalidar();
+    return 'Recibo cancelado com o motivo informado.';
+  });
+}
+
+/** Lista os recibos do show (ativos e cancelados). */
+export async function recibosDoShowAcao(id: string): Promise<{ id: string; numeroSequencial: number; valorCentavos: number; recebidoEm: string; canceladoEm: string | null }[]> {
+  const recibos = await listarRecibosDoShow(db(), await obterAcesso(), id);
+  return recibos.map((r) => ({
+    id: r.id,
+    numeroSequencial: r.numeroSequencial,
+    valorCentavos: r.valorCentavos,
+    recebidoEm: r.recebidoEm,
+    canceladoEm: r.canceladoEm ?? null,
+  }));
 }
