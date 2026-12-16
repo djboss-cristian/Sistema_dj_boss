@@ -1,9 +1,12 @@
 # MASTER HANDOFF — DJ Boss Sistema
 
-- **Versão do documento:** 1.0 (unificado)
+- **Versão do documento:** 1.1 (unificado + verificação/push)
 - **Gerado em:** 2026-12-15 (unificação dos handoffs)
+- **Atualizado em:** 2026-12-16 (varredura de resíduos, limpeza aprovada, typecheck/testes verdes, push)
 - **Pasta canônica:** `C:\0_Dev\DJ Boss Sistema`
-- **Branch git:** `bloco-c-extras` (sem remote configurado nesta cópia)
+- **Repo oficial:** `https://github.com/djboss-cristian/Sistema_dj_boss.git` (origin)
+- **Branch:** `bloco-c-extras`
+- **Último commit local/remoto (2026-12-16):** `13a0e52` — `docs: auditoria diagnostica + estado atual + handoff unificado`
 - **Sessão/plataforma de origem:** Claude Code (desktop), tarefa de organização em `C:\0_Dev`
 
 > **Nota de origem:** Fonte única encontrada — `# HANDOFF CONSOLIDADO — DJ BOSS SIS.md` (Área de Trabalho, 2026-12-10), que consolida 3 sessões (2026-12-09/10). Este canônico a **adota como base**; o original integral está em `C:\0_Dev\_quarentena_handoffs\2026-12-15\DJ Boss Sistema\`. `docs/registro-sessao-2026-12-10.md` e `docs/arquivo/REGISTRO_SESSAO.md` são logs de sessão e **permanecem** em `docs/` (não são handoffs formais).
@@ -16,12 +19,12 @@
 - **Package name declarado:** `dj-boss` (raiz, workspaces `apps/*` e `packages/*`); web `@djboss/web` (`apps/web`).
 - **Stack:** Next.js 16 + React 19 + Tailwind 4 + Supabase/PostgreSQL + Drizzle; Vitest para testes. Valores em centavos (inteiros) ou decimal exato — nunca float; fuso `America/Sao_Paulo`; moeda `BRL`; idioma `pt-BR`.
 
-## 2. Estado atual (síntese da fonte, 2026-12-10)
+## 2. Estado atual
 
-- **Build/testes (2026-12-09):** `npm run typecheck` (raiz + `@djboss/web`) aprovado; `npm run build` aprovado; `npm run test` com **103 arquivos / 1.110 testes passando** (após corrigir regex de CPF e `criarEstorno` em duplicados).
-- **Ambiente local:** servidor em `http://localhost:3000` (HTTP 200); banco de dev via Postgres/Supabase local com migrations/seed fictícios; `.env.local` ignorado no git.
-- **Árvore de trabalho:** grande volume local não commitado na branch `bloco-c-extras` (financeiro, assistente, fechamento/pendências, UI components, docs de planos). Commits de contexto citados: `9ce79e9`, `2055ef5`, `e89964a`, `1f26593`, `96008ae`.
-- **Arquivos de referência obrigatórios ao retomar:** `CLAUDE.md`, `fases.md`, `pendencias.md`, `publicacao.md` (este último hoje em `docs/produto/publicacao.md`).
+- **Build/testes (2026-12-16):** `npm run typecheck` (raiz + `@djboss/web`) ✅ aprovado; `npm run test` ✅ **105 arquivos / 1.126 testes passando** (vitest). Build OpenNext/Cloudflare não reexecutado nesta sessão (bloqueio conhecido no Windows sem Developer Mode/WSL/CI — ver §4).
+- **Ambiente local:** dev Next em `http://localhost:3000` quando ativo; banco de dev via Postgres/Supabase local com migrations/seed fictícios; `.env.local` e `.env.producao.local` existem localmente e permanecem ignorados pelo git.
+- **Árvore de trabalho (2026-12-16):** limpa após commits e push; sincronizada com `origin/bloco-c-extras` em `13a0e52`.
+- **Arquivos de referência obrigatórios ao retomar:** `CLAUDE.md`, `fases.md`, `pendencias.md`, `publicacao.md` (este último em `docs/produto/publicacao.md`).
 
 ## 3. Decisões registradas
 
@@ -69,3 +72,4 @@ Destino: `C:\0_Dev\_quarentena_handoffs\2026-12-15\DJ Boss Sistema\<nome>__<orig
 | Versão | Data | Origem | Observação |
 |---|---|---|---|
 | 1.0 | 2026-12-15 | Unificação (Fase 2 de handoffs) | Base: consolidado de 3 sessões (2026-12-09/10); original na quarentena |
+| 1.1 | 2026-12-16 | Varredura + preparo GitHub | Nenhum resíduo de outro projeto; limpeza aprovada (`rascunhos/` → quarentena `_quarentena/2026-12-15/DJ Boss Sistema/`, log `.next` removido); correção de duplicata em `page.tsx`/componentes dashboard; typecheck + 105 arquivos/1.126 testes verdes; `.gitignore` normalizado; remote `origin` configurado; push `bloco-c-extras` até `13a0e52` |
