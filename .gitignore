@@ -12,6 +12,20 @@ out/
 coverage/
 .turbo/
 .vercel/
+.cache/
+
+# Python (caso haja scripts locais)
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Temporários e backups
+*.tmp
+*.bak
+*_old*
+*_bak*
+*_copy*
 
 # Supabase local
 supabase/.temp/
