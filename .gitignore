@@ -44,3 +44,9 @@ Thumbs.db
 .open-next/
 .claude/
 rascunhos/
+
+# Playwright
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/

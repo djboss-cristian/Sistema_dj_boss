@@ -10,6 +10,7 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test",
     "typecheck": "tsc -p tsconfig.json && npm run typecheck -w @djboss/web --if-present",
     "dev": "npm run dev -w @djboss/web",
     "build": "npm run build -w @djboss/web",
@@ -26,6 +27,7 @@
     "node": ">=24"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/node": "^26.6.11",
     "drizzle-kit": "^0.31.11",
     "tsx": "^4.23.15",

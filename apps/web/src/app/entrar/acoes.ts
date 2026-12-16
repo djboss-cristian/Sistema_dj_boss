@@ -9,11 +9,15 @@ import { verificarTurnstileDoFormulario } from '@/lib/turnstile';
  * Valida o token Turnstile no servidor ANTES do login.
  * Sem TURNSTILE_SECRET_KEY configurada, não bloqueia (widget também não aparece).
  * Com a chave, token ausente/inválido impede a tentativa — o bypass client-side não passa.
+ * Exceção: em localhost/127.0.0.1 o widget pode não rodar (sitekey atrelada ao domínio de produção),
+ * então o bloqueio por token ausente é dispensado só no host local. Em produção, sempre exige.
  */
 export async function verificarTurnstileAntesDoLogin(token: string | null): Promise<{ ok: boolean; erro?: string }> {
   const h = await headers();
+  const host = (h.get('host') ?? '').split(':')[0].trim().toLowerCase();
+  const local = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1';
   const ip = h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip')?.trim() || null;
-  const r = await verificarTurnstileDoFormulario(token, ip);
+  const r = await verificarTurnstileDoFormulario(token, ip, { permitirSemTokenEmLocal: local });
   return r.ok ? { ok: true } : { ok: false, erro: r.motivo ?? 'Verificação de segurança falhou. Tente de novo.' };
 }
 

@@ -59,6 +59,9 @@ export function FormularioEntrar({ sairAntes, soNesteAparelho = false }: { sairA
   const [enviando, setEnviando] = useState(false);
   const [lembrar, setLembrar] = useState(true);
   const [email, setEmail] = useState('');
+  // Em localhost o widget do Turnstile não roda (a sitekey é atrelada ao domínio de
+  // produção). O servidor só dispensa o token no host local; em produção continua exigindo.
+  const [ehLocal, setEhLocal] = useState(false);
   // O token do widget é só um sinal de "carregou"; o token usado é sempre um novo,
   // pedido no envio (token do Turnstile é de uso único).
   const [turnstileErro, setTurnstileErro] = useState<string | null>(null);
@@ -71,6 +74,7 @@ export function FormularioEntrar({ sairAntes, soNesteAparelho = false }: { sairA
   }
 
   useEffect(() => {
+    setEhLocal(['localhost', '127.0.0.1', '[::1]', '::1'].includes(window.location.hostname));
     // Quem chegou aqui sem cadastro ativo tem a sessão encerrada.
     // Aparelho desconectado ou desconhecido: sai só deste aparelho, sem derrubar os outros.
     if (sairAntes) supabaseNavegador().auth.signOut(soNesteAparelho ? { scope: 'local' } : undefined);
@@ -98,7 +102,8 @@ export function FormularioEntrar({ sairAntes, soNesteAparelho = false }: { sairA
     // Uma verificação só: o token é de uso único, então não o repassamos ao Supabase
     // (o captcha oficial dele está desligado; se um dia for ligado, esta etapa sai).
     const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
-    if (siteKey) {
+    // No host local o widget não roda: não tenta (evita espera e erro enganoso).
+    if (siteKey && !ehLocal) {
       let tokenParaValidar: string;
       try {
         tokenParaValidar = await executarTurnstile(siteKey);
@@ -162,7 +167,7 @@ export function FormularioEntrar({ sairAntes, soNesteAparelho = false }: { sairA
         value={email}
         onChange={(e) => setEmail(e.currentTarget.value)}
       />
-      {process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && (
+      {process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !ehLocal && (
         <Turnstile
           siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY}
           onVerify={onTurnstileVerify}
