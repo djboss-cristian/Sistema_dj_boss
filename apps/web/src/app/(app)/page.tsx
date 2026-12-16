@@ -20,16 +20,18 @@ import {
   type ResumoPainel,
 } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
-import { BotaoSaldos, Saldo } from '@/components/saldos';
+import { BotaoSaldos } from '@/components/saldos';
 import { db } from '@/lib/db';
 import { diaMes } from '@/lib/formatar';
 import { obterAcesso } from '@/lib/sessao';
 import { tem } from '@djboss/core';
 import { LinhaShow } from './eventos/componentes';
 import { PREF_QUADRO_METAS } from './financeiro/abas';
-import { abrirCaixaAcao } from './financeiro/acoes-gerais';
-import { Valor } from './financeiro/componentes';
 import { QuadroConquistas } from './financeiro/metas/quadro';
+import { CartaoResumo } from '@/components/dashboard/CartaoResumo';
+import { AbrirNoCaixa } from '@/components/dashboard/AbrirNoCaixa';
+import { PainelDoCaixa } from '@/components/dashboard/PainelDoCaixa';
+import { Lista } from '@/components/dashboard/Lista';
 import type { ReactNode } from 'react';
 import { normalizarWidgetsPainel, PREF_PAINEL_WIDGETS, type WidgetPainelId } from './painel-widgets';
 import { PersonalizarPainel } from './personalizar-painel';
@@ -350,215 +352,5 @@ export default async function PainelDoDia() {
         );
       })()}
     </>
-  );
-}
-
-/** Resumo da semana: aberto na segunda, recolhido nos outros dias. Sem Financeiro, sem valores. */
-function CartaoResumo({ r, aberto }: { r: ResumoSemanal; aberto: boolean }) {
-  if (!r.resultados && !r.contas && !r.shows && r.alertas.length === 0) return null;
-  return (
-    <details open={aberto} className="painel mb-6">
-      <summary className="cursor-pointer text-xl font-semibold">
-        Resumo da semana <span className="text-base font-normal text-texto-suave">({diaMes(r.semana.de)} a {diaMes(r.semana.ate)})</span>
-      </summary>
-      <div className="mt-3 grid gap-4 md:grid-cols-2">
-        {r.resultados && (
-          <div>
-            <h3 className="font-semibold">
-              Semana passada ({diaMes(r.semanaPassada.de)} a {diaMes(r.semanaPassada.ate)})
-            </h3>
-            <ul className="mt-1 text-sm">
-              {r.resultados.map((x) => (
-                <li key={x.escopo} className="py-1">
-                  <span className="flex justify-between gap-3 font-semibold">
-                    <span>{x.escopo === 'pj' ? 'Empresa (PJ)' : 'Pessoal (PF)'}</span>
-                    <Valor centavos={x.resultadoCentavos} className={x.resultadoCentavos < 0 ? 'text-vermelho' : ''} />
-                  </span>
-                  <span className="block text-texto-suave">
-                    Entradas <Valor centavos={x.entradasCentavos} className="text-verde" /> · saídas <Valor centavos={x.saidasCentavos} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {r.contas && (
-          <div>
-            <h3 className="font-semibold">Contas desta semana</h3>
-            <ul className="mt-1 text-sm">
-              {r.contas.map((x) => (
-                <li key={x.escopo}>
-                  {x.escopo.toUpperCase()}: {x.pagarQuantidade} a pagar (<Valor centavos={x.pagarCentavos} />) · {x.receberQuantidade} a receber (
-                  <Valor centavos={x.receberCentavos} className="text-verde" />)
-                </li>
-              ))}
-              {r.quarta && (
-                <li>
-                  Quarta {diaMes(r.quarta.data)}: <Valor centavos={r.quarta.esperadoCentavos} className="font-semibold" /> esperados da agência
-                </li>
-              )}
-            </ul>
-          </div>
-        )}
-        {r.shows && (
-          <div>
-            <h3 className="font-semibold">Shows desta semana</h3>
-            {r.shows.length === 0 ? (
-              <p className="mt-1 text-sm text-texto-suave">Nenhum show nesta semana.</p>
-            ) : (
-              <ul className="mt-1 text-sm">
-                {r.shows.map((s) => (
-                  <li key={s.id}>
-                    <Link href={`/eventos/${s.id}`} className="hover:underline">
-                      {diaMes(s.data)} - {s.nome}
-                    </Link>{' '}
-                    <span className="text-texto-suave">· {s.cidade}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-        {r.alertas.length > 0 && (
-          <div>
-            <h3 className="font-semibold text-vermelho">Alertas abertos</h3>
-            <ul className="mt-1 list-disc pl-5 text-sm">
-              {r.alertas.map((a) => (
-                <li key={a}>{a}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-      {r.resultados && r.shows && (
-        <a href={`/relatorios/semanal/pdf?referencia=${r.semana.de}`} className="botao-secundario mt-4 inline-block">
-          Baixar PDF
-        </a>
-      )}
-    </details>
-  );
-}
-
-/** Botão que escolhe o caixa (PJ ou PF) e abre a tela pedida do Financeiro. */
-function AbrirNoCaixa({ escopo, destino, children, className }: { escopo: Escopo; destino: string; children: React.ReactNode; className: string }) {
-  return (
-    <form action={abrirCaixaAcao} className="contents">
-      <input type="hidden" name="escopo" value={escopo} />
-      <input type="hidden" name="destino" value={destino} />
-      <button type="submit" className={className}>
-        {children}
-      </button>
-    </form>
-  );
-}
-
-function PainelDoCaixa({ escopo, resumo, saldoCentavos, hoje }: { escopo: Escopo; resumo: ResumoPainel; saldoCentavos: number; hoje: string }) {
-  return (
-    <section className="grid content-start gap-3 rounded-3xl border border-borda bg-superficie-2/50 p-3 sm:p-4" aria-label={nomeDoEscopo(escopo)}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-1">
-        <h2 className="text-2xl font-semibold">{escopo === 'pj' ? 'Empresa (PJ)' : 'Pessoal (PF)'}</h2>
-        <p className="text-sm text-texto-suave">
-          Saldo realizado: <Saldo centavos={saldoCentavos} className="font-semibold text-texto" />
-        </p>
-      </div>
-      {(resumo.itensSemValor > 0 || resumo.orcamentosAtingidos.length > 0) && (
-        <div className="grid gap-2 sm:grid-cols-2">
-          {resumo.itensSemValor > 0 && (
-            <AbrirNoCaixa
-              escopo={escopo}
-              destino="/financeiro/lancamentos?periodo=tudo&status=pendente_valor"
-              className="alerta alerta-amarelo p-3"
-            >
-              <span className="block font-semibold">
-                {resumo.itensSemValor === 1 ? '1 despesa sem valor' : `${resumo.itensSemValor} despesas sem valor`}
-              </span>
-              <span className="block text-sm text-texto-suave">Fora dos totais até informar o valor.</span>
-            </AbrirNoCaixa>
-          )}
-          {resumo.orcamentosAtingidos.length > 0 && (
-            <AbrirNoCaixa
-              escopo={escopo}
-              destino="/financeiro/orcamento"
-              className="alerta alerta-vermelho p-3"
-            >
-              <span className="block font-semibold text-vermelho">Orçamento atingido</span>
-              <span className="block text-sm text-texto-suave">{resumo.orcamentosAtingidos.map((o) => `${o.nome} (${o.percentual}%)`).join(', ')}</span>
-            </AbrirNoCaixa>
-          )}
-        </div>
-      )}
-      <Lista
-        titulo="A pagar"
-        vazio="Nenhuma conta vencida nem vencendo nos próximos 7 dias."
-        atrasados={resumo.pagarAtrasadas}
-        proximos={resumo.pagarProximas}
-        hoje={hoje}
-      />
-      <Lista
-        titulo="A receber"
-        vazio="Nada vencido nem previsto para os próximos 7 dias."
-        atrasados={resumo.receberAtrasadas}
-        proximos={resumo.receberProximas}
-        hoje={hoje}
-        receber
-      />
-      <div className="px-1">
-        <AbrirNoCaixa escopo={escopo} destino="/financeiro" className="text-sm font-semibold text-texto-suave hover:underline">
-          Abrir o Financeiro {escopo.toUpperCase()} ›
-        </AbrirNoCaixa>
-      </div>
-    </section>
-  );
-}
-
-function Lista({
-  titulo,
-  vazio,
-  atrasados,
-  proximos,
-  hoje,
-  receber = false,
-}: {
-  titulo: string;
-  vazio: string;
-  atrasados: ItemAPagar[];
-  proximos: ItemAPagar[];
-  hoje: string;
-  receber?: boolean;
-}) {
-  const itens = [...atrasados, ...proximos];
-  const total = itens.reduce((s, i) => s + i.valorCentavos, 0);
-  return (
-    <section className="painel" aria-label={titulo}>
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-xl font-semibold">{titulo}</h2>
-        {itens.length > 0 && <Valor centavos={total} className="font-semibold" />}
-      </div>
-      {itens.length === 0 ? (
-        <p className="mt-2 text-texto-suave">{vazio}</p>
-      ) : (
-        <ul className="mt-2 divide-y divide-borda">
-          {itens.map((i) => {
-            const atrasado = i.vencimento < hoje;
-            return (
-              <li key={i.id}>
-                <Link
-                  href={i.tipo === 'fatura' ? '/financeiro/cartoes' : `/financeiro/lancamentos/${i.id}`}
-                  className="flex items-baseline justify-between gap-3 py-2 hover:underline"
-                >
-                  <span className="min-w-0">
-                    <span className={`mr-2 text-sm font-semibold ${atrasado ? 'text-vermelho' : 'text-texto-suave'}`}>
-                      {atrasado ? `Atrasado · ${diaMes(i.vencimento)}` : i.vencimento === hoje ? 'Hoje' : diaMes(i.vencimento)}
-                    </span>
-                    {i.descricao}
-                  </span>
-                  <Valor centavos={i.valorCentavos} className={`font-semibold ${receber ? 'text-verde' : ''}`} />
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
   );
 }
