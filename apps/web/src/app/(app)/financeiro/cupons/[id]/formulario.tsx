@@ -1,5 +1,6 @@
 'use client';
-import { useActionState, useMemo, useState } from 'react';
+import { useActionState, useMemo, useRef, useState } from 'react';
+import { DialogoConfirmacao } from '@/components/dialogo-confirmacao';
 import type { Resultado } from '@/lib/acao';
 import { confirmarCupomAcao, descartarCupomAcao, type DadosConfirmacao } from '../acoes';
 
@@ -78,6 +79,9 @@ export function FormularioCupom({
 }) {
   const [estado, confirmar, confirmando] = useActionState<Resultado, FormData>(confirmarCupomAcao, {});
   const [estadoDescarte, descartar, descartando] = useActionState<Resultado, FormData>(descartarCupomAcao, {});
+  // Descarte pede confirmação no diálogo do app (não no confirm() do navegador).
+  const [confirmarDescarte, setConfirmarDescarte] = useState(false);
+  const formDescarte = useRef<HTMLFormElement>(null);
   const [data, setData] = useState(inicial.data);
   const [descricao, setDescricao] = useState(inicial.descricao);
   const [caixaId, setCaixaId] = useState(inicial.caixaId);
@@ -368,19 +372,32 @@ export function FormularioCupom({
           </div>
         </form>
 
-        <form
-          action={descartar}
-          className="flex flex-wrap items-center gap-3"
-          onSubmit={(e) => {
-            if (!confirm('Descartar este cupom? A foto é apagada e nada é lançado.')) e.preventDefault();
-          }}
-        >
+        <form ref={formDescarte} action={descartar} className="flex flex-wrap items-center gap-3">
           <input type="hidden" name="cupomId" value={cupomId} />
-          <button type="submit" disabled={confirmando || descartando} className="text-sm font-semibold text-vermelho underline">
+          <button
+            type="button"
+            onClick={() => setConfirmarDescarte(true)}
+            disabled={confirmando || descartando}
+            className="text-sm font-semibold text-vermelho underline"
+          >
             {descartando ? 'Descartando…' : 'Descartar'}
           </button>
           {estadoDescarte.erro && <span className="text-sm font-semibold text-vermelho">{estadoDescarte.erro}</span>}
         </form>
+        <DialogoConfirmacao
+          aberto={confirmarDescarte}
+          titulo="Descartar este cupom?"
+          rotuloConfirmar="Descartar"
+          ocupado={descartando}
+          erro={estadoDescarte.erro}
+          aoCancelar={() => setConfirmarDescarte(false)}
+          aoConfirmar={() => {
+            setConfirmarDescarte(false);
+            formDescarte.current?.requestSubmit();
+          }}
+        >
+          A foto é apagada e nada é lançado. Esta ação não pode ser desfeita.
+        </DialogoConfirmacao>
       </div>
     </div>
   );

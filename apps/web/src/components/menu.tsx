@@ -95,14 +95,21 @@ export function Menu({ itens, cupom = false }: { itens: ItemMenu[]; cupom?: bool
   return (
     <nav aria-label="Menu principal">
       {/* Mobile: experiência horizontal simples (sem agrupamento visual). */}
-      <ul className="flex gap-1 overflow-x-auto px-3 py-2 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {cupom && (
-          <li className="shrink-0">
-            <ItemLink href={CUPOM.href} texto={CUPOM.texto} icone={CUPOM.icone} ativo={ativo(CUPOM.href)} />
-          </li>
-        )}
-        {[...operacao, ...sistema].map(renderItem)}
-      </ul>
+      <div className="relative lg:hidden">
+        <ul className="flex gap-1 overflow-x-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {cupom && (
+            <li className="shrink-0">
+              <ItemLink href={CUPOM.href} texto={CUPOM.texto} icone={CUPOM.icone} ativo={ativo(CUPOM.href)} />
+            </li>
+          )}
+          {[...operacao, ...sistema].map(renderItem)}
+        </ul>
+        {/* Dica de que o menu continua à direita (a rolagem horizontal é nativa, sem sequestrar). */}
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-fundo to-transparent"
+        />
+      </div>
       <div className="hidden lg:block">
         <p className="px-3 text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-texto-suave/70">{TITULOS_GRUPO.operacao}</p>
         <ul className="mt-2 flex flex-col gap-1">
