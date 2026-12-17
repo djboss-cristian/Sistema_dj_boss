@@ -31,6 +31,7 @@ Percentual baseado em evidência (código, migração, teste). Sem evidência, n
 | Funcionário e Empresário | [PLANO_FUNCIONARIOS_E_EMPRESARIO](../planos/PLANO_FUNCIONARIOS_E_EMPRESARIO.md) | DONE | 100% | Entrega A (pagamento de funcionário) com testes próprios; cadastro de Sócio/Empresário na ficha de pessoa, participação por artista via pivot multi-artista |
 | Saúde Financeira e Score | [fases.md](../../fases.md) | WIP | 60% | Estrutura, histórico de score PF/PJ, indicadores mensais e planos de melhoria do Cloud implementados (`/financeiro/saude-financeira`, migração 0051, 16 testes). Integração oficial com a Serasa depende de contrato e aprovação do dono; hoje o registro é manual/por documento |
 | Publicação | [publicacao.md](../produto/publicacao.md) | WIP | 70% | Banco de produção preparado e app no ar em `sistema-dj-boss.vercel.app`; faltam migrações 0046/0047 no banco de produção (bloqueada pela rede sem IPv6 do dono), domínio e chaves |
+| Comando mestre (Open Finance) | [diagnóstico](../auditoria/2026-12-17-diagnostico-plataforma.md) | WIP | 60% | Fases 1–9 feitas: diagnóstico, política 1 PF + 1 PJ por titular (0048), solicitação e aprovação (0049), painel admin e aviso, adaptadores de provedor, retentativa controlada, resumo bancário e cenários de segurança. Faltam webhooks reais, widget de conexão e a prova com chaves da Pluggy |
 
 ## Fase atual
 
