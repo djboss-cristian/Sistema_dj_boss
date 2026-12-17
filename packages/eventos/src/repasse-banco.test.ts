@@ -3,8 +3,8 @@ import { eq } from 'drizzle-orm';
 import { transacaoBancaria } from '@djboss/db/schema';
 import { AcessoNegado } from '@djboss/core';
 import { conciliacao, importarTransacoes } from '@djboss/financeiro';
-import { criarEvento } from './eventos';
-import { cancelarRepasse, creditoParaQuarta, quartasDeRepasse, registrarRepasse } from './repasses';
+import { criarEvento, definirParcelas } from './eventos';
+import { cancelarRepasse, creditoParaQuarta, parcelasParaQuarta, quartasDeRepasse, registrarRepasse } from './repasses';
 import { montarCenario, SHOW_VERDE } from './teste-apoio';
 
 let c: Awaited<ReturnType<typeof montarCenario>>;
@@ -104,6 +104,35 @@ describe('crédito do banco no recebimento de quarta', () => {
     await registrarRepasse(c.db, c.financeiro, { quarta, dataRecebimento: quarta, valorRecebidoCentavos: esperado, eventoIds: [show] });
     const conc = await conciliacao(c.db, c.financeiro, { escopo: 'pj', de: '2027-03-01', ate: '2027-03-31' });
     expect(conc.recebimentosSemMovimento.map((r) => r.valorRecebidoCentavos)).toEqual([esperado]);
+  });
+
+  it('parcelas do CRM na janela da quarta entram na sugestão, e o crédito diz qual valor paga', async () => {
+    const parcelado = await criarEvento(c.db, c.dono, { ...SHOW_VERDE, nome: 'Parcelado', data: '2027-03-08', cacheCentavos: 200_000 });
+    await definirParcelas(c.db, c.dono, parcelado, [
+      { vencimento: '2027-03-10', valorCentavos: 100_000 },
+      { vencimento: '2027-04-10', valorCentavos: 100_000 },
+    ]);
+    await importarTransacoes(c.db, c.financeiro, {
+      provedor: 'ofx',
+      escopo: 'pj',
+      contaId: c.contaPj,
+      // Valor sem par exato: não é auto-conciliado com os lançamentos da parcela.
+      transacoes: [credito('rb-parcela', '2027-03-10', 105_000, 'PIX parcela exemplo')],
+    });
+    const parcelas = await parcelasParaQuarta(c.db, c.financeiro, quarta);
+    expect(parcelas.map((p) => p.valorCentavos)).toContain(100_000);
+    // O crédito de 105.000 está a 5% da parcela de 100.000: é sugerido para ela.
+    const s = await creditoParaQuarta(c.db, c.financeiro, quarta, [{ valorCentavos: 100_000 }]);
+    expect(s).toMatchObject({ descricao: 'PIX parcela exemplo', esperadoCentavos: 100_000, diferencaCentavos: 5_000 });
+    // Com vários valores esperados, o de valor exato ganha do aproximado.
+    const exato = await creditoParaQuarta(c.db, c.financeiro, quarta, [{ valorCentavos: esperado }, { valorCentavos: 100_000 }]);
+    expect(exato).toMatchObject({ esperadoCentavos: esperado, diferencaCentavos: 0 });
+  });
+
+  it('parcela fora da janela não entra, e quem não tem Financeiro não vê', async () => {
+    const parcelas = await parcelasParaQuarta(c.db, c.financeiro, '2027-03-24');
+    expect(parcelas).toEqual([]);
+    await expect(parcelasParaQuarta(c.db, c.vendedor, quarta)).rejects.toThrow(AcessoNegado);
   });
 
   it('só o Financeiro', async () => {

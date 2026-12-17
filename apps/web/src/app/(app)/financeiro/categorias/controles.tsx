@@ -1,8 +1,9 @@
 'use client';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { sugerirEscopo } from '@djboss/financeiro';
 import { DialogoConfirmacao } from '@/components/dialogo-confirmacao';
-import { Campo, Formulario } from '@/components/formulario';
+import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { criarCategoriaAcao, juntarCategoriasAcao, moverCategoriaAcao, removerCategoriaAcao, renomearCategoriaAcao } from '../acoes-gerais';
 
 /** Setas para mudar a posição da categoria na lista. */
@@ -54,11 +55,35 @@ export function EditarCategoria({
 }
 
 export function NovaCategoria({ escopo, tipo, comLimite = false }: { escopo: 'pj' | 'pf'; tipo: 'receita' | 'despesa'; comLimite?: boolean }) {
+  // O caixa vem sugerido pelo nome da categoria (PF para o que é pessoal, PJ para o negócio).
+  // A pessoa continua livre para escolher o outro antes de salvar.
+  const [nome, setNome] = useState('');
+  const [escopoEscolhido, setEscopoEscolhido] = useState<'' | 'pj' | 'pf'>('');
+  const sugestao = nome.trim() ? sugerirEscopo(nome, tipo) : escopo;
+  const escopoAtual = escopoEscolhido === '' ? sugestao : escopoEscolhido;
   return (
     <Formulario acao={criarCategoriaAcao} rotulo={tipo === 'despesa' ? 'Adicionar categoria de despesa' : 'Adicionar categoria de receita'} className="grid gap-3">
-      <input type="hidden" name="escopo" value={escopo} />
+      <Campo
+        rotulo="Nome"
+        nome="nome"
+        required
+        maxLength={60}
+        value={nome}
+        onChange={(e) => setNome(e.target.value)}
+        placeholder={tipo === 'despesa' ? 'Ex.: Assinaturas' : 'Ex.: Publicidade'}
+      />
+      <Escolha
+        rotulo="Caixa"
+        nome="escopo"
+        value={escopoAtual}
+        onChange={(e) => setEscopoEscolhido(e.target.value as 'pj' | 'pf')}
+        opcoes={[
+          { valor: 'pj', texto: 'PJ — agência' },
+          { valor: 'pf', texto: 'PF — pessoal' },
+        ]}
+        ajuda={`Sugerido pelo nome: ${sugestao === 'pf' ? 'PF (pessoal)' : 'PJ (agência)'}. Você pode trocar.`}
+      />
       <input type="hidden" name="tipo" value={tipo} />
-      <Campo rotulo="Nome" nome="nome" required maxLength={60} placeholder={tipo === 'despesa' ? 'Ex.: Assinaturas' : 'Ex.: Publicidade'} />
       {comLimite && <Campo rotulo="Limite por mês (R$, opcional)" nome="limite" inputMode="decimal" />}
     </Formulario>
   );

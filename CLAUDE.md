@@ -40,6 +40,8 @@ Este é o sistema de gestão da operação artística de Christian André (DJ Bo
 
 \- Regras de negócio que já foram decididas estão na seção "Decisões já tomadas" de fases.md. Não reabrir sem pedido do dono.
 
+\- Nada é apagado de verdade: o que tem valor histórico ou financeiro (lançamentos, eventos, clientes, negociações, contratos, repasses, recibos, comissões, pessoas, usuários, caixas, contas, cartões e a auditoria) só sai pela lixeira, que marca e depois expurga pelo prazo. Lixo residual pode ser apagado: itens já expurgados pela lixeira, dados de teste/seed, o "Zerar dados" da Configuração (admin, com confirmação), arquivos órfãos, importações que falharam por inteiro, logs, execuções de cron antigas, tokens/sessões expirados, inscrições push inválidas e duplicatas exatas criadas por engano (mantendo a sobrevivente). Expurgo sempre com auditoria do que saiu, só por admin ou rotina, e backup antes de expurgos grandes.
+
 
 
 \## Arquivos

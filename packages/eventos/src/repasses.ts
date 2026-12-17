@@ -1,7 +1,7 @@
-import { and, asc, between, desc, eq, gt, gte, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, asc, between, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, notExists, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { vivo, type Db } from '@djboss/db';
-import { caixa, conta, evento, lancamento, repasse, transacaoBancaria } from '@djboss/db/schema';
+import { caixa, conta, evento, eventoParcela, lancamento, repasse, transacaoBancaria } from '@djboss/db/schema';
 import { executarComo, exigir, tem, type Acesso } from '@djboss/core';
 import { somarDias, validar } from '@djboss/financeiro';
 import { rotuloEvento } from './regras';
@@ -227,6 +227,55 @@ export interface CreditoSugerido {
   valorCentavos: number;
   /** Banco − esperado (negativo: veio a menos). */
   diferencaCentavos: number;
+  /** Qual dos valores esperados este crédito parece pagar (o mais próximo). */
+  esperadoCentavos: number;
+}
+
+/**
+ * Parcelas de shows (do CRM ou direto) ainda não recebidas, com o valor em aberto e vencimento na
+ * janela de uma quarta. Entram junto com os repasses na sugestão do crédito do banco.
+ */
+export async function parcelasParaQuarta(
+  db: Db,
+  a: Acesso,
+  quarta: string,
+): Promise<{ eventoId: string; eventoNome: string; numero: number; total: number; vencimento: string; valorCentavos: number }[]> {
+  exigir(a, 'financeiro', 'ver');
+  const linhas = await db
+    .select({
+      eventoId: eventoParcela.eventoId,
+      eventoNome: evento.nome,
+      numero: eventoParcela.numero,
+      total: eventoParcela.total,
+      vencimento: eventoParcela.vencimento,
+      valorCentavos: eventoParcela.valorCentavos,
+    })
+    .from(eventoParcela)
+    .innerJoin(evento, eq(evento.id, eventoParcela.eventoId))
+    .where(
+      and(
+        eq(eventoParcela.ativo, true),
+        eq(eventoParcela.recebidaAntesDoControle, false),
+        vivo(evento),
+        between(eventoParcela.vencimento, somarDias(quarta, -JANELA_CREDITO.antes), somarDias(quarta, JANELA_CREDITO.depois)),
+        // Sem lançamento de cachê pago para esta parcela: ela ainda não entrou.
+        notExists(
+          db
+            .select({ x: sql`1` })
+            .from(lancamento)
+            .where(
+              and(
+                eq(lancamento.eventoId, eventoParcela.eventoId),
+                eq(lancamento.parcelaNumero, eventoParcela.numero),
+                eq(lancamento.origemEvento, 'cache'),
+                eq(lancamento.status, 'pago'),
+              ),
+            ),
+        ),
+      ),
+    )
+    .orderBy(asc(eventoParcela.vencimento), asc(evento.nome));
+  return linhas;
 }
 
 /** Janela em que o depósito da agência costuma aparecer: 2 dias antes até 7 dias depois da quarta. */
@@ -235,11 +284,19 @@ export const JANELA_CREDITO = { antes: 2, depois: 7 } as const;
 export const TOLERANCIA_CREDITO = 0.1;
 
 /**
- * Crédito da conta PJ, ainda sem lançamento e sem recebimento, que parece ser o depósito da quarta:
+ * Crédito da conta PJ, ainda sem lançamento e sem recebimento, que parece ser um depósito da quarta:
  * primeiro o valor exato, senão o mais próximo (até 10%), e entre iguais o mais perto da quarta.
+ * Recebe um valor esperado ou uma lista (repasse dos shows + parcelas do CRM), e devolve qual deles.
  */
-export async function creditoParaQuarta(db: Db, a: Acesso, quarta: string, esperadoCentavos: number): Promise<CreditoSugerido | null> {
+export async function creditoParaQuarta(
+  db: Db,
+  a: Acesso,
+  quarta: string,
+  esperado: number | { valorCentavos: number }[],
+): Promise<CreditoSugerido | null> {
   exigir(a, 'financeiro', 'ver');
+  const esperados = (Array.isArray(esperado) ? esperado.map((e) => e.valorCentavos) : [esperado]).filter((v) => v > 0);
+  if (!esperados.length) return null;
   const candidatos = await db
     .select()
     .from(transacaoBancaria)
@@ -255,19 +312,20 @@ export async function creditoParaQuarta(db: Db, a: Acesso, quarta: string, esper
       ),
     );
   const distancia = (d: string) => Math.abs(Date.parse(`${d}T00:00:00Z`) - Date.parse(`${quarta}T00:00:00Z`));
-  const [melhor] = candidatos
-    .filter((t) => Math.abs(t.valorCentavos - esperadoCentavos) <= esperadoCentavos * TOLERANCIA_CREDITO)
-    .sort(
-      (x, y) =>
-        Math.abs(x.valorCentavos - esperadoCentavos) - Math.abs(y.valorCentavos - esperadoCentavos) || distancia(x.data) - distancia(y.data),
-    );
+  // Para cada crédito, o valor esperado mais próximo que esteja dentro da tolerância.
+  const pares = candidatos
+    .flatMap((t) => esperados.map((alvo) => ({ t, alvo, dif: Math.abs(t.valorCentavos - alvo) })))
+    .filter((p) => p.dif <= p.alvo * TOLERANCIA_CREDITO)
+    .sort((x, y) => x.dif - y.dif || distancia(x.t.data) - distancia(y.t.data));
+  const melhor = pares[0];
   if (!melhor) return null;
   return {
-    transacaoId: melhor.id,
-    data: melhor.data,
-    descricao: melhor.descricao,
-    valorCentavos: melhor.valorCentavos,
-    diferencaCentavos: melhor.valorCentavos - esperadoCentavos,
+    transacaoId: melhor.t.id,
+    data: melhor.t.data,
+    descricao: melhor.t.descricao,
+    valorCentavos: melhor.t.valorCentavos,
+    diferencaCentavos: melhor.t.valorCentavos - melhor.alvo,
+    esperadoCentavos: melhor.alvo,
   };
 }
 

@@ -12,8 +12,8 @@
 ## Outras integrações
 - Trello: sincronização do quadro de shows como visualização para a equipe, enquanto a equipe não migra. Fase posterior.
 - Exportações para contabilidade: PDF, XLSX e CSV.
-- WhatsApp: entrada manual na v1. Automação em fase posterior.
-- Instagram: link na bio com formulário. Captura por mensagens em fase posterior.
+- WhatsApp: manual por link wa.me na v1. Automação (Fase 9): envio pela API oficial do WhatsApp Cloud quando WHATSAPP_TOKEN e WHATSAPP_PHONE_NUMBER_ID existem; texto livre só com a janela de 24h aberta, senão volta ao envio manual.
+- Instagram: link na bio com formulário. Automação (Fase 9): resposta a mensagens diretas pela API oficial quando INSTAGRAM_TOKEN e INSTAGRAM_USER_ID existem.
 
 ## Filtros e busca de dobras
 - Filtros salvos e busca de dobras: Fase 5, sem IA.

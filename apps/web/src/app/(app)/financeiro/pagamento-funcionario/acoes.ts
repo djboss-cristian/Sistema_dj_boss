@@ -7,6 +7,7 @@ import {
   pagarSalario,
   criarAdiantamentoFuncionario,
   registrarEmprestimoFuncionario,
+  pagarFuncionarioConsolidado,
 } from '@djboss/financeiro';
 import { rodar, texto, type Resultado } from '@/lib/acao';
 import { db } from '@/lib/db';
@@ -49,6 +50,26 @@ export async function pagarSalarioAcao(_: Resultado, f: FormData): Promise<Resul
     await pagarSalario(db(), acesso, lancamentoId, { dataPagamento, contaId });
     revalidatePath('/', 'layout');
     return 'Salário marcado como pago.';
+  });
+}
+
+/** Botão único: paga o salário, quita os reembolsos e acerta os vales na mesma conta/data. */
+export async function pagarConsolidadoAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const acesso = await obterAcesso();
+    const pessoaId = texto(f, 'pessoaId');
+    const contaId = texto(f, 'contaId');
+    const dataPagamento = texto(f, 'dataPagamento');
+    const lancamentoSalarioId = texto(f, 'lancamentoSalarioId') || null;
+    if (!ID.test(pessoaId)) throw new Error('Funcionário inválido.');
+    if (!ID.test(contaId)) throw new Error('Escolha a conta do pagamento.');
+    const r = await pagarFuncionarioConsolidado(db(), acesso, { pessoaId, contaId, dataPagamento, lancamentoSalarioId });
+    revalidatePath('/', 'layout');
+    const partes: string[] = [];
+    if (r.salarioPago) partes.push('salário pago');
+    if (r.reembolsadoCentavos > 0) partes.push(`reembolso de ${(r.reembolsadoCentavos / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`);
+    if (r.valesAcertados > 0) partes.push(`${r.valesAcertados} vale(s) acertado(s)`);
+    return partes.length ? `Pagamento registrado: ${partes.join(', ')}.` : 'Nada a pagar para este funcionário.';
   });
 }
 

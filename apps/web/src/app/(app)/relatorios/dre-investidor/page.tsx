@@ -5,7 +5,7 @@ import { dreInvestidor, LINHAS_DRE_INVESTIDOR, PedidoInvalido, type ColunaDreInv
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha } from '@/components/formulario';
 import { db } from '@/lib/db';
-import { escopoAtual } from '@/lib/escopo';
+import { artistaAtual, escopoAtual } from '@/lib/escopo';
 import { exigirRelatorioFinanceiro } from '@/lib/sessao';
 import { dataValida, primeiro } from '../partes';
 
@@ -83,7 +83,9 @@ export default async function PaginaDreInvestidor({ searchParams }: { searchPara
   const ate = dataValida(primeiro(sp.ate)) ?? hojeEmSaoPaulo();
   const artistaPedido = primeiro(sp.artista);
   const artistas = await listarArtistas(db(), acesso).catch(() => [] as { id: string; nome: string }[]);
-  const artistaValido = artistaPedido && artistas.some((a) => a.id === artistaPedido) ? artistaPedido : '';
+  // Sem artista na URL, respeita o artista ativo escolhido no cabeçalho.
+  const artistaBase = artistaPedido ?? (await artistaAtual());
+  const artistaValido = artistaBase && artistas.some((a) => a.id === artistaBase) ? artistaBase : '';
   const artistaId = artistaValido || undefined;
 
   let erro = primeiro(sp.erro);

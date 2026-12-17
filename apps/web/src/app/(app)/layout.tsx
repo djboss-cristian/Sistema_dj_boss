@@ -1,10 +1,12 @@
 import { cookies, headers } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { destinoDaTelaInicial, itensDoMenu, lerMinhasPreferencias, nomesDoUsuario, tem } from '@djboss/core';
+import { destinoDaTelaInicial, itensDoMenu, lerMinhasPreferencias, listarArtistas, nomesDoUsuario, tem } from '@djboss/core';
 import { podeEnviarCupom } from '@djboss/financeiro';
 import { AvisoDesfazer } from '@/components/aviso-desfazer';
 import { Menu } from '@/components/menu';
+import { SeletorArtista } from '@/components/seletor-artista';
+import { artistaAtual } from '@/lib/escopo';
 import { ProvedorSaldos } from '@/components/saldos';
 import { AvisosNoNavegador } from '@/components/avisos';
 import { AlternarTema } from '@/components/tema';
@@ -21,6 +23,9 @@ export default async function LayoutApp({ children }: { children: React.ReactNod
   const acesso = await obterAcesso();
   const prefs = await lerMinhasPreferencias(db(), acesso, { cfg: await limitesDeSessao(), minutosPadrao: env.minutosInatividade });
   const tema = (await cookies()).get('tema')?.value === 'escuro' ? 'escuro' : 'claro';
+  // Seletor de artista ativo: só quando a pessoa pode ver o CRM (onde as pessoas são gerenciadas) e há mais de um.
+  const artistas = tem(acesso, 'crm', 'ver') ? await listarArtistas(db(), acesso).catch(() => []) : [];
+  const artista = await artistaAtual();
   // "Tela inicial": quem abre "/" pelo navegador vai para a tela escolhida (se puder vê-la).
   // Clicar em "Painel do dia" no menu não passa por aqui (o proxy só marca a abertura pelo navegador).
   if ((await headers()).get(CABECALHO_ENTRADA)) {
@@ -42,6 +47,11 @@ export default async function LayoutApp({ children }: { children: React.ReactNod
             </Link>
           </div>
         </div>
+        {artistas.length > 1 && (
+          <div className="px-4 pt-3 lg:px-2">
+            <SeletorArtista artistas={artistas} atual={artista} />
+          </div>
+        )}
         <div className="lg:mt-4">
           <Menu itens={itensDoMenu(acesso)} cupom={podeEnviarCupom(acesso)} />
         </div>

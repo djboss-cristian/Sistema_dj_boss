@@ -20,6 +20,7 @@ Abas da v1 Painel do dia, Financeiro, Eventos e agenda, CRM, Produção, Configu
 ## Regras gerais
 - Auditoria todo lançamento e alteração guarda quem fez e quando. Histórico imutável.
 - Nada é excluído fisicamente no financeiro. Cancelamento com motivo.
+- Lixo residual pode ser apagado: o expurgo da lixeira após o prazo, dados de teste/seed, "Zerar dados" (admin, com confirmação), arquivos órfãos, importações que falharam por inteiro, logs, crons antigos, tokens expirados e duplicatas exatas mantendo a sobrevivente. Todo expurgo deixa auditoria do que saiu.
 - Valores em centavos (inteiros) ou decimal exato. Nunca float.
 - Fuso AmericaSao_Paulo. Moeda BRL. Idioma português (Brasil).
 - Datas em listas e cards DDMM - Nome do show.

@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.producao.example
 
 # Dependências e builds
 node_modules/

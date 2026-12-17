@@ -7,6 +7,12 @@ import { obterAcesso } from './sessao';
 import { escopoInicial } from './tela-inicial';
 
 export const COOKIE_ESCOPO = 'fin_escopo';
+export const COOKIE_ARTISTA = 'artista_ativo';
+
+/** Artista escolhido no seletor do cabeçalho ('' = todos / a agência inteira). */
+export async function artistaAtual(): Promise<string> {
+  return (await cookies()).get(COOKIE_ARTISTA)?.value ?? '';
+}
 
 /**
  * Caixa escolhido no Financeiro: PJ ou PF. Cada aba mostra só o caixa escolhido.

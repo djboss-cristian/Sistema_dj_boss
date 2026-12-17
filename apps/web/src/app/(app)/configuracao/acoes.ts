@@ -6,6 +6,7 @@ import { ITENS_CONFIGURACAO, paraCentavos, salvarConfiguracao } from '@djboss/fi
 import { db } from '@/lib/db';
 import { rodar, texto, type Resultado } from '@/lib/acao';
 import { obterAcesso } from '@/lib/sessao';
+import { zerarDados } from '@djboss/core';
 
 const percentualParaBp = (v: string) => {
   const n = Number(v.replace(',', '.'));
@@ -109,5 +110,14 @@ export async function arquivarModeloAcao(_: Resultado, f: FormData): Promise<Res
     await arquivarModelo(db(), await obterAcesso(), texto(f, 'id'));
     revalidatePath('/', 'layout');
     return 'Modelo arquivado.';
+  });
+}
+
+/** "Zerar dados" (admin): apaga o movimento e mantém os cadastros. Exige a confirmação digitada. */
+export async function zerarDadosAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const r = await zerarDados(db(), await obterAcesso(), { confirmacao: texto(f, 'confirmacao') });
+    revalidatePath('/', 'layout');
+    return r.total === 0 ? 'Nada para zerar.' : `Dados zerados: ${r.total} registros apagados.`;
   });
 }

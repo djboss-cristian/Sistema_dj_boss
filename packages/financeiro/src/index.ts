@@ -18,6 +18,7 @@ export * from './ofx';
 export * from './importacao';
 export * from './conexoes';
 export * from './politica-conexoes';
+export * from './solicitacoes-conexao';
 export * from './sincronizacao';
 export * from './csv-extrato';
 export * from './conciliacao';

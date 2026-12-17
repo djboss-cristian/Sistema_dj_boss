@@ -4,12 +4,13 @@
  * o envio abre o WhatsApp com o texto preenchido e fica registrado.
  * Campo sem dado sai vazio — nunca o nome do campo entre chaves.
  */
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { vivo, type Db } from '@djboss/db';
 import { cliente, clienteContato, evento, mensagemEnviada, modeloMensagem, negociacao } from '@djboss/db/schema';
 import { executarComo, exigir, linkWhatsApp, normalizarTelefone, tem, type Acesso } from '@djboss/core';
 import { veFinanceiroDoShow } from '@djboss/eventos';
 import { clienteDaCarteira } from './clientes';
+import { ETAPAS } from './funil';
 
 export const CAMPOS_MENSAGEM = ['contratante', 'data', 'cidade', 'valor'] as const;
 export type CampoMensagem = (typeof CAMPOS_MENSAGEM)[number];
@@ -146,6 +147,62 @@ export async function dadosMensagem(
     }
   }
   return { contratante, data, cidade, valorCentavos, telefone };
+}
+
+export interface EnvioPreparado {
+  clienteId: string;
+  clienteNome: string;
+  telefone: string | null;
+  /** Modelo com os campos já preenchidos (contratante, data, cidade, valor). */
+  texto: string;
+  /** [] quando não há show futuro nem negociação: os campos de data/valor ficam vazios. */
+  alvos: { negociacaoId: string | null; eventoId: string | null; rotulo: string }[];
+}
+
+/**
+ * Monta a mensagem de um modelo para um cliente: texto preenchido com os dados da negociação
+ * ou do próximo show (o mais próximo primeiro), telefone principal e os alvos possíveis.
+ * Cliente sem telefone volta com `telefone: null` (a tela pede o número).
+ */
+export async function prepararEnvio(
+  db: Db,
+  a: Acesso,
+  d: { clienteId: string; modeloId: string },
+): Promise<EnvioPreparado> {
+  exigir(a, 'crm', 'ver');
+  const c = await clienteDaCarteira(db, a, d.clienteId);
+  const [m] = await db.select().from(modeloMensagem).where(and(eq(modeloMensagem.id, d.modeloId), isNull(modeloMensagem.apagadoEm)));
+  if (!m) throw new Error('Modelo não encontrado.');
+  const telefone = await telefonePrincipal(db, a, d.clienteId);
+
+  const negociacoes = await db
+    .select({ id: negociacao.id, etapa: negociacao.etapa, dataDesejada: negociacao.dataDesejada })
+    .from(negociacao)
+    .where(and(eq(negociacao.clienteId, d.clienteId), vivo(negociacao)))
+    .orderBy(asc(sql`coalesce(${negociacao.dataDesejada}, '9999-12-31')`));
+  const shows = await db
+    .select({ id: evento.id, data: evento.data, nome: evento.nome })
+    .from(evento)
+    .where(and(eq(evento.clienteId, d.clienteId), vivo(evento)))
+    .orderBy(asc(evento.data));
+
+  const alvos = [
+    ...shows.map((e) => ({ negociacaoId: null, eventoId: e.id, rotulo: `Show ${dataBR(e.data)} · ${e.nome}` })),
+    ...negociacoes.map((n) => ({
+      negociacaoId: n.id,
+      eventoId: null,
+      rotulo: `Negociação${n.dataDesejada ? ` · ${dataBR(n.dataDesejada)}` : ''} (${ETAPAS.find((e) => e.valor === n.etapa)?.texto ?? n.etapa})`,
+    })),
+  ];
+  const primeiro = alvos[0] ?? { negociacaoId: null, eventoId: null };
+  const dados = await dadosMensagem(db, a, { clienteId: d.clienteId, ...primeiro });
+  return {
+    clienteId: d.clienteId,
+    clienteNome: c.nome,
+    telefone: dados.telefone,
+    texto: preencherMensagem(m.texto, dados),
+    alvos,
+  };
 }
 
 /**

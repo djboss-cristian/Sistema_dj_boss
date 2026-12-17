@@ -18,17 +18,17 @@ Percentual baseado em evidência (código, migração, teste). Sem evidência, n
 | 06 | [plano-fase-6](../../plano-fase-6.md) | WIP | 80% | System One com prévia e Open Finance codificado; integrações bancárias ainda sem chaves reais |
 | 07 | [plano-fase-7](../../plano-fase-7.md) | DONE | 100% | Relatórios diários/semanais/mensais, dívidas, consórcio, exportações, DRE |
 | 08 | [plano-fase-8](../../plano-fase-8.md) | DONE | 100% | Assistente com IA: filtros em linguagem natural, limites, histórico só admin |
-| 09 | [fases.md](../../fases.md) | WIP | 20% | Extras aprovados (Bloco C) feitos; WhatsApp/Instagram automáticos e integração bancária ampliada pendentes |
+| 09 | [fases.md](../../fases.md) | WIP | 70% | Extras do Bloco C feitos; envio automático de WhatsApp e Instagram (pacote CRM, com testes), testes da integração Inter PJ e a tela de Mensagens do CRM (`/crm/mensagens`: modelo → texto preenchido → envio registrado na linha do tempo + WhatsApp pronto). Falta mais bancos. Chaves reais (WhatsApp/Instagram, bancos) dependem do dono |
 
 **Trabalho paralelo às fases:**
 
 | Frente | Documento | Status | % | Observação |
 |---|---|---|---|---|
-| Pivot multi-artista | [PLANO_AGENCIA_MULTI_ARTISTA](../../PLANO_AGENCIA_MULTI_ARTISTA.md) | WIP | 20% | Fase 1 do plano (schema, artistaId, regime tributário) aplicada na migração 0044; faltam fases 2 a 5 |
+| Pivot multi-artista | [PLANO_AGENCIA_MULTI_ARTISTA](../../PLANO_AGENCIA_MULTI_ARTISTA.md) | DONE | 100% | Schema, imposto por regime, DRE por artista, repasse, PF do vendedor, seletor de artista, convite e "Zerar dados" com testes. Open Finance e publicação seguem como pendências do dono |
 | Bloco A (pronto para uso real) | [pendencias.md](../../pendencias.md) | DONE | 100% | Revisão de LGPD, permissões, regras confirmadas |
 | Bloco B (automação) | [pendencias.md](../../pendencias.md) | DONE | 100% | Cupom com IA, conciliação, reembolso, adiantamentos |
 | Bloco C (extras aprovados) | [pendencias.md](../../pendencias.md) | DONE | 100% | Migração 0043, branch `bloco-c-extras` |
-| Funcionário e Empresário | [PLANO_FUNCIONARIOS_E_EMPRESARIO](../planos/PLANO_FUNCIONARIOS_E_EMPRESARIO.md) | WIP | 50% | Entrega A feita; Entrega B resolvida pelo pivot multi-artista |
+| Funcionário e Empresário | [PLANO_FUNCIONARIOS_E_EMPRESARIO](../planos/PLANO_FUNCIONARIOS_E_EMPRESARIO.md) | DONE | 100% | Entrega A (pagamento de funcionário) com testes próprios; cadastro de Sócio/Empresário na ficha de pessoa, participação por artista via pivot multi-artista |
 | Publicação | [publicacao.md](../produto/publicacao.md) | WIP | 70% | Banco de produção preparado e app no ar em `sistema-dj-boss.vercel.app`; faltam migrações 0046/0047 no banco de produção, domínio e chaves |
 
 ## Fase atual
@@ -43,9 +43,9 @@ Nenhuma fase começa `WIP` se a anterior não estiver `DONE`, salvo autorizaçã
 
 ## Resumo geral
 
-- **9 fases principais**: estimativa de **~87%** de média (Fase 0 a 9).
-- **Incluindo as frentes paralelas**: **~72%** de média (11 frentes).
-- Base: 83 telas, 22 rotas de API, 112 arquivos de teste, 1156 testes passando e typecheck limpo (17/12/2026).
+- **9 fases principais**: estimativa de **~89%** de média (Fase 0 a 9).
+- **Incluindo as frentes paralelas**: **~74%** de média (11 frentes).
+- Base: 84 telas, 23 rotas de API, 119 arquivos de teste, 1216 testes passando e typecheck limpo (17/12/2026).
 - É uma estimativa por evidência, não uma contagem exata: fases sem critério de pronto mensurável pesam menos.
 
 ## Pendências manuais (dependem do dono)

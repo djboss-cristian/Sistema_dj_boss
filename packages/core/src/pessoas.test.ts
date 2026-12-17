@@ -15,6 +15,7 @@ import {
   darAcesso,
   editarPessoa,
   esquemaPessoa,
+  listarArtistas,
   listarPessoas,
   mascararCpf,
   moverPessoa,
@@ -224,5 +225,40 @@ describe('cadastro de pessoas', () => {
     });
     await expect(darAcesso(db, admin, id, perfilId)).rejects.toThrow('Esse e-mail já é de outro usuário.');
     await expect(darAcesso(db, prodEditar, id, perfilId)).rejects.toBeInstanceOf(AcessoNegado);
+  });
+
+  it('ficha de sócio/empresário: tipo, regime, documento e comissão da agência', async () => {
+    const id = await criarPessoa(db, admin, {
+      nomeCompleto: 'Sócio Exemplo',
+      tipoPessoa: 'socio',
+      regimeTributario: 'simples_nacional',
+      documento: '11222333000181',
+      percentualAgenciaBp: 5000,
+    });
+    const p = await obterPessoa(db, admin, id);
+    expect(p).toMatchObject({ tipoPessoa: 'socio', regimeTributario: 'simples_nacional', documento: '11222333000181', percentualAgenciaBp: 5000 });
+
+    await editarPessoa(db, prodEditar, id, { percentualAgenciaBp: 2000, regimeTributario: 'mei' });
+    const editada = await obterPessoa(db, admin, id);
+    expect(editada).toMatchObject({ tipoPessoa: 'socio', percentualAgenciaBp: 2000, regimeTributario: 'mei' });
+  });
+
+  it('ficha de sócio: recusa documento e percentual inválidos', async () => {
+    await expect(criarPessoa(db, admin, { nomeCompleto: 'Sócio Ruim', documento: '123' })).rejects.toThrow();
+    await expect(criarPessoa(db, admin, { nomeCompleto: 'Sócio Ruim', percentualAgenciaBp: 10001 })).rejects.toThrow();
+    await expect(criarPessoa(db, admin, { nomeCompleto: 'Sócio Ruim', tipoPessoa: 'cliente' as never })).rejects.toThrow();
+  });
+
+  it('listarArtistas inclui quem é artista pelo tipo ou pela função', async () => {
+    const porTipo = await criarPessoa(db, admin, { nomeCompleto: 'Artista Por Tipo', tipoPessoa: 'artista' });
+    const [fArtista] = await db.insert(funcao).values({ nome: 'Artista' }).returning({ id: funcao.id });
+    const porFuncao = await criarPessoa(db, admin, { nomeCompleto: 'Artista Por Função', funcaoId: fArtista!.id });
+    const socios = await criarPessoa(db, admin, { nomeCompleto: 'Sócio Não Artista', tipoPessoa: 'socio' });
+    const lista = await listarArtistas(db, admin);
+    const ids = lista.map((a) => a.id);
+    expect(ids).toContain(porTipo);
+    expect(ids).toContain(porFuncao);
+    expect(ids).not.toContain(socios);
+    expect(lista.find((a) => a.id === porTipo)!.nome).toBe('Artista Por Tipo');
   });
 });

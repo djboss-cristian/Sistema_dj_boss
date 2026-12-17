@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { tem } from '@djboss/core';
-import { listarFuncionariosParaPagamento, listarCaixas, listarContas, tiposDoEscopo, hojeEmSaoPaulo, formatarReais } from '@djboss/financeiro';
+import { listarFuncionariosParaPagamento, listarCaixas, listarContas, tiposDoEscopo, hojeEmSaoPaulo, formatarReais, historicoValesDaPessoa } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
@@ -13,6 +13,7 @@ import {
   pagarSalarioAcao,
   adiantarFuncionarioAcao,
   emprestarFuncionarioAcao,
+  pagarConsolidadoAcao,
 } from './acoes';
 
 export const metadata: Metadata = { title: 'Pagamento de funcionário' };
@@ -36,6 +37,11 @@ export default async function PaginaPagamentoFuncionario() {
     listarContas(db(), acesso),
   ]);
 
+  const historicos = new Map(
+    await Promise.all(
+      funcionarios.map(async (f) => [f.pessoaId, await historicoValesDaPessoa(db(), acesso, f.pessoaId).catch(() => null)] as const),
+    ),
+  );
   const caixasDoEscopo = new Set(caixas.filter((c) => tiposDoEscopo(escopo).includes(c.tipo)).map((c) => c.id));
   const contasDoEscopo = contas.filter((c) => caixasDoEscopo.has(c.caixaId));
   const caixaPj = caixas.find((c) => c.tipo === 'operacional_pj') ?? caixas.find((c) => caixasDoEscopo.has(c.id));
@@ -99,9 +105,51 @@ export default async function PaginaPagamentoFuncionario() {
                     <p className="text-xs text-texto-suave">A reembolsar</p>
                     <p className="mt-1 text-lg font-semibold tabular-nums">{formatarReais(f.totalReembolsarCentavos)}</p>
                     {f.totalReembolsarCentavos > 0 ? (
-                      <Link className="text-xs link" href="/financeiro/reembolsos">Ver reembolsos</Link>
+                      <div className="flex flex-wrap gap-3">
+                        <Link className="text-xs link" href="/financeiro/reembolsos">Ver reembolsos</Link>
+                        <a
+                          className="text-xs link"
+                          href={`/financeiro/comprovantes?tipo=reembolso&pessoa=${f.pessoaId}&lancamentos=${f.reembolsoLancamentoIds.join(',')}&data=${hoje}`}
+                          target="_blank"
+                          rel="noopener"
+                        >
+                          Comprovante
+                        </a>
+                      </div>
                     ) : <p className="text-xs text-texto-suave">Nada pendente</p>}
                   </div>
+                </div>
+
+                <div className="mt-3 rounded-xl border border-acento/40 bg-superficie-2/50 p-3">
+                  <p className="text-xs text-texto-suave">Pagamento deste mês (conta final)</p>
+                  <p className="mt-1 text-xl font-bold tabular-nums">{formatarReais(f.contaDoPagamento.totalCentavos)}</p>
+                  <p className="mt-1 text-xs text-texto-suave tabular-nums">
+                    Salário {f.contaDoPagamento.salarioCentavos != null ? formatarReais(f.contaDoPagamento.salarioCentavos) : 'não definido'}
+                    {' + '}reembolso {formatarReais(f.contaDoPagamento.reembolsoCentavos)}
+                    {' − '}vale {formatarReais(f.contaDoPagamento.valeCentavos)}
+                  </p>
+                  <p className="mt-1 text-xs text-texto-suave">
+                    {f.contaDoPagamento.valeCentavos > 0
+                      ? 'O vale em aberto é descontado do salário. O reembolso é somado (ele pagou do bolso).'
+                      : 'Sem vale a descontar. O reembolso, quando houver, é somado ao salário.'}
+                  </p>
+                  {podeEditar && (
+                    <Formulario acao={pagarConsolidadoAcao} rotulo="Pagar tudo de uma vez" rotuloEnviando="Pagando..." classeBotao="text-sm mt-3">
+                      <input type="hidden" name="pessoaId" value={f.pessoaId} />
+                      <input type="hidden" name="lancamentoSalarioId" value={f.salarioDoMes?.status !== 'pago' ? f.salarioDoMes?.id ?? '' : ''} />
+                      <label className="bloco-campo">
+                        <span className="etiqueta-campo">Conta</span>
+                        <select className="campo" name="contaId" required defaultValue="">
+                          <option value="">Selecione...</option>
+                          {contasDoEscopo.map((c) => <option key={c.id} value={c.id}>{c.apelido}</option>)}
+                        </select>
+                      </label>
+                      <label className="bloco-campo">
+                        <span className="etiqueta-campo">Data</span>
+                        <input className="campo" type="date" name="dataPagamento" defaultValue={hoje} required />
+                      </label>
+                    </Formulario>
+                  )}
                 </div>
 
                 {podeEditar && (
@@ -206,7 +254,10 @@ export default async function PaginaPagamentoFuncionario() {
                           {f.adiantamentos.map((a) => (
                             <li key={a.id} className="flex flex-wrap justify-between gap-2">
                               <span>{a.data.split('-').reverse().slice(0, 2).join('/')} — {a.descricao}</span>
-                              <span className="tabular-nums">{formatarReais(a.valorCentavos)} · saldo {formatarReais(a.saldoCentavos)} ({a.situacao === 'a_devolver' ? 'a devolver' : a.situacao === 'a_completar' ? 'a completar' : 'zerado'})</span>
+                              <span className="tabular-nums">
+                                {formatarReais(a.valorCentavos)} · saldo {formatarReais(a.saldoCentavos)} ({a.situacao === 'a_devolver' ? 'a devolver' : a.situacao === 'a_completar' ? 'a completar' : 'zerado'}) ·{' '}
+                                <a className="link" href={`/financeiro/comprovantes?tipo=vale&id=${a.id}`} target="_blank" rel="noopener">Comprovante</a>
+                              </span>
                             </li>
                           ))}
                         </ul>
@@ -215,6 +266,32 @@ export default async function PaginaPagamentoFuncionario() {
                         </p>
                       </div>
                     )}
+                    {(() => {
+                      const h = historicos.get(f.pessoaId);
+                      if (!h || h.vales.length === 0) return null;
+                      return (
+                        <div className="mt-3 rounded-xl border border-borda p-3">
+                          <p className="text-sm font-medium">Histórico de vales</p>
+                          <p className="mt-1 text-xs text-texto-suave">
+                            {h.vales.length} vale(s) · recebido {formatarReais(h.totalRecebidoCentavos)} · gasto {formatarReais(h.totalGastoCentavos)} · saldo em aberto{' '}
+                            <strong className={h.saldoAcumuladoCentavos > 0 ? 'text-vermelho' : h.saldoAcumuladoCentavos < 0 ? 'text-ambar' : 'text-verde'}>
+                              {formatarReais(h.saldoAcumuladoCentavos)}
+                            </strong>
+                          </p>
+                          <ul className="mt-2 space-y-1 text-sm text-texto-suave">
+                            {h.vales.map((v) => (
+                              <li key={v.id} className="flex flex-wrap justify-between gap-2">
+                                <span>{v.data.split('-').reverse().slice(0, 2).join('/')} — {v.descricao}</span>
+                                <span className="tabular-nums">
+                                  {formatarReais(v.valorCentavos)} · saldo {formatarReais(v.saldoCentavos)} ·{' '}
+                                  {v.acertado ? 'acertado' : v.situacao === 'a_devolver' ? 'a devolver' : v.situacao === 'a_completar' ? 'a completar' : 'zerado'}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      );
+                    })()}
                   </details>
                 )}
               </section>

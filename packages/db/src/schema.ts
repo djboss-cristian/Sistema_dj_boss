@@ -1429,6 +1429,38 @@ export const conexaoBancaria = pgTable('conexao_bancaria', {
   criadoEm: criadoEm(),
 });
 
+/**
+ * Pedido de conexões bancárias adicionais (além da política de 1 PF + 1 PJ por titular).
+ * O administrador aprova, recusa ou revoga no painel autenticado; nada é aprovado por link de e-mail.
+ * Nada é apagado: a linha guarda o histórico inteiro da decisão.
+ */
+export const solicitacaoConexao = pgTable(
+  'solicitacao_conexao',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    solicitanteId: uuid('solicitante_id').notNull().references(() => usuario.id),
+    /** Titular das conexões. Normalmente é o próprio solicitante. */
+    titularId: uuid('titular_id').notNull().references(() => usuario.id),
+    escopo: escopoFinanceiroEnum('escopo').notNull(),
+    quantidade: integer('quantidade').notNull(),
+    justificativa: text('justificativa').notNull(),
+    situacao: text('situacao').notNull().default('pendente'),
+    decididoPor: uuid('decidido_por').references(() => usuario.id),
+    decididoEm: timestamp('decidido_em', { withTimezone: true }),
+    motivoDecisao: text('motivo_decisao'),
+    /** Quantos dias a liberação vale a partir da decisão. Null = sem prazo. */
+    validadeDias: integer('validade_dias'),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('solicitacao_conexao_quantidade', sql`${t.quantidade} > 0`),
+    check('solicitacao_conexao_situacao', sql`${t.situacao} in ('pendente', 'aprovada', 'recusada', 'revogada')`),
+    check('solicitacao_conexao_validade', sql`${t.validadeDias} is null or ${t.validadeDias} > 0`),
+    index('solicitacao_conexao_situacao').on(t.situacao),
+    index('solicitacao_conexao_titular').on(t.titularId),
+  ],
+);
+
 /** Movimento vindo do banco, antes de virar (ou ser ligado a) um lançamento. */
 export const transacaoBancaria = pgTable(
   'transacao_bancaria',

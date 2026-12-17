@@ -5,7 +5,7 @@ import { listarArtistasParaRepasse, listarRepassesArtista, listarContas, listarC
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
-import { escopoAtual } from '@/lib/escopo';
+import { artistaAtual, escopoAtual } from '@/lib/escopo';
 import { exigirModulo } from '@/lib/sessao';
 import { registrarRepasseArtistaAcao } from './acoes';
 
@@ -23,10 +23,11 @@ export default async function PaginaRepasseArtista() {
   const escopo = await escopoAtual();
   const podeEditar = tem(acesso, 'financeiro', 'editar');
   const hoje = hojeEmSaoPaulo();
+  const artista = await artistaAtual();
 
   const [artistas, repasses, caixas, contas] = await Promise.all([
     listarArtistasParaRepasse(db(), acesso),
-    listarRepassesArtista(db(), acesso),
+    listarRepassesArtista(db(), acesso, artista || null),
     listarCaixas(db(), acesso),
     listarContas(db(), acesso),
   ]);
@@ -42,6 +43,12 @@ export default async function PaginaRepasseArtista() {
         titulo={`Repasses de artista · ${escopo.toUpperCase()}`}
         ajuda="Repasse da agência para cada artista (divisão de lucros / percentual do contrato). O valor é registrado manualmente e vira um lançamento de despesa na categoria Repasse a Artista (PJ), auditável."
       />
+      {artista && (
+        <p className="ajuda mb-4">
+          Mostrando só os repasses de <strong>{artistas.find((a) => a.id === artista)?.nomeArtistico ?? artistas.find((a) => a.id === artista)?.nomeCompleto ?? 'um artista'}</strong> (artista ativo no
+          cabeçalho). Escolha &quot;Todos&quot; no seletor para ver tudo.
+        </p>
+      )}
 
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <div className="painel">

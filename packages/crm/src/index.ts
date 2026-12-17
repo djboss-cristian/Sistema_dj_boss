@@ -14,5 +14,6 @@ export * from './venda';
 export * from './comissoes';
 export * from './metas-vendedor';
 export * from './mensagens';
+export * from './automacao';
 export * from './linha-do-tempo';
 export * from './datas-livres';

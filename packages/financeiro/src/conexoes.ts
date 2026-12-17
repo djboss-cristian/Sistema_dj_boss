@@ -6,6 +6,7 @@ import { conexaoBancaria } from '@djboss/db/schema';
 import { executarComo, exigir, tem, type Acesso } from '@djboss/core';
 import { lerConfiguracao } from './configuracao';
 import { podeAbrirConexao, resumoDaPolitica, usoDoTitular } from './politica-conexoes';
+import { limitesLiberados } from './solicitacoes-conexao';
 import type { Escopo } from './escopo';
 import { validar } from './validar';
 
@@ -44,7 +45,9 @@ export async function criarConexao(db: Db, acesso: Acesso, dados: z.input<typeof
   // até serem associadas a alguém pelo administrador.
   const jaExiste = !!d.idExterno && todas.some((c) => c.idExterno === d.idExterno && c.provedor === d.provedor);
   if (d.titularId) {
-    const decisao = podeAbrirConexao(usoDoTitular(todas, titularId), d.escopo, {}, jaExiste);
+    // Liberações aprovadas pelo administrador (solicitacao_conexao) ampliam o limite padrão.
+    const { extrasPf, extrasPj } = await limitesLiberados(db, titularId);
+    const decisao = podeAbrirConexao(usoDoTitular(todas, titularId), d.escopo, { extrasPf, extrasPj }, jaExiste);
     if (!decisao.ok) throw new Error(decisao.erro ?? 'Limite de conexões atingido.');
   } else if (jaExiste) {
     throw new Error('Esta conexão já está autorizada.');

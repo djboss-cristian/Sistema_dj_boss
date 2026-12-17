@@ -55,6 +55,32 @@ export const CATEGORIAS_PADRAO: { nome: string; tipo: Tipo; subcategorias: strin
   { nome: 'Outras entradas pessoais', tipo: 'receita', subcategorias: [], escopo: 'pf' },
 ];
 
+/**
+ * Sugere o caixa (PJ da agência ou PF pessoal) de uma categoria pelo nome, para a pessoa não ter
+ * que pensar nisso ao criar. A sugestão é só uma escolha prévia: quem cria pode trocar.
+ *
+ * Critério: despesas e receitas claramente pessoais (casa, família, saúde, lazer, salário/pró-labore
+ * recebido) são PF; o que é do negócio (shows, equipe, logística, escritório, impostos, equipamento)
+ * fica no PJ. Nomes que não dizem nada ficam no PJ, como antes.
+ */
+export function sugerirEscopo(nome: string, tipo: Tipo): Escopo {
+  const n = nome
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase();
+
+  const palavrasPf = [
+    'moradia', 'casa', 'aluguel', 'mercado', 'supermercado', 'alimentacao', 'saude', 'medic', 'farmacia',
+    'transporte pessoal', 'lazer', 'luz', 'energia', 'agua', 'gas', 'telefone pessoal', 'celular pessoal',
+    'escola', 'educa', 'familia', 'filho', 'vestuario', 'roupa', 'pessoal', 'aniversario', 'presente',
+    'academia', 'streaming', 'assinatura pessoal', 'pedagio pessoal',
+  ];
+  const palavrasReceitaPf = ['salario', 'pro-labore recebido', 'prolabore recebido', 'entrada pessoal', 'entradas pessoais', 'renda pessoal', 'restituicao'];
+
+  const ehPf = palavrasPf.some((p) => n.includes(p)) || (tipo === 'receita' && palavrasReceitaPf.some((p) => n.includes(p)));
+  return ehPf ? 'pf' : 'pj';
+}
+
 /** Ajuda de custo do show (receita): usada no comparativo cachê × ajuda de custo. Caixa PJ. */
 export const CATEGORIA_AJUDA_DE_CUSTO = { categoria: 'Shows', subcategoria: 'Ajuda de custo', tipo: 'receita' as Tipo, escopo: 'pj' as Escopo };
 /** Equipe do show (despesa): usada no custo de equipe por show. Caixa PJ. */

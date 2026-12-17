@@ -8,6 +8,7 @@ const ABAS = [
   { href: '/crm/simulador', texto: 'Simulador' },
   { href: '/crm/dobras', texto: 'Dobras' },
   { href: '/crm/reativacao', texto: 'Reativação' },
+  { href: '/crm/mensagens', texto: 'Mensagens' },
   { href: '/crm/vendas', texto: 'Minhas vendas' },
   { href: '/crm/metas', texto: 'Metas' },
 ] as const;

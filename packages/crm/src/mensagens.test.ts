@@ -4,7 +4,8 @@ import { usuario } from '@djboss/db/schema';
 import type { Db } from '@djboss/db';
 import { AcessoNegado, carregarAcesso, criarUsuario, definirPermissao, type Acesso } from '@djboss/core';
 import { adicionarContato, criarCliente } from './clientes';
-import { listarModelosMensagem, preencherMensagem, linkWhatsAppComTexto, registrarMensagem } from './mensagens';
+import { criarNegociacao } from './funil';
+import { listarModelosMensagem, preencherMensagem, linkWhatsAppComTexto, prepararEnvio, registrarMensagem } from './mensagens';
 import { linhaDoTempo } from './linha-do-tempo';
 
 let db: Db;
@@ -93,6 +94,42 @@ describe('registrar mensagem e linha do tempo', () => {
   it('a mensagem aparece na linha do tempo do cliente', async () => {
     const itens = await linhaDoTempo(db, ana, casa);
     expect(itens.some((i) => i.tipo === 'mensagem' && i.detalhe === 'Oi Ana da casa!')).toBe(true);
+  });
+});
+
+describe('preparar envio pela tela', () => {
+  it('preenche o modelo com os dados da negociação, acha o telefone e lista os alvos', async () => {
+    const neg = await criarNegociacao(db, ana, { clienteId: casa, titulo: 'Formatura', valorCentavos: 900000, dataDesejada: '2026-12-12' });
+    const modelos = await listarModelosMensagem(db, ana);
+    const proposta = modelos.find((m) => m.nome === 'Proposta')!;
+    const p = await prepararEnvio(db, ana, { clienteId: casa, modeloId: proposta.id });
+    expect(p.telefone).toBe('5541999998888');
+    expect(p.texto).toContain('Ana da casa');
+    expect(p.texto).toContain('12/12/2026');
+    expect(p.texto).toContain('R$ 9.000,00');
+    // O alvo mais próximo vem primeiro e a negociação é identificável.
+    expect(p.alvos[0]).toMatchObject({ negociacaoId: neg });
+    expect(p.alvos[0]!.rotulo).toMatch(/Negociação · 12\/12\/2026 \(Lead\)/);
+  });
+
+  it('campo sem dado sai vazio, nunca entre chaves', async () => {
+    const modelos = await listarModelosMensagem(db, ana);
+    const p = await prepararEnvio(db, ana, { clienteId: casa, modeloId: modelos[0]!.id });
+    expect(p.texto).not.toMatch(/\{[a-z]+\}/);
+  });
+
+  it('modelo apagado ou cliente de outra carteira é recusado', async () => {
+    const modelos = await listarModelosMensagem(db, ana);
+    await expect(prepararEnvio(db, ana, { clienteId: casa, modeloId: '00000000-0000-4000-8000-000000000000' })).rejects.toThrow(/não encontrado/i);
+    await expect(prepararEnvio(db, bruno, { clienteId: casa, modeloId: modelos[0]!.id })).rejects.toThrow(AcessoNegado);
+  });
+
+  it('cliente sem telefone volta com telefone nulo', async () => {
+    const semTel = await criarCliente(db, ana, { nome: 'Casa sem telefone' });
+    const modelos = await listarModelosMensagem(db, ana);
+    const p = await prepararEnvio(db, ana, { clienteId: semTel, modeloId: modelos[0]!.id });
+    expect(p.telefone).toBeNull();
+    expect(p.alvos).toEqual([]);
   });
 
   it('vendedor de outra carteira não vê a linha do tempo', async () => {

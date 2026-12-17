@@ -5,13 +5,13 @@ import { DIA_PADRAO, itensDeConfiguracao, itensPorSecao, type ItemConfiguracao }
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
 import { db } from '@/lib/db';
-import { dataHora, ehAdministrador } from '@djboss/core';
+import { dataHora, ehAdministrador, previaZerarDados } from '@djboss/core';
 import { modeloDeContratoAtivo } from '@djboss/crm';
 import { listarTodosOsModelos } from '@djboss/producao';
 import { enviarModeloContratoAcao } from '../crm/acoes-venda';
 import { valorParaCampo } from '@/lib/formatar';
 import { exigirAdministradorOu404 } from '@/lib/sessao';
-import { salvarConfiguracaoAcao } from './acoes';
+import { salvarConfiguracaoAcao, zerarDadosAcao } from './acoes';
 import { ModelosDeDocumento } from './modelos';
 
 /** Itens que agora são editados como modelos de documento (a linha antiga fica no banco, só para consulta). */
@@ -30,6 +30,8 @@ export default async function PaginaConfiguracao({ searchParams }: { searchParam
   const modelo = ehAdministrador(acesso) && atual.secao === 'documentos' ? await modeloDeContratoAtivo(db()) : null;
   const ehDocumentos = atual.secao === 'documentos';
   const modelosDeDocumento = ehDocumentos ? await listarTodosOsModelos(db(), acesso) : null;
+  const previaZerar = ehAdministrador(acesso) ? (await previaZerarDados(db(), acesso)).filter((p) => p.registros > 0) : [];
+  const totalZerar = previaZerar.reduce((s, p) => s + p.registros, 0);
 
   return (
     <>
@@ -127,6 +129,29 @@ export default async function PaginaConfiguracao({ searchParams }: { searchParam
               </li>
             ))}
           </ul>
+          {ehAdministrador(acesso) && (
+            <section id="zerar-dados" className="painel mt-4 border-vermelho/50" aria-labelledby="t-zerar">
+              <h3 id="t-zerar" className="text-lg font-bold">
+                Zerar dados
+              </h3>
+              <p className="ajuda mt-1">
+                Começar do zero: apaga lançamentos, shows, clientes, produção, modelos e movimentos bancários. Mantém usuários, pessoas, caixas, contas,
+                cartões, categorias e configuração. Não tem como desfazer.
+              </p>
+              {previaZerar.length > 0 && (
+                <p className="mt-2 text-sm">
+                  Sai agora: {previaZerar.slice(0, 8).map((p) => `${p.registros} em ${p.tabela}`).join(', ')}
+                  {previaZerar.length > 8 ? ` e mais ${previaZerar.length - 8} tabelas` : ''} · total {totalZerar} registros.
+                </p>
+              )}
+              <Formulario acao={zerarDadosAcao} rotulo="Zerar dados" rotuloEnviando="Zerando…" variante="perigo" className="mt-3 grid gap-3">
+                <label className="block">
+                  <span className="rotulo">Para confirmar, escreva ZERAR</span>
+                  <input name="confirmacao" autoComplete="off" className="campo" />
+                </label>
+              </Formulario>
+            </section>
+          )}
           {atual.secao === 'financeiro' && (
             <p className="ajuda mt-4">
               Saldos de abertura, parcelas já recebidas e a fatura anterior ficam em{' '}

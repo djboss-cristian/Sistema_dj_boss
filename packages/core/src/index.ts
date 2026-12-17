@@ -5,6 +5,7 @@ export * from './contato';
 export * from './formatos';
 export * from './sessao';
 export * from './pessoas';
+export * from './zerar-dados';
 export * from './grupos';
 export * from './perfis';
 export * from './atividade';

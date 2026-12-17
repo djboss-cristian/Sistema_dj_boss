@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { tem } from '@djboss/core';
-import { alertasDeRepasse, creditoParaQuarta, listarRepasses, quartasDeRepasse } from '@djboss/eventos';
+import { alertasDeRepasse, creditoParaQuarta, listarRepasses, parcelasParaQuarta, quartasDeRepasse } from '@djboss/eventos';
 import { formatarReais, hojeEmSaoPaulo, listarCaixas, listarContas } from '@djboss/financeiro';
 import { CabecalhoPagina } from '@/components/cabecalho-pagina';
 import { Campo, Escolha, Formulario } from '@/components/formulario';
@@ -46,7 +46,13 @@ export default async function PaginaRecebimentos() {
     listarContas(db(), acesso),
   ]);
   // Crédito do banco que parece ser o depósito de cada quarta (valor até 10% do esperado, data próxima).
-  const creditos = await Promise.all(quartas.map((q) => creditoParaQuarta(db(), acesso, q.quarta, q.esperadoCentavos)));
+  // As parcelas do CRM vencidas perto da quarta também entram como candidatas.
+  const parcelas = await Promise.all(quartas.map((q) => parcelasParaQuarta(db(), acesso, q.quarta)));
+  const creditos = await Promise.all(
+    quartas.map((q, i) =>
+      creditoParaQuarta(db(), acesso, q.quarta, [{ valorCentavos: q.esperadoCentavos }, ...parcelas[i]!.map((p) => ({ valorCentavos: p.valorCentavos }))]),
+    ),
+  );
   const pj = caixas.find((c) => c.tipo === 'operacional_pj');
   const contasPj = contas.filter((c) => c.caixaId === pj?.id);
   const diferencas = alertas.filter((a) => a.tipo === 'diferenca');
@@ -80,7 +86,7 @@ export default async function PaginaRecebimentos() {
           {quartas.map((q, i) => {
             const atrasada = q.quarta < hoje;
             const credito = creditos[i];
-            const diferenca = credito ? credito.valorCentavos - q.esperadoCentavos : 0;
+            const diferenca = credito ? credito.valorCentavos - credito.esperadoCentavos : 0;
             return (
               <section key={q.quarta} className={`painel ${atrasada ? 'border-2 border-vermelho/60' : ''}`} aria-label={`Quarta ${dataBR(q.quarta)}`}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -98,6 +104,10 @@ export default async function PaginaRecebimentos() {
                     <p className="font-semibold">O banco mostra um crédito que parece ser este depósito</p>
                     <p className="mt-1 text-sm">
                       {dataBR(credito.data)} · {credito.descricao} · <span className="font-semibold">{formatarReais(credito.valorCentavos)}</span>
+                    </p>
+                    <p className="mt-1 text-sm text-texto-suave">
+                      Bate com {formatarReais(credito.esperadoCentavos)}
+                      {credito.esperadoCentavos !== q.esperadoCentavos && ' (parcela do CRM, não o total dos shows desta quarta)'}.
                     </p>
                     {diferenca !== 0 && (
                       <p className="mt-1 text-sm font-semibold text-vermelho">
