@@ -1166,7 +1166,7 @@ export async function listarEventos(db: Db, a: Acesso, f: FiltrosAgenda): Promis
     .select()
     .from(evento)
     .where(and(...condicoes))
-    .orderBy(asc(evento.data), sql`${evento.inicio} asc nulls last`, asc(evento.nome));
+    .orderBy(asc(evento.data), sql`${evento.inicio} asc`.append(sql.raw(' nulls last')), asc(evento.nome));
 
   const ativos = linhas.filter((e) => e.status !== 'cinza');
   const desl = ativos.length
