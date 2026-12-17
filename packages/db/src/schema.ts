@@ -1883,6 +1883,33 @@ export const linkDatasLivres = pgTable(
  * um para o minuto atual. Assim o limite funciona mesmo em serverless com várias
  * instâncias.
  */
+/**
+ * Recibo de pagamento do funcionário arquivado: o PDF gerado (salário + reembolso − vale) fica
+ * guardado com os valores do momento, para consulta depois. Só aceita inserção (histórico).
+ */
+export const reciboPagamento = pgTable(
+  'recibo_pagamento',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    pessoaId: uuid('pessoa_id').notNull().references(() => pessoa.id),
+    dataPagamento: date('data_pagamento', { mode: 'string' }).notNull(),
+    salarioCentavos: centavos('salario_centavos').notNull(),
+    reembolsoCentavos: centavos('reembolso_centavos').notNull(),
+    valeCentavos: centavos('vale_centavos').notNull(),
+    totalCentavos: centavos('total_centavos').notNull(),
+    caminho: text('caminho').notNull().unique(),
+    nomeArquivo: text('nome_arquivo').notNull(),
+    geradoPor: uuid('gerado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+    apagadoEm: timestamp('apagado_em', { withTimezone: true }),
+    apagadoPor: uuid('apagado_por').references(() => usuario.id),
+  },
+  (t) => [
+    index('recibo_pagamento_pessoa').on(t.pessoaId),
+    check('recibo_pagamento_valores', sql`${t.salarioCentavos} >= 0 and ${t.reembolsoCentavos} >= 0 and ${t.valeCentavos} >= 0`),
+  ],
+);
+
 export const execucaoCron = pgTable(
   'execucao_cron',
   {
@@ -1892,4 +1919,131 @@ export const execucaoCron = pgTable(
     executadoEm: timestamp('executado_em', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [unique('execucao_cron_segredo_minuto').on(t.segredo, t.minuto)],
+);
+
+// ---------------------------------------------------------------------------
+// Saúde financeira e score de crédito (PF/PJ do próprio titular)
+// ---------------------------------------------------------------------------
+
+/** De onde veio a pontuação: digitada pela pessoa ou trazida por integração oficial. */
+export const fonteScoreEnum = pgEnum('fonte_score', ['manual', 'integracao_oficial', 'documento']);
+
+/**
+ * Uma consulta de score do próprio titular (Serasa Score PF do CPF ou PJ do CNPJ).
+ * Histórico imutável: consulta registrada nunca é alterada. Privado do titular
+ * (ver saude-score.ts: só quem é o titular, ou o dono, lê).
+ */
+export const scoreCredito = pgTable(
+  'score_credito',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** PF = CPF do titular; PJ = CNPJ. Os dois escopos são analisados separadamente. */
+    escopo: escopoFinanceiroEnum('escopo').notNull(),
+    /** Dono deste score. Só ele (e o administrador) enxerga. */
+    titularId: uuid('titular_id').notNull().references(() => usuario.id),
+    /** CPF (PF) ou CNPJ (PJ) consultado, só dígitos. Nunca de terceiros. */
+    documento: varchar('documento', { length: 14 }).notNull(),
+    /** Pontuação oficial, quando a Serasa informa o intervalo (ex.: 0 a 1000). */
+    pontuacao: integer('pontuacao').notNull(),
+    /** Menor e maior valor possíveis, quando a fonte informa. */
+    escalaMinima: integer('escala_minima'),
+    escalaMaxima: integer('escala_maxima'),
+    /** O que a Serasa informou oficialmente na consulta (texto livre, resumido). */
+    informacoesOficiais: text('informacoes_oficiais'),
+    /** Data da consulta (a do score, não a do cadastro). */
+    dataConsulta: date('data_consulta', { mode: 'string' }).notNull(),
+    fonte: fonteScoreEnum('fonte').notNull().default('manual'),
+    /** Nome do canal/serviço de onde o número veio (ex.: "App Serasa Experian"). */
+    fonteDetalhe: text('fonte_detalhe'),
+    observacoes: text('observacoes'),
+    /** Evidência autorizada (documento oficial): mesmo endereço do anexo da produção. */
+    documentoCaminho: text('documento_caminho'),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('score_credito_pontuacao', sql`${t.pontuacao} >= 0`),
+    check('score_credito_escala', sql`${t.escalaMinima} is null or ${t.escalaMaxima} is null or ${t.escalaMinima} < ${t.escalaMaxima}`),
+    check('score_credito_documento', sql`${t.documento} ~ '^[0-9]{11}$' or ${t.documento} ~ '^[0-9]{14}$'`),
+    index('score_credito_titular').on(t.titularId, t.escopo, t.dataConsulta),
+    /** No mesmo dia, uma consulta por titular e escopo: reapresentar atualiza em vez de duplicar. */
+    uniqueIndex('score_credito_dia').on(t.titularId, t.escopo, t.documento, t.dataConsulta),
+  ],
+);
+
+/**
+ * Retrato mensal dos indicadores de saúde financeira (saldo, gasto médio, fôlego),
+ * gravado para o gráfico de evolução. Um por escopo e mês: regravar o mês atualiza.
+ */
+export const saudeFinanceiraHistorico = pgTable(
+  'saude_financeira_historico',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    escopo: escopoFinanceiroEnum('escopo').notNull(),
+    /** AAAA-MM-01 do mês retratado. */
+    competencia: date('competencia', { mode: 'string' }).notNull(),
+    saldoCentavos: centavos('saldo_centavos').notNull(),
+    gastoMedioCentavos: centavos('gasto_medio_centavos').notNull(),
+    /** Fôlego em meses × 10 (inteiro: 3,5 meses = 35). Null quando não há gasto médio. */
+    folegoDecimos: integer('folego_decimos'),
+    nivel: text('nivel').notNull(),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('saude_historico_nivel', sql`${t.nivel} in ('critico', 'atencao', 'bom')`),
+    check('saude_historico_folego', sql`${t.folegoDecimos} is null or ${t.folegoDecimos} >= 0`),
+    unique('saude_historico_mes').on(t.escopo, t.competencia),
+  ],
+);
+
+/**
+ * Plano de melhoria financeira (30/60/90 dias) sugerido pelo consultor de IA.
+ * Cada ação é aceita, editada ou descartada pela pessoa; nada financeiro é executado.
+ */
+export const planoMelhoria = pgTable(
+  'plano_melhoria',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    escopo: escopoFinanceiroEnum('escopo').notNull(),
+    titularId: uuid('titular_id').notNull().references(() => usuario.id),
+    titulo: text('titulo').notNull(),
+    /** 30, 60 ou 90. */
+    dias: integer('dias').notNull(),
+    inicio: date('inicio', { mode: 'string' }).notNull(),
+    /** aceito = acompanhando; descartado = some da lista (nada é apagado). */
+    situacao: text('situacao').notNull().default('aceito'),
+    criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('plano_melhoria_dias', sql`${t.dias} in (30, 60, 90)`),
+    check('plano_melhoria_situacao', sql`${t.situacao} in ('aceito', 'descartado', 'concluido')`),
+    index('plano_melhoria_titular').on(t.titularId, t.escopo),
+  ],
+);
+
+/** Item de um plano: problema, evidência, impacto, ação, prioridade, prazo e como acompanhar. */
+export const planoMelhoriaAcao = pgTable(
+  'plano_melhoria_acao',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    planoId: uuid('plano_id').notNull().references(() => planoMelhoria.id),
+    ordem: integer('ordem').notNull().default(0),
+    problema: text('problema').notNull(),
+    evidencia: text('evidencia').notNull(),
+    impacto: text('impacto').notNull(),
+    acao: text('acao').notNull(),
+    prioridade: text('prioridade').notNull().default('media'),
+    prazoSugerido: date('prazo_sugerido', { mode: 'string' }),
+    acompanhamento: text('acompanhamento').notNull(),
+    /** aceita (mostra), descartada (some) ou feita (riscada). */
+    situacao: text('situacao').notNull().default('pendente'),
+    feitoEm: timestamp('feito_em', { withTimezone: true }),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    check('plano_acao_prioridade', sql`${t.prioridade} in ('alta', 'media', 'baixa')`),
+    check('plano_acao_situacao', sql`${t.situacao} in ('pendente', 'feita', 'descartada')`),
+    index('plano_acao_plano').on(t.planoId),
+  ],
 );

@@ -54,6 +54,7 @@ export const GRUPOS_FINANCEIRO: GrupoAbaFinanceiro[] = [
       { chave: 'orcamento', href: '/financeiro/orcamento', texto: 'Orçamento' },
       { chave: 'dre', href: '/financeiro/dre', texto: 'DRE' },
       { chave: 'saude', href: '/financeiro/saude', texto: 'Saúde do caixa' },
+      { chave: 'saude-financeira', href: '/financeiro/saude-financeira', texto: 'Saúde financeira e score' },
       { chave: 'metas', href: '/financeiro/metas', texto: 'Metas' },
       { chave: 'explorar', href: '/financeiro/explorar', texto: 'Explorar gastos' },
     ],

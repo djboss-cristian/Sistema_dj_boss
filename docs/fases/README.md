@@ -29,7 +29,8 @@ Percentual baseado em evidência (código, migração, teste). Sem evidência, n
 | Bloco B (automação) | [pendencias.md](../../pendencias.md) | DONE | 100% | Cupom com IA, conciliação, reembolso, adiantamentos |
 | Bloco C (extras aprovados) | [pendencias.md](../../pendencias.md) | DONE | 100% | Migração 0043, branch `bloco-c-extras` |
 | Funcionário e Empresário | [PLANO_FUNCIONARIOS_E_EMPRESARIO](../planos/PLANO_FUNCIONARIOS_E_EMPRESARIO.md) | DONE | 100% | Entrega A (pagamento de funcionário) com testes próprios; cadastro de Sócio/Empresário na ficha de pessoa, participação por artista via pivot multi-artista |
-| Publicação | [publicacao.md](../produto/publicacao.md) | WIP | 70% | Banco de produção preparado e app no ar em `sistema-dj-boss.vercel.app`; faltam migrações 0046/0047 no banco de produção, domínio e chaves |
+| Saúde Financeira e Score | [fases.md](../../fases.md) | WIP | 60% | Estrutura, histórico de score PF/PJ, indicadores mensais e planos de melhoria do Cloud implementados (`/financeiro/saude-financeira`, migração 0051, 16 testes). Integração oficial com a Serasa depende de contrato e aprovação do dono; hoje o registro é manual/por documento |
+| Publicação | [publicacao.md](../produto/publicacao.md) | WIP | 70% | Banco de produção preparado e app no ar em `sistema-dj-boss.vercel.app`; faltam migrações 0046/0047 no banco de produção (bloqueada pela rede sem IPv6 do dono), domínio e chaves |
 
 ## Fase atual
 
@@ -45,15 +46,16 @@ Nenhuma fase começa `WIP` se a anterior não estiver `DONE`, salvo autorizaçã
 
 - **9 fases principais**: estimativa de **~89%** de média (Fase 0 a 9).
 - **Incluindo as frentes paralelas**: **~74%** de média (11 frentes).
-- Base: 84 telas, 23 rotas de API, 119 arquivos de teste, 1216 testes passando e typecheck limpo (17/12/2026).
+- Base: 85 telas, 23 rotas de API, 121 arquivos de teste, 1250 testes passando e typecheck limpo (17/12/2026).
 - É uma estimativa por evidência, não uma contagem exata: fases sem critério de pronto mensurável pesam menos.
 
 ## Pendências manuais (dependem do dono)
 
-- [ ] Rodar `npm run db:migrate:producao` de novo no terminal, para aplicar as migrações 0046 e 0047 no banco de produção. **Alta**
+- [ ] Rodar a migração de produção no terminal, para aplicar as migrações 0046 e 0047: no PowerShell, `$env:DATABASE_HOST_IP="52.67.1.88"` e depois `npm run db:migrate:producao`. A rede do dono não tem rota IPv6 (NAT64), e o Node tenta IPv6 até dar timeout; o script `packages/db/src/migrar.ts` aceita `DATABASE_HOST_IP` para trocar o host por um IPv4 do pooler (17/12/2026). **Alta**
 - [ ] Configurar o domínio `sistema.djboss.com.br` (CNAME no DNS do `djboss.com.br`) e adicionar o domínio na Vercel. **Média**
 - [ ] Atualizar as URL de login no Supabase (Site URL e Redirect URLs) com o domínio final, para "esqueci minha senha" funcionar. **Média**
 - [ ] Cadastrar `CRON_SECRET` e as chaves VAPID na Vercel (as rotinas diárias e os avisos push só funcionam com elas). **Média**
 - [ ] Chaves reais das integrações: Pluggy, Inter Empresas, Sicredi PJ, Turnstile, Anthropic, Resend. **Média**
+- [ ] Serasa Experian: avaliar e contratar a integração oficial do score (PF/PJ do titular) antes de ativá-la; até lá, o registro do score é manual. **Média**
 - [ ] Parecer jurídico antes de importar dados reais do System One. **Baixa até usar**
 - [ ] Ajustar a região das funções da Vercel para São Paulo (`gru1`). **Baixa**
