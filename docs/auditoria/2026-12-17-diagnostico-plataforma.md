@@ -75,4 +75,18 @@ CRM, produção, financeiro operacional, relatórios, auditoria, permissões e 2
 
 - `npm test`: 1156 testes passando (17/12/2026).
 - `npm run typecheck`: limpo.
+
+## 8. Atualização: fases 3 a 10 do comando mestre
+
+Implementado depois deste diagnóstico (documento do módulo em `docs/produto/open-finance.md`):
+
+- **Política por titular** (migração 0048): 1 conexão PF + 1 PJ por titular, extras só com liberação, duplicidade recusada.
+- **Solicitação e aprovação** (migração 0049): pedido com justificativa, decisão do administrador com 2FA, validade, revogação, auditoria; autoaprovação e decisão dupla recusadas.
+- **Painel administrativo e aviso por e-mail**: contadores, por provedor, custo estimado; o e-mail só aponta para a área autenticada.
+- **Adaptadores de provedor**: modelo interno único, com Pluggy, Inter PJ, Sicredi PJ, OFX e CSV; provedor desconhecido falha alto.
+- **Retentativa controlada** na busca (5 testes).
+- **Resumo bancário integrado** ao financeiro (3 testes).
+- **Cenários de segurança e integridade** (8 testes).
+
+Ainda pendente: webhooks reais, widget de conexão, envio de e-mail, e a prova com as chaves da Pluggy. Os cenários de multi-tenant, participações e royalties continuam esperando essas funcionalidades.
 - Migrações: 47 aplicadas no banco de desenvolvimento; 0046/0047 ainda não aplicadas no de produção.

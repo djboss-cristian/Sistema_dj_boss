@@ -40,14 +40,22 @@ export async function criarConexao(db: Db, acesso: Acesso, dados: z.input<typeof
   exigir(acesso, 'financeiro', 'editar');
   const d = validar(esquema, dados);
   const titularId = d.titularId ?? acesso.usuarioId;
-  const todas = (await db.select().from(conexaoBancaria)) as Conexao[];
+  // Só as conexões do titular interessam à política (e só as do mesmo idExterno para duplicidade):
+  // não se lê a tabela inteira a cada criação.
+  const doTitular = (await db.select().from(conexaoBancaria).where(eq(conexaoBancaria.titularId, titularId))) as Conexao[];
   // A política vale só para conexões com titular declarado: as antigas (sem titular) continuam abrindo
   // até serem associadas a alguém pelo administrador.
-  const jaExiste = !!d.idExterno && todas.some((c) => c.idExterno === d.idExterno && c.provedor === d.provedor);
+  const jaExiste = d.idExterno
+    ? (await db
+        .select({ id: conexaoBancaria.id })
+        .from(conexaoBancaria)
+        .where(and(eq(conexaoBancaria.provedor, d.provedor), eq(conexaoBancaria.idExterno, d.idExterno)))
+        .limit(1)).length > 0
+    : false;
   if (d.titularId) {
     // Liberações aprovadas pelo administrador (solicitacao_conexao) ampliam o limite padrão.
     const { extrasPf, extrasPj } = await limitesLiberados(db, titularId);
-    const decisao = podeAbrirConexao(usoDoTitular(todas, titularId), d.escopo, { extrasPf, extrasPj }, jaExiste);
+    const decisao = podeAbrirConexao(usoDoTitular(doTitular, titularId), d.escopo, { extrasPf, extrasPj }, jaExiste);
     if (!decisao.ok) throw new Error(decisao.erro ?? 'Limite de conexões atingido.');
   } else if (jaExiste) {
     throw new Error('Esta conexão já está autorizada.');
@@ -64,15 +72,18 @@ export async function criarConexao(db: Db, acesso: Acesso, dados: z.input<typeof
 /** Quanto o titular já usa (PF e PJ) e os limites padrão, para mostrar na tela. */
 export async function situacaoConexoesDoTitular(db: Db, acesso: Acesso, titularId = acesso.usuarioId) {
   exigir(acesso, 'financeiro', 'ver');
-  const todas = (await db.select().from(conexaoBancaria)) as Conexao[];
-  const uso = usoDoTitular(todas, titularId);
+  const doTitular = (await db.select().from(conexaoBancaria).where(eq(conexaoBancaria.titularId, titularId))) as Conexao[];
+  const uso = usoDoTitular(doTitular, titularId);
   return { uso, resumo: resumoDaPolitica(uso) };
 }
 
 export async function listarConexoes(db: Db, acesso: Acesso, escopo?: Escopo): Promise<Conexao[]> {
   exigir(acesso, 'financeiro', 'ver');
-  const r = await db.select().from(conexaoBancaria).orderBy(asc(conexaoBancaria.criadoEm));
-  return r.filter((c) => c.ativo && (!escopo || c.escopo === escopo));
+  return db
+    .select()
+    .from(conexaoBancaria)
+    .where(and(eq(conexaoBancaria.ativo, true), escopo ? eq(conexaoBancaria.escopo, escopo) : undefined))
+    .orderBy(asc(conexaoBancaria.criadoEm));
 }
 
 export async function obterConexao(db: Db, acesso: Acesso, id: string): Promise<Conexao> {
