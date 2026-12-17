@@ -22,7 +22,7 @@ export function FormularioPedirData() {
 
   useEffect(() => {
     if (!token) { setErro('Link inválido.'); setCarregando(false); return; }
-    fetch(`/datas/${token}`, { cache: 'no-store' })
+    fetch(`/datas/${token}/pedido`, { cache: 'no-store' })
       .then((r) => { if (!r.ok) throw new Error(''); return r.json(); })
       .then((json: { datas?: string[] }) => { setDatas(json.datas ?? []); setCarregando(false); })
       .catch(() => { setErro('Este link de datas não existe, venceu ou foi desligado.'); setCarregando(false); });
@@ -48,7 +48,7 @@ export function FormularioPedirData() {
     if (!nome || !whatsapp || !cidade || !dataSelecionada) return;
     setPedindo(true);
     try {
-      const r = await fetch(`/datas/${token}`, {
+      const r = await fetch(`/datas/${token}/pedido`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ nome, whatsapp, cidade, tipoEvento: tipoEvento || undefined, dataDesejada: dataSelecionada }),
