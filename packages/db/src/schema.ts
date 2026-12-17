@@ -1842,3 +1842,20 @@ export const linkDatasLivres = pgTable(
   },
   (t) => [check('link_datas_livres_meses', sql`cardinality(${t.meses}) between 1 and 12`)],
 );
+
+/**
+ * Rate limit dos crons: cada rota (/api/avisos/enviar, /api/bancos/sincronizar,
+ * /api/lixeira/limpar) grava um registro (segredo + minuto) e recusa se já houver
+ * um para o minuto atual. Assim o limite funciona mesmo em serverless com várias
+ * instâncias.
+ */
+export const execucaoCron = pgTable(
+  'execucao_cron',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    segredo: text('segredo').notNull(),
+    minuto: timestamp('minuto', { withTimezone: true }).notNull(),
+    executadoEm: timestamp('executado_em', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [unique('execucao_cron_segredo_minuto').on(t.segredo, t.minuto)],
+);

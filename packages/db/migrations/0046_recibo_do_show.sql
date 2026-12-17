@@ -18,3 +18,6 @@ CREATE TABLE "recibo_do_show" (
 );
 --> statement-breakpoint
 CREATE TRIGGER auditar_recibo_do_show AFTER INSERT OR UPDATE OR DELETE ON recibo_do_show FOR EACH ROW EXECUTE FUNCTION auditar();
+--> statement-breakpoint
+-- RLS: todo acesso passa pelo servidor da aplicação; a API pública do Supabase não toca esta tabela.
+ALTER TABLE "recibo_do_show" ENABLE ROW LEVEL SECURITY;

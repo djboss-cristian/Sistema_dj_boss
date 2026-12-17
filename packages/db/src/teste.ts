@@ -19,9 +19,9 @@ export async function mensagemDeErro(operacao: PromiseLike<unknown>): Promise<st
 }
 
 /** Cria um banco PostgreSQL em memória, já com todas as migrações aplicadas. Só para testes. */
-export async function criarBancoDeTeste(): Promise<{ db: Db; fechar: () => Promise<void> }> {
+export async function criarBancoDeTeste(): Promise<{ db: Db; pg: PGlite; fechar: () => Promise<void> }> {
   const pg = new PGlite();
   const db = drizzle(pg, { schema });
   await migrate(db, { migrationsFolder: pastaMigracoes });
-  return { db: db as unknown as Db, fechar: () => pg.close() };
+  return { db: db as unknown as Db, pg, fechar: () => pg.close() };
 }

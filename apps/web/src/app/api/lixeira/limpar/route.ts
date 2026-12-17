@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { autorizacaoConfere } from '@/lib/segredo-cron';
 import { expurgarVencidos } from '@djboss/core';
 import { hojeEmSaoPaulo, lerConfiguracao } from '@djboss/financeiro';
+import { executarCronSePuder } from '@djboss/core';
 import { removerArquivos } from '@/lib/armazenamento';
 import { db } from '@/lib/db';
 
@@ -13,7 +14,6 @@ import { db } from '@/lib/db';
  * Rate limit: máximo 1 execução por minuto por segredo (evita abuso se o segredo vazar).
  * O agendamento em si (cron do provedor) não está configurado aqui: só esta rota.
  */
-const cronRateLimit = new Map<string, number>();
 
 async function limpar(req: Request) {
   const segredo = process.env.CRON_SECRET;
@@ -22,12 +22,11 @@ async function limpar(req: Request) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
 
-  const agora = Date.now();
-  const ultima = cronRateLimit.get(segredo) ?? 0;
-  if (agora - ultima < 60_000) {
+  // Rate limit no banco: 1 execução por minuto por segredo (funciona com várias instâncias).
+  const autorizado = await executarCronSePuder(db(), segredo);
+  if (!autorizado) {
     return NextResponse.json({ ok: false, erro: 'Rate limit: aguarde 1 minuto entre execuções.' }, { status: 429 });
   }
-  cronRateLimit.set(segredo, agora);
 
   try {
     const dias = Number(await lerConfiguracao(db(), 'lixeira_dias'));

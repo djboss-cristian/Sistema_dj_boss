@@ -94,6 +94,16 @@ export function ehAdministrador(acesso: Acesso): boolean {
  */
 export const bloqueadoNoFinanceiro = (papel: Papel) => papel === 'vendedor';
 
+/**
+ * Módulos que um papel nunca pode ter, em nenhum nível acima de "nenhum".
+ * Fonte única da regra: os gatilhos e o CHECK do banco (migrations 0045 e 0046) repetem a mesma
+ * lista em SQL porque precisam valer mesmo numa gravação direta; um teste confere que os três
+ * continuam iguais (packages/core/src/perfis.test.ts).
+ */
+export function modulosProibidosPara(papel: Papel): readonly Modulo[] {
+  return bloqueadoNoFinanceiro(papel) ? MODULOS_FINANCEIROS : [];
+}
+
 export function tem(acesso: Acesso, modulo: Modulo, nivel: Exclude<Nivel, 'nenhum'>): boolean {
   if (MODULOS_FINANCEIROS.includes(modulo) && bloqueadoNoFinanceiro(acesso.papel)) return false;
   return ORDEM[acesso.niveis[modulo]] >= ORDEM[nivel];
@@ -129,7 +139,7 @@ export async function carregarAcesso(db: Db, usuarioId: string): Promise<Acesso>
   const linhas = await db.select().from(permissaoModulo).where(eq(permissaoModulo.usuarioId, u.id));
   const niveis = { ...SEM_ACESSO };
   for (const l of linhas) niveis[l.modulo] = l.nivel;
-  if (bloqueadoNoFinanceiro(u.papel)) for (const m of MODULOS_FINANCEIROS) niveis[m] = 'nenhum';
+  for (const m of modulosProibidosPara(u.papel)) niveis[m] = 'nenhum';
   return { ...base, niveis };
 }
 
@@ -236,9 +246,9 @@ export async function definirPermissao(
 
 /** Regra (antes do gatilho do banco): vendedor nunca recebe Relatórios financeiros. Financeiro (PF) é permitido. */
 export async function recusarFinanceiroParaVendedor(db: Db, usuarioId: string, modulo: Modulo, nivel: Nivel): Promise<void> {
-  if (!MODULOS_FINANCEIROS.includes(modulo) || nivel === 'nenhum') return;
+  if (nivel === 'nenhum') return;
   const [alvo] = await db.select({ papel: usuario.papel }).from(usuario).where(eq(usuario.id, usuarioId));
-  if (alvo && bloqueadoNoFinanceiro(alvo.papel)) {
+  if (alvo && modulosProibidosPara(alvo.papel).includes(modulo)) {
     throw new AcessoNegado('Vendedor não pode ter acesso aos Relatórios financeiros.');
   }
 }

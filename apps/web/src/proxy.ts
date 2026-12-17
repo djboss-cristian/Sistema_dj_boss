@@ -20,6 +20,7 @@ export function ehPublica(caminho: string): boolean {
     '/ficha-grupo',
     '/roteiro',
     '/agenda',
+    '/datas',
     '/lead',
     '/api/avisos/enviar',
     '/api/bancos/sincronizar',

@@ -3,6 +3,7 @@ import { autorizacaoConfere } from '@/lib/segredo-cron';
 import { hojeEmSaoPaulo } from '@djboss/financeiro';
 import { avisosParaEnviar } from '@djboss/relatorios';
 import { db } from '@/lib/db';
+import { executarCronSePuder } from '@djboss/core';
 import { enviarAvisosPush, vapidConfigurado } from '@/lib/push';
 
 /**
@@ -16,7 +17,6 @@ import { enviarAvisosPush, vapidConfigurado } from '@/lib/push';
  * O canal e-mail só fica guardado: ainda não há envio de e-mail.
  * Rate limit: máximo 1 execução por minuto por segredo (evita abuso se segredo vazar).
  */
-const cronRateLimit = new Map<string, number>();
 
 async function enviar(req: Request) {
   const segredo = process.env.CRON_SECRET;
@@ -25,13 +25,11 @@ async function enviar(req: Request) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
 
-  // Rate limit simples: 1 execução por minuto por segredo
-  const agora = Date.now();
-  const ultima = cronRateLimit.get(segredo) ?? 0;
-  if (agora - ultima < 60_000) {
+  // Rate limit no banco: 1 execução por minuto por segredo (funciona com várias instâncias).
+  const autorizado = await executarCronSePuder(db(), segredo);
+  if (!autorizado) {
     return NextResponse.json({ ok: false, erro: 'Rate limit: aguarde 1 minuto entre execuções.' }, { status: 429 });
   }
-  cronRateLimit.set(segredo, agora);
   if (!vapidConfigurado()) {
     return NextResponse.json({ ok: false, erro: 'Chaves VAPID não configuradas.' }, { status: 503 });
   }

@@ -12,15 +12,18 @@ import {
   criarCliente,
   criarEtiqueta,
   criarHold,
+  criarLinkDatasLivres,
   criarNegociacao,
   definirEtiquetas,
   definirProximaAtividade,
+  desativarLinkDatasLivres,
   editarCliente,
   editarNegociacao,
   ETAPAS,
   importarClientes,
   lerPlanilha,
   liberarHold,
+  listarLinksDatasLivres,
   moverEtapa,
   previaImportacao,
   removerContato,
@@ -299,4 +302,29 @@ export async function importarClientesAcao(_: EstadoImportacao, f: FormData): Pr
     if (r.erros) partes.push(`${r.erros} com erro (pulados)`);
     return `${partes.join(', ')}.`;
   });
+}
+
+/** Cria um link público de datas livres (1 a 12 meses). */
+export async function criarLinkDatasLivresAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    const meses = f.getAll('meses').map(String);
+    const expiraEm = texto(f, 'expiraEm');
+    const id = await criarLinkDatasLivres(db(), await obterAcesso(), meses, expiraEm);
+    revalidar();
+    return `Link criado: ${id}`;
+  });
+}
+
+/** Desativa um link público de datas livres. */
+export async function desativarLinkDatasLivresAcao(_: Resultado, f: FormData): Promise<Resultado> {
+  return rodar(async () => {
+    await desativarLinkDatasLivres(db(), await obterAcesso(), texto(f, 'id'));
+    revalidar();
+    return 'Link desativado.';
+  });
+}
+
+/** Lista os links públicos de datas livres. */
+export async function linksDatasLivresAcao(): Promise<{ id: string; token: string; meses: string[]; expiraEm: string; desativadoEm: string | null; criadoEm: string }[]> {
+  return listarLinksDatasLivres(db(), await obterAcesso());
 }

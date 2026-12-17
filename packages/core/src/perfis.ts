@@ -11,7 +11,7 @@ import { perfilAcesso, usuario } from '@djboss/db/schema';
 import {
   AcessoNegado,
   MODULOS,
-  MODULOS_FINANCEIROS,
+  modulosProibidosPara,
   executarComo,
   exigirAdministrador,
   recusarFinanceiroParaVendedor,
@@ -65,7 +65,7 @@ const nivel = {
 /** Completa as áreas que faltam com "nenhum" e confere a trava do vendedor. */
 function normalizar(base: BasePerfil, niveis: Partial<Record<Modulo, Nivel>>): Record<Modulo, Nivel> {
   const completo = Object.fromEntries(MODULOS.map((m) => [m, nivel.parse(niveis[m] ?? 'nenhum')])) as Record<Modulo, Nivel>;
-  if (base === 'vendedor' && MODULOS_FINANCEIROS.some((m) => completo[m] !== 'nenhum')) {
+  if (modulosProibidosPara(base).some((m) => completo[m] !== 'nenhum')) {
     throw new AcessoNegado('Perfil de vendedor não pode ter Relatórios financeiros.');
   }
   return completo;

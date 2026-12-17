@@ -8,5 +8,6 @@ export * from './pessoas';
 export * from './grupos';
 export * from './perfis';
 export * from './atividade';
+export * from './controle-execucao-cron';
 export * from './minhas-configuracoes';
 export * from './lixeira';

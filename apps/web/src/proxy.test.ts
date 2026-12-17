@@ -14,6 +14,7 @@ describe('rotas públicas do proxy', () => {
     expect(ehPublica('/ficha-grupo/abc123')).toBe(true);
     expect(ehPublica('/roteiro/abc123')).toBe(true);
     expect(ehPublica('/agenda/abc123')).toBe(true);
+    expect(ehPublica(`/datas/${'a'.repeat(64)}`)).toBe(true);
     expect(ehPublica('/financeiro')).toBe(false);
     expect(ehPublica('/crm')).toBe(false);
     expect(ehPublica('/api/push/inscrever')).toBe(false);

@@ -1,15 +1,35 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
+import { PGlite } from '@electric-sql/pglite';
 import { criarBancoDeTeste } from './teste';
 import type { Db } from './cliente';
 
 let db: Db;
+let pg: PGlite;
 let fechar: () => Promise<void>;
 
 beforeAll(async () => {
-  ({ db, fechar } = await criarBancoDeTeste());
+  ({ db, pg, fechar } = await criarBancoDeTeste());
 });
 afterAll(() => fechar());
+
+/**
+ * Roda como o papel "authenticated" do Supabase (o do navegador com chave pública), sem privilégios
+ * de dono do banco. O dono das tabelas ignora RLS; este papel não, então aqui o RLS é provado de verdade.
+ */
+async function comoAuthenticated<T>(fn: () => Promise<T>): Promise<T> {
+  await pg.exec(`DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+  END $$`);
+  await pg.exec('GRANT USAGE ON SCHEMA public TO authenticated');
+  await pg.exec('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated');
+  await pg.exec('SET ROLE authenticated');
+  try {
+    return await fn();
+  } finally {
+    await pg.exec('RESET ROLE');
+  }
+}
 
 /**
  * Todo acesso a dados passa pelo servidor da aplicação. A API pública do Supabase
@@ -23,6 +43,23 @@ it('toda tabela do sistema tem RLS ligado', async () => {
   `);
   const linhas = (r as unknown as { rows: { tabela: string }[] }).rows;
   expect(linhas.map((l) => l.tabela)).toEqual([]);
+});
+
+it('sem política, o papel authenticated do Supabase não lê nem grava nenhuma tabela', async () => {
+  const { usuario } = await import('./schema');
+  const [u] = await db.insert(usuario).values({ nome: 'Dono Exemplo', email: 'dono@exemplo.test', papel: 'dono' }).returning();
+  expect(u).toBeTruthy();
+  const resultado = await comoAuthenticated(async () => ({
+    usuarios: await pg.query('select id from usuario'),
+    auditoria: await pg.query('select id from auditoria'),
+    gravacao: await pg
+      .query("insert into usuario (nome, email, papel) values ('Invasor', 'invasor@exemplo.test', 'dono')")
+      .then(() => 'gravou')
+      .catch((e: Error) => e.message),
+  }));
+  expect(resultado.usuarios.rows).toEqual([]);
+  expect(resultado.auditoria.rows).toEqual([]);
+  expect(resultado.gravacao).not.toBe('gravou');
 });
 
 it('tabelas de pessoas têm RLS e auditoria', async () => {

@@ -3,6 +3,7 @@ import { autorizacaoConfere } from '@/lib/segredo-cron';
 import { carregarAcesso, tem } from '@djboss/core';
 import { conexoesAutomaticas, hojeEmSaoPaulo, sincronizarConexao } from '@djboss/financeiro';
 import { buscarNoBanco } from '@/lib/bancos';
+import { executarCronSePuder } from '@djboss/core';
 import { db } from '@/lib/db';
 
 /**
@@ -13,7 +14,6 @@ import { db } from '@/lib/db';
  * A resposta traz só contagens: nenhum movimento sai por aqui.
  * Rate limit: máximo 1 execução por minuto por segredo (evita abuso se segredo vazar).
  */
-const cronRateLimit = new Map<string, number>();
 
 async function sincronizar(req: Request) {
   const segredo = process.env.CRON_SECRET;
@@ -22,13 +22,11 @@ async function sincronizar(req: Request) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
 
-  // Rate limit simples: 1 execução por minuto por segredo
-  const agora = Date.now();
-  const ultima = cronRateLimit.get(segredo) ?? 0;
-  if (agora - ultima < 60_000) {
+  // Rate limit no banco: 1 execução por minuto por segredo (funciona com várias instâncias).
+  const autorizado = await executarCronSePuder(db(), segredo);
+  if (!autorizado) {
     return NextResponse.json({ ok: false, erro: 'Rate limit: aguarde 1 minuto entre execuções.' }, { status: 429 });
   }
-  cronRateLimit.set(segredo, agora);
   const hoje = hojeEmSaoPaulo();
   const r = { buscadas: 0, novas: 0, pausadas: 0, comErro: 0, semPermissao: 0 };
   for (const c of await conexoesAutomaticas(db())) {
