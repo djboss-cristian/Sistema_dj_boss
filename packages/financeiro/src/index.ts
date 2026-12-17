@@ -40,3 +40,4 @@ export * from './repasse-artista';
 export * from './duplicados';
 export * from './acesso';
 export * from './saude-score';
+export * from './resumo-bancario';
