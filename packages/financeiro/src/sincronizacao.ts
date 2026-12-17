@@ -25,12 +25,49 @@ export function periodoDeBusca(ultima: Date | null, hoje: string): { de: string;
 
 const dataBR = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 
+/** Quantas vezes a busca do banco é tentada antes de desistir (provedor instável responde 5xx sem perder nada). */
+export const TENTATIVAS_BUSCA = 3;
+/** Espera entre tentativas: 1s, 2s (dobra). Injetável para o teste não dormir. */
+export const ESPERA_BASE_MS = 1000;
+
+/**
+ * Busca com retentativa controlada. Só tenta de novo quando a falha pode ser passageira
+ * (ver `valeTentarDeNovo`); erro de configuração ou credencial falha na hora.
+ * Como a importação descarta repetidos (idExterno + provedor únicos), tentar de novo nunca duplica.
+ */
+export async function buscarComRetentativa(
+  buscar: () => Promise<TransacaoExterna[]>,
+  opcoes: { tentativas?: number; esperar?: (ms: number) => Promise<void>; erroDe?: (e: unknown) => string } = {},
+): Promise<TransacaoExterna[]> {
+  const tentativas = Math.max(1, opcoes.tentativas ?? TENTATIVAS_BUSCA);
+  const esperar = opcoes.esperar ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+  let ultimo: unknown;
+  for (let n = 1; n <= tentativas; n++) {
+    try {
+      return await buscar();
+    } catch (e) {
+      ultimo = e;
+      const msg = e instanceof Error ? e.message : String(e);
+      if (n === tentativas || !valeTentarDeNovo(msg)) break;
+      await esperar(ESPERA_BASE_MS * 2 ** (n - 1));
+    }
+  }
+  throw ultimo instanceof Error ? ultimo : new Error('Falha ao buscar no banco.');
+}
+
+/** 5xx, tempo esgotado ou queda de rede: pode passar na próxima. 4xx, chave, autorização, arquivo: não. */
+export function valeTentarDeNovo(mensagem: string): boolean {
+  if (/vencid|autoriza|credencia|chave|configur|arquivo|não encontr|permiss/i.test(mensagem)) return false;
+  return /(respondeu|status|recusou|timeout|tempo|ECONN|ETIMEDOUT|fetch failed|\b50[0-9]\b|\b429\b)/i.test(mensagem);
+}
+
 export async function sincronizarConexao(
   db: Db,
   acesso: Acesso,
   conexaoId: string,
   hoje: string,
   buscar: BuscarMovimentos,
+  opcoes: { esperar?: (ms: number) => Promise<void> } = {},
 ): Promise<{ novas: number; repetidas: number; cartoesNaoIdentificados: string[] }> {
   exigir(acesso, 'financeiro', 'editar');
   const c = await obterConexao(db, acesso, conexaoId);
@@ -45,7 +82,7 @@ export async function sincronizarConexao(
   const { de, ate } = periodoDeBusca(c.ultimaSincronizacao, hoje);
   let transacoes: TransacaoExterna[];
   try {
-    transacoes = await buscar(c, de, ate);
+    transacoes = await buscarComRetentativa(() => buscar(c, de, ate), opcoes.esperar ? { esperar: opcoes.esperar } : {});
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Erro desconhecido ao buscar no banco.';
     await registrarSincronizacao(db, acesso, c.id, msg);
