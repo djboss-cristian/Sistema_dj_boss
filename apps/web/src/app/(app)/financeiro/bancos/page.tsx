@@ -170,6 +170,11 @@ export default async function PaginaBancos() {
       <CabecalhoPagina
         titulo={`Bancos e cartões · ${escopo.toUpperCase()}`}
         ajuda="Os movimentos dos bancos entram aqui para você conferir: nada vira lançamento sem a sua confirmação. Compras no cartão vão para a fatura do cartão; o pagamento da fatura nunca entra como despesa. O app não guarda senha de banco."
+        acao={
+          <Link href="/financeiro/bancos/conexoes" className="botao-secundario w-full sm:w-auto">
+            Conexões e limites
+          </Link>
+        }
       />
 
       {alertasConsentimento.length > 0 && (

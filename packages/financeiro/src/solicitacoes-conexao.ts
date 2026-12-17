@@ -16,6 +16,7 @@ import { validar } from './validar';
 import { usoDoTitular, type LimitesDoTitular } from './politica-conexoes';
 
 export type SolicitacaoConexao = typeof solicitacaoConexao.$inferSelect;
+export type ConexaoBancaria = typeof conexaoBancaria.$inferSelect;
 
 export const MAXIMO_SOLICITADO = 10;
 export const VALIDADE_MAXIMA_DIAS = 730;
@@ -112,6 +113,21 @@ export async function revogarSolicitacao(db: Db, acesso: Acesso, id: string, mot
  * A quantidade liberada é a maior entre aprovações válidas do escopo, não a soma
  * (evita inflar com pedidos repetidos do mesmo titular).
  */
+/** Uma aprovação ainda vale: não revogada (a situação já é 'aprovada') e dentro da validade, se houver prazo. */
+export function liberacaoVale(s: SolicitacaoConexao, hoje: Date = new Date()): boolean {
+  if (s.situacao !== 'aprovada') return false;
+  if (!s.validadeDias || !s.decididoEm) return true;
+  return new Date(s.decididoEm).getTime() + s.validadeDias * 86_400_000 >= hoje.getTime();
+}
+
+/** Quantas conexões extras valem por escopo: a MAIOR aprovação válida, não a soma. */
+export function extrasDasLiberacoes(aprovadas: readonly SolicitacaoConexao[], hoje: Date = new Date()): LimitesDoTitular {
+  const validas = aprovadas.filter((s) => liberacaoVale(s, hoje));
+  const maior = (escopo: 'pf' | 'pj') =>
+    validas.filter((s) => s.escopo === escopo).reduce((m, s) => Math.max(m, s.quantidade), 0);
+  return { extrasPf: maior('pf'), extrasPj: maior('pj') };
+}
+
 export async function limitesLiberados(
   db: Db,
   titularId: string,
@@ -122,17 +138,102 @@ export async function limitesLiberados(
     .select()
     .from(solicitacaoConexao)
     .where(and(eq(solicitacaoConexao.titularId, titularId), eq(solicitacaoConexao.situacao, 'aprovada')));
-  const validas = aprovadas.filter((s) => {
-    if (!s.validadeDias || !s.decididoEm) return true;
-    return new Date(s.decididoEm).getTime() + s.validadeDias * 86_400_000 >= hoje.getTime();
-  });
-  const maior = (escopo: 'pf' | 'pj') =>
-    validas.filter((s) => s.escopo === escopo).reduce((m, s) => Math.max(m, s.quantidade), 0);
+  const extras = extrasDasLiberacoes(aprovadas, hoje);
   const conexoes = await db.select().from(conexaoBancaria).where(eq(conexaoBancaria.titularId, titularId));
   const uso = usoDoTitular(conexoes, titularId);
   return {
-    extrasPf: maior('pf'),
-    extrasPj: maior('pj'),
+    ...extras,
     usadasExtras: { pf: Math.max(0, uso.pf - 1), pj: Math.max(0, uso.pj - 1) },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Painel administrativo (Fase 5, seção 15)
+// ---------------------------------------------------------------------------
+
+/** Contagem por mês de consultas bancárias. O provedor pode cobrar por chamada: é a base do custo estimado. */
+export function custoEstimado(conexoes: readonly ConexaoBancaria[], porConexaoMesCentavos: number): number {
+  return conexoes.filter((c) => c.ativo).length * porConexaoMesCentavos;
+}
+
+export interface ResumoOpenFinance {
+  conexoes: { total: number; pf: number; pj: number; semTitular: number; expiradas: number; comErro: number };
+  porProvedor: Record<string, number>;
+  solicitacoes: { pendentes: number; aprovadas: number; recusadas: number; revogadas: number; expiradas: number };
+  custoEstimadoCentavos: number;
+  ultimaSincronizacao: Date | null;
+}
+
+/** Tudo que o painel do administrador mostra, em números (sem dados pessoais). */
+export async function resumoOpenFinance(
+  db: Db,
+  acesso: Acesso,
+  opcoes: { hoje?: Date; porConexaoMesCentavos?: number } = {},
+): Promise<ResumoOpenFinance> {
+  if (!ehAdministrador(acesso)) throw new Error('Somente o administrador vê o painel de Open Finance.');
+  const hoje = opcoes.hoje ?? new Date();
+  const conexoes = (await db.select().from(conexaoBancaria)) as ConexaoBancaria[];
+  const ativas = conexoes.filter((c) => c.ativo);
+  const solicitacoes = await db.select().from(solicitacaoConexao);
+  const porProvedor: Record<string, number> = {};
+  for (const c of ativas) porProvedor[c.provedor] = (porProvedor[c.provedor] ?? 0) + 1;
+  const expiradas = ativas.filter((c) => c.consentimentoExpiraEm && c.consentimentoExpiraEm < hoje.toISOString().slice(0, 10)).length;
+  const aprovadas = solicitacoes.filter((s) => s.situacao === 'aprovada');
+  return {
+    conexoes: {
+      total: ativas.length,
+      pf: ativas.filter((c) => c.escopo === 'pf').length,
+      pj: ativas.filter((c) => c.escopo === 'pj').length,
+      semTitular: ativas.filter((c) => !c.titularId).length,
+      expiradas,
+      comErro: ativas.filter((c) => c.ultimoErro).length,
+    },
+    porProvedor,
+    solicitacoes: {
+      pendentes: solicitacoes.filter((s) => s.situacao === 'pendente').length,
+      aprovadas: aprovadas.filter((s) => liberacaoVale(s, hoje)).length,
+      recusadas: solicitacoes.filter((s) => s.situacao === 'recusada').length,
+      revogadas: solicitacoes.filter((s) => s.situacao === 'revogada').length,
+      expiradas: aprovadas.filter((s) => !liberacaoVale(s, hoje)).length,
+    },
+    custoEstimadoCentavos: custoEstimado(ativas, opcoes.porConexaoMesCentavos ?? 0),
+    ultimaSincronizacao: ativas.reduce<Date | null>(
+      (m, c) => (c.ultimaSincronizacao && (!m || c.ultimaSincronizacao > m) ? c.ultimaSincronizacao : m),
+      null,
+    ),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Aviso por e-mail (Fase 5, seção 14)
+// ---------------------------------------------------------------------------
+
+/**
+ * E-mail ao administrador quando há pedido novo. Só leva o aviso e o link para a área AUTENTICADA:
+ * nada é aprovado pelo link. O envio em si fica no app (RESEND_API_KEY); sem chave, fica guardado como
+ * rascunho para não perder o aviso.
+ */
+export function montarAvisoDeSolicitacao(
+  s: SolicitacaoConexao,
+  donos: readonly { nome: string; email: string }[],
+  enderecoDoSistema: string,
+): { para: string[]; assunto: string; texto: string } | null {
+  const para = [...new Set(donos.map((d) => d.email.trim().toLowerCase()).filter(Boolean))];
+  if (para.length === 0) return null;
+  const base = enderecoDoSistema.replace(/\/+$/, '');
+  const descricao = `${s.quantidade} conexão${s.quantidade === 1 ? '' : 'ões'} ${s.escopo.toUpperCase()}`;
+  return {
+    para,
+    assunto: 'DJ Boss: pedido de conexão bancária adicional',
+    texto: [
+      `Foi pedido ${descricao} a mais para um titular.`,
+      '',
+      `Justificativa: ${s.justificativa}`,
+      '',
+      `Aprove, recuse ou revogue em: ${base}/financeiro/bancos/conexoes`,
+      '',
+      'Por segurança, o pedido só é decidido nessa página, depois de entrar com seu e-mail e o código de dois fatores.',
+      'Este aviso não contém dados de conta bancária.',
+    ].join('\n'),
   };
 }
