@@ -337,6 +337,13 @@
       "when": 1797000000047,
       "tag": "0047_execucao_cron",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797000000048,
+      "tag": "0048_conexao_titular",
+      "breakpoints": true
     }
   ]
 }

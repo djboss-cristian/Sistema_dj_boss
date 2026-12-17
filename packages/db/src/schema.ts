@@ -1423,6 +1423,8 @@ export const conexaoBancaria = pgTable('conexao_bancaria', {
   ultimaSincronizacao: timestamp('ultima_sincronizacao', { withTimezone: true }),
   ultimoErro: text('ultimo_erro'),
   ativo: boolean('ativo').notNull().default(true),
+  /** Titular da conta conectada (quem autorizou no banco). Base da política de 1 conexão PF + 1 PJ. */
+  titularId: uuid('titular_id').references(() => usuario.id),
   criadoPor: uuid('criado_por').notNull().references(() => usuario.id),
   criadoEm: criadoEm(),
 });

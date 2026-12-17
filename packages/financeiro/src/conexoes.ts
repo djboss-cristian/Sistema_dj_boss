@@ -5,6 +5,7 @@ import type { Db } from '@djboss/db';
 import { conexaoBancaria } from '@djboss/db/schema';
 import { executarComo, exigir, tem, type Acesso } from '@djboss/core';
 import { lerConfiguracao } from './configuracao';
+import { podeAbrirConexao, resumoDaPolitica, usoDoTitular } from './politica-conexoes';
 import type { Escopo } from './escopo';
 import { validar } from './validar';
 
@@ -26,18 +27,43 @@ const esquema = z.object({
   nome: z.string().trim().min(1, 'Dê um nome para a conexão.').max(80),
   idExterno: z.string().trim().max(200).nullish(),
   contaId: z.uuid().nullish(),
+  /** Titular da conta conectada. Sem ele, conta como do usuário que está criando. */
+  titularId: z.uuid().nullish(),
 });
 
+/**
+ * Aplica a política por titular (1 conexão PF + 1 PJ por padrão) antes de gravar.
+ * Conexão do mesmo item já autorizada é renovada, não duplicada.
+ */
 export async function criarConexao(db: Db, acesso: Acesso, dados: z.input<typeof esquema>): Promise<string> {
   exigir(acesso, 'financeiro', 'editar');
   const d = validar(esquema, dados);
+  const titularId = d.titularId ?? acesso.usuarioId;
+  const todas = (await db.select().from(conexaoBancaria)) as Conexao[];
+  // A política vale só para conexões com titular declarado: as antigas (sem titular) continuam abrindo
+  // até serem associadas a alguém pelo administrador.
+  const jaExiste = !!d.idExterno && todas.some((c) => c.idExterno === d.idExterno && c.provedor === d.provedor);
+  if (d.titularId) {
+    const decisao = podeAbrirConexao(usoDoTitular(todas, titularId), d.escopo, {}, jaExiste);
+    if (!decisao.ok) throw new Error(decisao.erro ?? 'Limite de conexões atingido.');
+  } else if (jaExiste) {
+    throw new Error('Esta conexão já está autorizada.');
+  }
   return executarComo(db, acesso.usuarioId, async (tx) => {
     const [c] = await tx
       .insert(conexaoBancaria)
-      .values({ ...d, idExterno: d.idExterno ?? null, contaId: d.contaId ?? null, criadoPor: acesso.usuarioId })
+      .values({ ...d, titularId, idExterno: d.idExterno ?? null, contaId: d.contaId ?? null, criadoPor: acesso.usuarioId })
       .returning({ id: conexaoBancaria.id });
     return c!.id;
   });
+}
+
+/** Quanto o titular já usa (PF e PJ) e os limites padrão, para mostrar na tela. */
+export async function situacaoConexoesDoTitular(db: Db, acesso: Acesso, titularId = acesso.usuarioId) {
+  exigir(acesso, 'financeiro', 'ver');
+  const todas = (await db.select().from(conexaoBancaria)) as Conexao[];
+  const uso = usoDoTitular(todas, titularId);
+  return { uso, resumo: resumoDaPolitica(uso) };
 }
 
 export async function listarConexoes(db: Db, acesso: Acesso, escopo?: Escopo): Promise<Conexao[]> {
@@ -114,7 +140,7 @@ export async function diasAvisoConsentimento(db: Db): Promise<number> {
 export async function registrarConexaoPluggy(
   db: Db,
   acesso: Acesso,
-  d: { escopo: Escopo; nome: string; itemId: string; consentimentoExpiraEm: string | null; contaId?: string | null },
+  d: { escopo: Escopo; nome: string; itemId: string; consentimentoExpiraEm: string | null; contaId?: string | null; titularId?: string | null },
 ): Promise<{ id: string; renovada: boolean }> {
   exigir(acesso, 'financeiro', 'editar');
   const itemId = d.itemId.trim();
@@ -133,7 +159,14 @@ export async function registrarConexaoPluggy(
     );
     return { id: existente.id, renovada: true };
   }
-  const id = await criarConexao(db, acesso, { provedor: 'pluggy', escopo: d.escopo, nome: d.nome, idExterno: itemId, contaId: d.contaId ?? null });
+  const id = await criarConexao(db, acesso, {
+    provedor: 'pluggy',
+    escopo: d.escopo,
+    nome: d.nome,
+    idExterno: itemId,
+    contaId: d.contaId ?? null,
+    titularId: d.titularId ?? null,
+  });
   await executarComo(db, acesso.usuarioId, (tx) =>
     tx.update(conexaoBancaria).set({ consentimentoExpiraEm: d.consentimentoExpiraEm }).where(eq(conexaoBancaria.id, id)),
   );
