@@ -1,3 +1,4 @@
+export * from './adaptadores';
 export * from './pluggy';
 export * from './inter-pj';
 export * from './sicredi-pj';
