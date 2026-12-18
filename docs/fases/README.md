@@ -52,11 +52,13 @@ Nenhuma fase começa `WIP` se a anterior não estiver `DONE`, salvo autorizaçã
 
 ## Pendências manuais (dependem do dono)
 
-- [ ] Rodar a migração de produção no terminal, para aplicar as migrações 0046 e 0047: no PowerShell, `$env:DATABASE_HOST_IP="52.67.1.88"` e depois `npm run db:migrate:producao`. A rede do dono não tem rota IPv6 (NAT64), e o Node tenta IPv6 até dar timeout; o script `packages/db/src/migrar.ts` aceita `DATABASE_HOST_IP` para trocar o host por um IPv4 do pooler (17/12/2026). **Alta**
-- [ ] Configurar o domínio `sistema.djboss.com.br` (CNAME no DNS do `djboss.com.br`) e adicionar o domínio na Vercel. **Média**
-- [ ] Atualizar as URL de login no Supabase (Site URL e Redirect URLs) com o domínio final, para "esqueci minha senha" funcionar. **Média**
-- [ ] Cadastrar `CRON_SECRET` e as chaves VAPID na Vercel (as rotinas diárias e os avisos push só funcionam com elas). **Média**
-- [ ] Chaves reais das integrações: Pluggy, Inter Empresas, Sicredi PJ, Turnstile, Anthropic, Resend. **Média**
+- [x] ~~Rodar a migração de produção~~: feita em 17/12/2026 (`npm run db:migrate:producao`, "Migrações aplicadas").
+- [x] ~~Supabase~~: projeto de produção, usuário do dono criado e configurações de login.
+- [x] ~~Vercel~~: projeto publicado, `sistema-dj-boss.vercel.app` em Production e `app.djboss.com.br` adicionado.
+- [x] ~~Chaves Pluggy, Anthropic, VAPID, CRON_SECRET e Turnstile~~: cadastradas (conferidas no `.env.local`; confirmar também na Vercel).
+- [ ] `app.djboss.com.br`: criar o registro DNS (CNAME `app` → `cname.vercel-dns.com`). Bloqueado: a zona do Registro.br está em transição de servidores DNS por ~3h e não aceita alteração. Depois, atualizar Site URL e Redirect URLs no Supabase. **Média**
+- [ ] Inter Empresas e Sicredi PJ: adiados pelo dono (dependem do suporte dos bancos); o sistema segue sem eles. **Baixa**
+- [ ] Resend: criar a conta, verificar o domínio e cadastrar `RESEND_API_KEY` e `EMAIL_REMETENTE` (hoje o envio de e-mail não está implementado no código). **Média**
 - [ ] Serasa Experian: avaliar e contratar a integração oficial do score (PF/PJ do titular) antes de ativá-la; até lá, o registro do score é manual. **Média**
 - [ ] Parecer jurídico antes de importar dados reais do System One. **Baixa até usar**
-- [ ] Ajustar a região das funções da Vercel para São Paulo (`gru1`). **Baixa**
+- [ ] Região das funções da Vercel em São Paulo (`gru1`): não salva no plano Hobby (exige Pro). Só afeta velocidade. **Baixa**
