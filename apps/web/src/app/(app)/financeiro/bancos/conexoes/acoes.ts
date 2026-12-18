@@ -5,20 +5,38 @@ import { db } from '@/lib/db';
 import { rodar, texto, type Resultado } from '@/lib/acao';
 import {
   decidirSolicitacao,
+  listarSolicitacoes,
+  montarAvisoDeSolicitacao,
   revogarSolicitacao,
   solicitarConexaoAdicional,
 } from '@djboss/financeiro';
+import { usuario } from '@djboss/db/schema';
+import { enderecoDoSistema, enviarEmail } from '@/lib/email';
 
 const revalidar = () => revalidatePath('/financeiro/bancos', 'layout');
 
 /** O titular pede conexões adicionais (além da política de 1 PF + 1 PJ). */
 export async function solicitarConexaoAcao(_: Resultado, f: FormData): Promise<Resultado> {
   return rodar(async () => {
-    await solicitarConexaoAdicional(db(), await obterAcesso(), {
+    const acesso = await obterAcesso();
+    const id = await solicitarConexaoAdicional(db(), acesso, {
       escopo: texto(f, 'escopo') as 'pj' | 'pf',
       quantidade: texto(f, 'quantidade'),
       justificativa: texto(f, 'justificativa'),
     });
+    // Aviso ao administrador por e-mail (só o link da área autenticada). Falha no envio não desfaz o pedido.
+    try {
+      const [s] = (await listarSolicitacoes(db(), acesso)).filter((x) => x.id === id);
+      const donos = (await db().select({ nome: usuario.nome, email: usuario.email, papel: usuario.papel }).from(usuario))
+        .filter((u) => u.papel === 'dono' && u.email)
+        .map((u) => ({ nome: u.nome, email: u.email }));
+      if (s) {
+        const aviso = montarAvisoDeSolicitacao(s, donos, enderecoDoSistema());
+        if (aviso) await enviarEmail(aviso);
+      }
+    } catch {
+      // Intencional: o pedido já foi gravado; o aviso é só uma cortesia.
+    }
     revalidar();
     return 'Pedido enviado. O administrador recebe o aviso e decide.';
   });

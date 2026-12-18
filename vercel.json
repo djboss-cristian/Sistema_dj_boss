@@ -11,6 +11,10 @@
     {
       "path": "/api/lixeira/limpar",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/relatorios/enviar",
+      "schedule": "0 12 * * *"
     }
   ]
 }

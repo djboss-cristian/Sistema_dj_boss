@@ -25,6 +25,7 @@ export function ehPublica(caminho: string): boolean {
     '/api/avisos/enviar',
     '/api/bancos/sincronizar',
     '/api/lixeira/limpar',
+    '/api/relatorios/enviar',
   ];
   return PUBLICAS.some((p) => caminho === p || caminho.startsWith(`${p}/`));
 }
