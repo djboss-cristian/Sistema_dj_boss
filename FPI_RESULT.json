@@ -1,0 +1,52 @@
+{
+  "schema": "fpi.result/1.1",
+  "project": { "name": "DJ Boss Sistema", "version": "0.1.0", "commit": "9035eac", "branch": "bloco-c-extras" },
+  "audit": {
+    "date": "2026-12-18",
+    "profile": "PADRAO",
+    "profile_justification": "Dados financeiros e pessoais, integrações bancárias e PII: perfil alto; PADRÃO aplicado por limitação de acesso às integrações reais.",
+    "modules_applicable": ["M01", "M02", "M05", "M06", "M07", "M08", "M09", "M10", "M11", "M14", "M15", "M17", "M19", "M20", "M21", "M23", "M24", "M26", "M27", "M28", "M30"],
+    "modules_na": [
+      { "id": "M04", "reason": "Interface web responsiva; não há app mobile nativo." },
+      { "id": "M12", "reason": "Só Next.js no Node 24+; matriz de navegadores não testada nesta rodada." },
+      { "id": "M29", "reason": "Backup do Supabase Pro contratado; restauração real não executada." }
+    ]
+  },
+  "findings": [
+    { "id": "FPI-DEP-0001", "module": "M30", "severity": "P1", "title": "unzipper (via exceljs) com Zip Slip", "evidence": "npm audit: GHSA-2756-j7rr-9464", "location": "packages/relatorios/package.json:16", "state": "aberto", "confirmation_test": "exceljs só escreve xlsx; leitura de planilha do usuário usa read-excel-file", "residual_risk": "Baixo enquanto exceljs não ler arquivos de usuário" },
+    { "id": "FPI-DEP-0002", "module": "M30", "severity": "P2", "title": "glob desatualizado", "evidence": "npm audit (moderada)", "location": "package-lock.json", "state": "aberto", "confirmation_test": null, "residual_risk": "Baixo" },
+    { "id": "FPI-DNS-0001", "module": "M17", "severity": "P2", "title": "app.djboss.com.br sem CNAME", "evidence": "nslookup: NXDOMAIN", "location": "DNS Registro.br", "state": "aberto", "confirmation_test": null, "residual_risk": "Acesso pelo domínio provisório da Vercel" },
+    { "id": "FPI-DOC-0001", "module": "M19", "severity": "P2", "title": "Snapshots do Drizzle desatualizados", "evidence": "snapshots 0046/0047/0052 copiados", "location": "packages/db/migrations/meta", "state": "aberto", "confirmation_test": null, "residual_risk": "Próximo db:generate pode calcular diff errado" },
+    { "id": "FPI-PERF-0001", "module": "M10", "severity": "P3", "title": "Funções em iad1", "evidence": "Vercel Hobby limita a 1 região", "location": "Vercel Settings > Functions", "state": "bloqueado", "confirmation_test": null, "residual_risk": "Latência maior" },
+    { "id": "FPI-TEST-0001", "module": "M11", "severity": "P3", "title": "Teste intermitente sob carga", "evidence": "semanal.test.ts falhou 1× na suíte; passou 3× isolado e na suíte seguinte", "location": "packages/relatorios/src/semanal.test.ts", "state": "observado", "confirmation_test": null, "residual_risk": "Ruído no CI" },
+    { "id": "FPI-SNAP-0001", "module": "M09", "severity": "P3", "title": "Confirmar httpOnly do cookie de sessão no app publicado", "evidence": "hipótese; @supabase/ssr", "location": "apps/web/src/lib/supabase", "state": "aberto", "confirmation_test": "Inspecionar cookies em sistema-dj-boss.vercel.app", "residual_risk": "Depende do SDK" }
+  ],
+  "score": {
+    "total": 86,
+    "classification": "Muito bom",
+    "categories": [
+      { "name": "Funcionalidades", "weight": 15, "score": 92, "confidence": "alta", "justification": "Fluxos centrais funcionando com teste" },
+      { "name": "Segurança e privacidade", "weight": 15, "score": 84, "confidence": "alta", "justification": "Authz no servidor, 2FA, RLS provado; unzipper" },
+      { "name": "Arquitetura e código", "weight": 12, "score": 88, "confidence": "alta", "justification": "Monorepo por domínio, regras puras" },
+      { "name": "Testes e confiabilidade", "weight": 12, "score": 90, "confidence": "alta", "justification": "1281 testes, CI completo" },
+      { "name": "Dados", "weight": 8, "score": 86, "confidence": "alta", "justification": "Centavos, idempotência, auditoria" },
+      { "name": "Integrações", "weight": 8, "score": 75, "confidence": "media", "justification": "Chaves reais não testadas" },
+      { "name": "UX/UI, responsividade e acessibilidade", "weight": 8, "score": 80, "confidence": "media", "justification": "Sem teste de leitor de tela" },
+      { "name": "Desempenho", "weight": 6, "score": 78, "confidence": "baixa", "justification": "Sem teste de carga; região iad1" },
+      { "name": "Infra e operação", "weight": 6, "score": 80, "confidence": "media", "justification": "Vercel + Supabase Pro, crons" },
+      { "name": "Documentação", "weight": 6, "score": 88, "confidence": "alta", "justification": "Docs de fases, diagnóstico e arquitetura" },
+      { "name": "Compliance e dependências", "weight": 4, "score": 75, "confidence": "media", "justification": "LGPD nas regras; 7 vulnerabilidades" }
+    ],
+    "before_fixes": 80,
+    "after_fixes": 86
+  },
+  "verdict": "APROVADO_COM_RESSALVAS",
+  "verdict_reason": "Nenhum P0; 1 P1 com exploração limitada (dependência no caminho de escrita, não de leitura); lacunas de prova nas integrações reais e no domínio.",
+  "approved_actions": ["auditoria somente leitura", "execução da suíte de testes"],
+  "resume": {
+    "phase": "Gate de liberação",
+    "step": "Parecer emitido",
+    "next_action": "Finalizar DNS do app.djboss.com.br e verificar domínio na Resend",
+    "open_decisions": ["Contratar Vercel Pro para região São Paulo?", "Contratar Serasa?"]
+  }
+}
