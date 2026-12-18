@@ -47,7 +47,7 @@ Nenhuma fase começa `WIP` se a anterior não estiver `DONE`, salvo autorizaçã
 
 - **9 fases principais**: estimativa de **~89%** de média (Fase 0 a 9).
 - **Incluindo as frentes paralelas**: **~74%** de média (11 frentes).
-- Base: 85 telas, 23 rotas de API, 121 arquivos de teste, 1250 testes passando e typecheck limpo (17/12/2026).
+- Base: 85 telas, 24 rotas de API, 122 arquivos de teste, 1281 testes passando e typecheck limpo (18/12/2026). Build de produção OK.
 - É uma estimativa por evidência, não uma contagem exata: fases sem critério de pronto mensurável pesam menos.
 
 ## Pendências manuais (dependem do dono)
@@ -56,9 +56,10 @@ Nenhuma fase começa `WIP` se a anterior não estiver `DONE`, salvo autorizaçã
 - [x] ~~Supabase~~: projeto de produção, usuário do dono criado e configurações de login.
 - [x] ~~Vercel~~: projeto publicado, `sistema-dj-boss.vercel.app` em Production e `app.djboss.com.br` adicionado.
 - [x] ~~Chaves Pluggy, Anthropic, VAPID, CRON_SECRET e Turnstile~~: cadastradas (conferidas no `.env.local`; confirmar também na Vercel).
-- [ ] `app.djboss.com.br`: criar o registro DNS (CNAME `app` → `cname.vercel-dns.com`). Bloqueado: a zona do Registro.br está em transição de servidores DNS por ~3h e não aceita alteração. Depois, atualizar Site URL e Redirect URLs no Supabase. **Média**
+- [x] ~~Resend~~: envio implementado no código (chave só no ambiente; sem chave nada quebra). Cadastrar `RESEND_API_KEY` e `EMAIL_REMETENTE` na Vercel e fazer Redeploy.
+- [ ] `app.djboss.com.br`: criar o registro DNS (CNAME `app` → `cname.vercel-dns.com`). Bloqueado: a zona do Registro.br está em transição de servidores DNS. Depois, atualizar Site URL e Redirect URLs no Supabase. **Média**
 - [ ] Inter Empresas e Sicredi PJ: adiados pelo dono (dependem do suporte dos bancos); o sistema segue sem eles. **Baixa**
-- [ ] Resend: criar a conta, verificar o domínio e cadastrar `RESEND_API_KEY` e `EMAIL_REMETENTE` (hoje o envio de e-mail não está implementado no código). **Média**
+- [ ] Resend: verificar `djboss.com.br` no painel da Resend para enviar a qualquer destinatário (com e-mail pessoal verificado, o envio vai só para a sua conta). **Média**
 - [ ] Serasa Experian: avaliar e contratar a integração oficial do score (PF/PJ do titular) antes de ativá-la; até lá, o registro do score é manual. **Média**
 - [ ] Parecer jurídico antes de importar dados reais do System One. **Baixa até usar**
 - [ ] Região das funções da Vercel em São Paulo (`gru1`): não salva no plano Hobby (exige Pro). Só afeta velocidade. **Baixa**
