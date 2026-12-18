@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '@djboss/db';
-import { perfilAcesso, permissaoModulo, usuario } from '@djboss/db/schema';
+import { membroOrganizacao, perfilAcesso, permissaoModulo, usuario } from '@djboss/db/schema';
 import { aplicarNiveisDoPerfil, gravarPermissao } from './gravacao-acesso';
 
 export type Papel = 'dono' | 'financeiro' | 'vendedor' | 'producao';
@@ -125,22 +125,42 @@ export function exigirAdministrador(acesso: Acesso): void {
   if (!ehAdministrador(acesso)) throw new AcessoNegado('Somente o administrador pode fazer isso.');
 }
 
-/** Lê o usuário e as permissões do banco. Sempre chamado no servidor, a cada requisição. */
-export async function carregarAcesso(db: Db, usuarioId: string): Promise<Acesso> {
+/**
+ * Lê o usuário e as permissões do banco. Sempre chamado no servidor, a cada requisição.
+ * Com `organizacaoId`, o papel vem da participação naquela organização (membro_organizacao);
+ * sem ele (ou sem participação), cai no papel do próprio usuário, como antes.
+ */
+export async function carregarAcesso(db: Db, usuarioId: string, organizacaoId?: string): Promise<Acesso> {
   const [u] = await db.select().from(usuario).where(eq(usuario.id, usuarioId));
   if (!u) throw new AcessoNegado('Usuário não encontrado.');
 
-  const base = { usuarioId: u.id, nome: u.nome, papel: u.papel, ativo: u.ativo };
+  const papel = organizacaoId ? ((await papelNaOrganizacao(db, usuarioId, organizacaoId)) ?? u.papel) : u.papel;
+  const base = { usuarioId: u.id, nome: u.nome, papel, ativo: u.ativo };
   if (!u.ativo) return { ...base, niveis: { ...SEM_ACESSO } };
-  if (u.papel === 'dono') {
+  if (papel === 'dono') {
     return { ...base, niveis: Object.fromEntries(MODULOS.map((m) => [m, 'editar'])) as Record<Modulo, Nivel> };
   }
 
   const linhas = await db.select().from(permissaoModulo).where(eq(permissaoModulo.usuarioId, u.id));
   const niveis = { ...SEM_ACESSO };
   for (const l of linhas) niveis[l.modulo] = l.nivel;
-  for (const m of modulosProibidosPara(u.papel)) niveis[m] = 'nenhum';
+  for (const m of modulosProibidosPara(papel)) niveis[m] = 'nenhum';
   return { ...base, niveis };
+}
+
+/** Papel da pessoa numa organização (só participação ativa), ou null se ela não participa. */
+async function papelNaOrganizacao(db: Db, usuarioId: string, organizacaoId: string): Promise<Papel | null> {
+  const [m] = await db
+    .select({ papel: membroOrganizacao.papel })
+    .from(membroOrganizacao)
+    .where(
+      and(
+        eq(membroOrganizacao.usuarioId, usuarioId),
+        eq(membroOrganizacao.organizacaoId, organizacaoId),
+        eq(membroOrganizacao.ativo, true),
+      ),
+    );
+  return m?.papel ?? null;
 }
 
 /** Abas que a pessoa enxerga. Módulo sem permissão não aparece (não é só bloqueado). */
