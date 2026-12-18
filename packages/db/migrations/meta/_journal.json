@@ -365,6 +365,13 @@
       "when": 1797000000051,
       "tag": "0051_saude_score",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797000000052,
+      "tag": "0052_organizacao",
+      "breakpoints": true
     }
   ]
 }

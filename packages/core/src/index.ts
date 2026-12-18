@@ -1,5 +1,6 @@
 export * from './acesso';
 export * from './acesso-negado';
+export * from './organizacoes';
 export * from './carteira';
 export * from './contato';
 export * from './formatos';

@@ -159,6 +159,32 @@ export const usuario = pgTable('usuario', {
   permissoesAjustadas: boolean('permissoes_ajustadas').notNull().default(false),
 });
 
+/**
+ * Organização (agência ou empresa do artista). Uma pessoa pode participar de várias,
+ * com papel e perfil diferentes em cada uma (membro_organizacao). Nada é apagado: sair desativa.
+ */
+export const organizacao = pgTable('organizacao', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  nome: text('nome').notNull(),
+  ativo: boolean('ativo').notNull().default(true),
+  criadoEm: criadoEm(),
+});
+
+/** Participação de uma pessoa numa organização: papel e perfil valem por organização, não por pessoa. */
+export const membroOrganizacao = pgTable(
+  'membro_organizacao',
+  {
+    organizacaoId: uuid('organizacao_id').notNull().references(() => organizacao.id),
+    usuarioId: uuid('usuario_id').notNull().references(() => usuario.id),
+    papel: papelEnum('papel').notNull(),
+    perfilId: uuid('perfil_id').references(() => perfilAcesso.id),
+    ativo: boolean('ativo').notNull().default(true),
+    entrouEm: criadoEm('entrou_em'),
+    saiuEm: timestamp('saiu_em', { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.organizacaoId, t.usuarioId] })],
+);
+
 export const permissaoModulo = pgTable(
   'permissao_modulo',
   {
