@@ -1,7 +1,7 @@
 # DJ Boss Sistema
 
 Fonte única de verdade do progresso. Atualizado a cada avanço, fechamento de fase ou bloqueio.
-Última atualização: 2026-12-17
+Última atualização: 2026-12-18
 
 Legenda de status: `TODO` não iniciada · `WIP` em andamento · `BLOCKED` esperando humano · `DONE` concluída · `CUT` fora do escopo
 
@@ -14,12 +14,12 @@ Legenda de status: `TODO` não iniciada · `WIP` em andamento · `BLOCKED` esper
 | Projeto | DJ Boss Sistema — gestão da operação artística (agência multi-artista) |
 | Objetivo | Organizar financeiro, CRM, shows, produção e relatórios da agência numa PWA única e auditável |
 | Fase atual | **Publicação** (concluir) e **Fase 09** (extras) |
-| Progresso geral | **~74%** (média das 11 frentes; 9 fases principais em ~89%) |
-| Fases concluídas | 7 de 9 fases principais (`DONE`) + 5 frentes paralelas |
-| Bloqueios abertos | 1 (chaves e contratos externos) |
-| Pendências manuais | 7 |
-| Erros não resolvidos | 1 (senha do banco no `.env.local` de dev recusada pelo Postgres) |
-| Última mudança relevante | 2026-12-17 |
+| Progresso geral | **~79%** (média das 11 frentes; 9 fases principais em ~89%) |
+| Fases concluídas | 7 de 9 fases principais (`DONE`) + 6 frentes paralelas |
+| Bloqueios abertos | 1 (DNS do `app.djboss.com.br` e contrato da Serasa) |
+| Pendências manuais | 5 |
+| Erros não resolvidos | 0 (senha do `.env.local` de dev: conferir com a URL atual do Supabase) |
+| Última mudança relevante | 2026-12-18 |
 
 ---
 
@@ -48,7 +48,9 @@ Legenda de status: `TODO` não iniciada · `WIP` em andamento · `BLOCKED` esper
 | Bloco B (automação) | [pendencias.md](pendencias.md) | DONE | 100% | Cupom com IA, conciliação, reembolso, adiantamentos |
 | Bloco C (extras aprovados) | [pendencias.md](pendencias.md) | DONE | 100% | Migração 0043, branch `bloco-c-extras` |
 | Funcionário e Empresário | [PLANO_FUNCIONARIOS_E_EMPRESARIO](docs/planos/PLANO_FUNCIONARIOS_E_EMPRESARIO.md) | DONE | 100% | Pagamento de funcionário com testes; cadastro de Sócio/Empresário; participação por artista |
-| Publicação | [publicacao.md](docs/produto/publicacao.md) | WIP | 70% | App no ar em `sistema-dj-boss.vercel.app`; faltam migrações no banco de produção, domínio e chaves |
+| Publicação | [publicacao.md](docs/produto/publicacao.md) | WIP | 90% | App no ar em `sistema-dj-boss.vercel.app` (deploy Ready), migrações de produção aplicadas, Supabase/Vercel/chaves prontos; falta o DNS do `app.djboss.com.br` e o domínio na Resend |
+| Multi-tenant | [multi-tenant.md](docs/arquitetura/multi-tenant.md) | WIP | 20% | Etapa 1 (organização e participação, migração 0052) pronta; faltam as etapas 2 a 5 |
+| Comando mestre (Open Finance) | [diagnóstico](docs/auditoria/2026-12-17-diagnostico-plataforma.md) | WIP | 60% | Política PF/PJ, pedidos e aprovações, painel, adaptadores, retentativa e resumo; webhooks e widget pendem das chaves reais |
 
 ### 2.1 Resumo de conclusão por fase
 
@@ -66,8 +68,10 @@ Legenda de status: `TODO` não iniciada · `WIP` em andamento · `BLOCKED` esper
 | 09 Posterior (extras) | 10 | 7 | 70% | WIP |
 | Pivot multi-artista | 6 | 6 | 100% | DONE |
 | Saúde Financeira e Score | 5 | 3 | 60% | WIP |
-| Publicação | 10 | 7 | 70% | WIP |
-| **GERAL** | **96** | **78** | **~74%** | |
+| Publicação | 10 | 9 | 90% | WIP |
+| Multi-tenant | 5 | 1 | 20% | WIP |
+| Comando mestre (Open Finance) | 10 | 6 | 60% | WIP |
+| **GERAL** | **116** | **94** | **~79%** | |
 
 Base: entregáveis de cada frente no documento dela; % = concluídos com evidência / total. Média simples das frentes. Atualizar esta tabela SEMPRE que qualquer frente mudar.
 
@@ -86,9 +90,11 @@ F08 Assistente IA      ██████████ 100%  DONE
 F09 Extras             ███████░░░  70%  WIP
 Pivot multi-artista    ██████████ 100%  DONE
 Saúde/Score            ██████░░░░  60%  WIP
-Publicação             ███████░░░  70%  WIP
+Publicação             █████████░  90%  WIP
+Multi-tenant           ██░░░░░░░░  20%  WIP
+Open Finance (mestre)  ██████░░░░  60%  WIP
 ──────────────────────────────────────────────
-GERAL                  ███████░░░  ~74%
+GERAL                  ████████░░  ~79%
 ```
 
 ---
@@ -116,13 +122,13 @@ Nenhuma fase começa `WIP` se a anterior não estiver `DONE`, salvo autorizaçã
 
 | # | Pendência | Onde | Por que é manual | Impacto se não fizer | Status |
 |---|---|---|---|---|---|
-| 1 | Rodar `npm run db:migrate:producao` (com `DATABASE_HOST_IP`) | Terminal | Rede do dono sem rota IPv6 | Migrações 0046+ ausentes no banco de produção | ABERTO |
-| 2 | Configurar `sistema.djboss.com.br` (CNAME + Vercel) | DNS / Vercel | Exige acesso do dono | App fica no domínio temporário da Vercel | ABERTO |
-| 3 | Atualizar Site URL / Redirect URLs no Supabase | Painel Supabase | Exige login do dono | "Esqueci minha senha" quebra no domínio final | ABERTO |
-| 4 | Cadastrar `CRON_SECRET` e chaves VAPID na Vercel | Painel Vercel | Segredos do dono | Rotinas diárias e push não funcionam | ABERTO |
-| 5 | Chaves reais: Pluggy, Inter Empresas, Sicredi PJ, Turnstile, Anthropic, Resend | Painéis dos provedores | Segredos do dono | Integrações ficam desligadas (modo manual) | ABERTO |
-| 6 | Serasa Experian: avaliar/contratar integração oficial do score | Contrato | Comercial/jurídico | Score segue só manual/documental | ABERTO |
-| 7 | Parecer jurídico antes de importar dados reais do System One | Jurídico | Decisão externa | Importação limitada a dados fictícios | ABERTO |
+| 1 | Configurar `app.djboss.com.br` (CNAME `app` → `cname.vercel-dns.com` no Registro.br) | DNS / Vercel | Exige acesso do dono | App fica no domínio da Vercel | ABERTO |
+| 2 | Atualizar Site URL / Redirect URLs no Supabase para o domínio final | Painel Supabase | Exige login do dono | "Esqueci minha senha" quebra no domínio final | ABERTO |
+| 3 | Inter Empresas e Sicredi PJ | Suporte dos bancos | Depende dos bancos | Esses bancos ficam sem integração automática (OFX/CSV cobrem) | ADIADO pelo dono |
+| 4 | Verificar `djboss.com.br` na Resend | Painel Resend | Exige acesso do dono | E-mail só para a própria conta | ABERTO |
+| 5 | Serasa Experian: avaliar/contratar integração oficial do score | Contrato | Comercial/jurídico | Score segue só manual/documental | ABERTO |
+| 6 | Parecer jurídico antes de importar dados reais do System One | Jurídico | Decisão externa | Importação limitada a dados fictícios | ABERTO |
+| 7 | Região `gru1` na Vercel | Painel Vercel | Exige plano Pro | Só latência (não bloqueia) | BLOQUEADO pelo plano |
 
 ---
 
@@ -130,7 +136,9 @@ Nenhuma fase começa `WIP` se a anterior não estiver `DONE`, salvo autorizaçã
 
 | # | Problema | Severidade | Evidência | Tentativas | Próximo passo |
 |---|---|---|---|---|---|
-| 1 | Login em dev falha: `password authentication failed for user "postgres"` (28P01) | Média | Teste direto da `DATABASE_URL` do `apps/web/.env.local` | Conferi o arquivo: data antiga (10/12); `.env.producao.local` conecta | Copiar a URL correta do Supabase para o `.env.local` |
+| 1 | `unzipper` (via `exceljs`) com Zip Slip, GHSA-2756-j7rr-9464 | Média | `npm audit`: 7 vulnerabilidades, 2 altas | O `exceljs` só **escreve** xlsx; a planilha enviada pelo usuário é lida por `read-excel-file` | Trocar quando sair versão corrigida; não usar `exceljs` para ler arquivo de usuário |
+| 2 | `glob` desatualizado | Baixa | `npm audit` | — | Atualizar numa próxima manutenção |
+| 3 | Snapshots do Drizzle desatualizados | Baixa | `migrations/meta` | Snapshots novos copiados do anterior | Regenerar a partir do schema antes do próximo `db:generate` |
 
 ---
 
@@ -153,21 +161,26 @@ Nenhuma fase começa `WIP` se a anterior não estiver `DONE`, salvo autorizaçã
 | 2026-12-17 | 09 | Tela Mensagens do CRM + `prepararEnvio` testada | 45% → 70% | ~73% |
 | 2026-12-17 | Saúde/Score | Novo módulo (migração 0051, tela, 16 testes), commit 2f3fb03 | 0% → 60% | ~74% |
 | 2026-12-17 | README | README raiz criado no formato v2 | — | ~74% |
+| 2026-12-18 | Publicação | Banco de produção migrado; app publicado na Vercel (`sistema-dj-boss.vercel.app`, Ready); domínio `app.djboss.com.br` adicionado; chaves Pluggy/Anthropic/VAPID/cron/Turnstile | 70% → 90% | ~77% |
+| 2026-12-18 | Open Finance | Política PF/PJ por titular, pedidos e aprovações, painel, adaptadores, retentativa, resumo, cenários de segurança, documentação | 0% → 60% | ~77% |
+| 2026-12-18 | Multi-tenant | Desenho e etapa 1 (organização e participação, migração 0052) | 0% → 20% | ~78% |
+| 2026-12-18 | E-mail | Envio pela Resend, aviso de pedido de conexão e rotina diária de relatórios | — | ~79% |
+| 2026-12-18 | Auditoria | Parecer FPI: APROVADO COM RESSALVAS, 86/100 (`AUDIT_REPORT.md`, `FPI_RESULT.json`) | — | ~79% |
 
 ---
 
 ## 9. Próximos passos sugeridos
 
-1. Corrigir a `DATABASE_URL` do `.env.local` (senha do banco) para voltar a abrir o app em dev.
-2. Aplicar as migrações pendentes no banco de produção e configurar o domínio.
-3. Contratar/avaliar a integração oficial da Serasa e as demais chaves reais.
+1. Configurar o CNAME do `app.djboss.com.br` no Registro.br e atualizar as URL de login no Supabase.
+2. Verificar `djboss.com.br` na Resend para enviar e-mail a qualquer destinatário.
+3. Seguir as etapas 2 a 5 do multi-tenant e avaliar a integração oficial da Serasa.
 
 ---
 
 ## Fechamento
 
-- **Progresso geral:** ~74%
-- **Por fase:** F00 100% · F01 100% · F02 100% · F03 100% · F04 100% · F05 100% · F06 80% · F07 100% · F08 100% · F09 70% · Pivot 100% · Saúde/Score 60% · Publicação 70%
-- **Pendências manuais:** 7
-- **Erros não resolvidos:** 1
-- **Base de evidência (17/12/2026):** 86 telas, 52 migrações, 123 arquivos de teste, 1.250 testes passando, typecheck limpo; branch `bloco-c-extras`.
+- **Progresso geral:** ~79%
+- **Por fase:** F00 100% · F01 100% · F02 100% · F03 100% · F04 100% · F05 100% · F06 80% · F07 100% · F08 100% · F09 70% · Pivot 100% · Saúde/Score 60% · Publicação 90% · Multi-tenant 20% · Open Finance 60%
+- **Pendências manuais:** 7 (5 abertas, 1 adiada pelo dono, 1 bloqueada pelo plano)
+- **Erros não resolvidos:** 0 (3 riscos registrados na seção 6)
+- **Base de evidência (18/12/2026):** 87 telas, 24 rotas de API, 53 migrações, 128 arquivos de teste, 1.281 testes passando, typecheck limpo, build de produção OK; branch `bloco-c-extras`.
